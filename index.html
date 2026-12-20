@@ -9,9 +9,25 @@
 </blockquote>
 <p><a href="/aleph/download" class="button primary">Download</a></p>
 <h2 id="some-screenshots">Some screenshots</h2>
-<p><span class="shot"><img class="for-light" src="/aleph/screenshots/home-light.png" alt="The Notebook: books and projects with their tags, progress and saved searches" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/home-dark.png" alt="The Notebook: books and projects with their tags, progress and saved searches" width="1600" height="1025" loading="lazy"></span></p>
-<p><span class="shot"><img class="for-light" src="/aleph/screenshots/day-light.png" alt="A day in the Calendar, with notes, a call and a formula that adds up the week&#x27;s hours" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/day-dark.png" alt="A day in the Calendar, with notes, a call and a formula that adds up the week&#x27;s hours" width="1600" height="1025" loading="lazy"></span></p>
-<p><span class="shot"><img class="for-light" src="/aleph/screenshots/map-light.png" alt="The Map, with a pin for every place you wrote in" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/map-dark.png" alt="The Map, with a pin for every place you wrote in" width="1600" height="1025" loading="lazy"></span></p></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
+<div class="gallery">
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-graph-light.png" alt="The graph: notes, people, places and the links between them" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-graph-dark.png" alt="The graph: notes, people, places and the links between them" width="1600" height="1025" loading="lazy"></span>
+Graph</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-customisation-light.png" alt="A page with a cover, an emoji icon and a warm accent colour" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-customisation-dark.png" alt="A page with a cover, an emoji icon and a warm accent colour" width="1600" height="1025" loading="lazy"></span>
+Make it yours</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-trails-light.png" alt="Trails between a book and a project, with the nodes along each path" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-trails-dark.png" alt="Trails between a book and a project, with the nodes along each path" width="1600" height="1025" loading="lazy"></span>
+Trails</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-outlines-light.png" alt="The Notebook as an outline: nested rows, each of them a page of its own" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-outlines-dark.png" alt="The Notebook as an outline: nested rows, each of them a page of its own" width="1600" height="1025" loading="lazy"></span>
+Outliner</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-map-zoom-light.png" alt="The Map zoomed in on Bristol and Bath, with the notes made there beside it" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-map-zoom-dark.png" alt="The Map zoomed in on Bristol and Bath, with the notes made there beside it" width="1600" height="1025" loading="lazy"></span>
+Map**</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-pdf-clippings-light.png" alt="A PDF open in Aleph, with the passage clipped as a note under it" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-pdf-clippings-dark.png" alt="A PDF open in Aleph, with the passage clipped as a note under it" width="1600" height="1025" loading="lazy"></span>
+PDF clippings</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/day-light.png" alt="A day in the Calendar, with notes, a call and a formula that adds up the week&#x27;s hours" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/day-dark.png" alt="A day in the Calendar, with notes, a call and a formula that adds up the week&#x27;s hours" width="1600" height="1025" loading="lazy"></span>
+Calendar and formulas</p>
+<p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-search-saved-light.png" alt="A saved search with its live results" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-search-saved-dark.png" alt="A saved search with its live results" width="1600" height="1025" loading="lazy"></span>
+Saved searches</p>
+</div>
+<p>Every feature has its place on the <a href="/aleph/features">features page</a>.</p></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
       // Auto follows the screen; Light and Dark are remembered in this browser only (no cookie, nothing sent anywhere).
       const picker = document.querySelector('.theme')
       const saved = () => { try { return localStorage.getItem('theme') } catch { return null } }
@@ -29,6 +45,36 @@
       })
       mark()
       picker.dataset.ready = ''
+    </script><script>
+      // A picture in the gallery opens large over the page (the one for the theme in use); a click, Escape or Enter closes it.
+      const shots = document.querySelectorAll('.gallery .shot')
+      if (shots.length > 0) {
+        const box = document.createElement('dialog')
+        box.className = 'lightbox'
+        box.setAttribute('aria-label', 'Screenshot, enlarged')
+        const big = document.createElement('img')
+        const close = document.createElement('button')
+        close.type = 'button'
+        close.setAttribute('aria-label', 'Close')
+        close.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>'
+        box.append(big, close)
+        document.body.append(box)
+        const open = shot => {
+          const shown = [...shot.querySelectorAll('img')].find(i => getComputedStyle(i).display !== 'none')
+          if (!shown) return
+          big.src = shown.src
+          big.alt = shown.alt
+          box.showModal()
+        }
+        shots.forEach(shot => {
+          shot.tabIndex = 0
+          shot.setAttribute('role', 'button')
+          shot.setAttribute('aria-label', 'Enlarge: ' + (shot.querySelector('img')?.alt ?? ''))
+          shot.addEventListener('click', () => open(shot))
+          shot.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(shot) } })
+        })
+        box.addEventListener('click', () => box.close())
+      }
     </script><script>
       // The email address is never written out in the page's source: it is put together here, so a program that only reads the HTML finds no address. Without the script, the page shows it spelled out.
       document.querySelectorAll('.mail').forEach(el => {

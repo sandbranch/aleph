@@ -30,6 +30,36 @@
       mark()
       picker.dataset.ready = ''
     </script><script>
+      // A picture in the gallery opens large over the page (the one for the theme in use); a click, Escape or Enter closes it.
+      const shots = document.querySelectorAll('.gallery .shot')
+      if (shots.length > 0) {
+        const box = document.createElement('dialog')
+        box.className = 'lightbox'
+        box.setAttribute('aria-label', 'Screenshot, enlarged')
+        const big = document.createElement('img')
+        const close = document.createElement('button')
+        close.type = 'button'
+        close.setAttribute('aria-label', 'Close')
+        close.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>'
+        box.append(big, close)
+        document.body.append(box)
+        const open = shot => {
+          const shown = [...shot.querySelectorAll('img')].find(i => getComputedStyle(i).display !== 'none')
+          if (!shown) return
+          big.src = shown.src
+          big.alt = shown.alt
+          box.showModal()
+        }
+        shots.forEach(shot => {
+          shot.tabIndex = 0
+          shot.setAttribute('role', 'button')
+          shot.setAttribute('aria-label', 'Enlarge: ' + (shot.querySelector('img')?.alt ?? ''))
+          shot.addEventListener('click', () => open(shot))
+          shot.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(shot) } })
+        })
+        box.addEventListener('click', () => box.close())
+      }
+    </script><script>
       // The email address is never written out in the page's source: it is put together here, so a program that only reads the HTML finds no address. Without the script, the page shows it spelled out.
       document.querySelectorAll('.mail').forEach(el => {
         const address = el.dataset.user + '@' + el.dataset.host

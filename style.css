@@ -64,6 +64,20 @@ main > p:has(> .shot) { max-width: 100%; margin: 1.5rem 0; }
   :root:not([data-theme='light']) .shot .for-light { display: none; }
   :root:not([data-theme='light']) .shot .for-dark { display: block; }
 }
+/* The home page's gallery: pictures with a caption each, two across on a wide screen and one on a narrow one. A click opens a picture large. */
+main > .gallery { max-width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2rem 1.5rem; margin: 1.5rem 0; }
+.gallery p { margin: 0; font-size: 0.9375rem; line-height: 1.5; }
+.gallery .shot { margin-bottom: 0.75rem; cursor: zoom-in; }
+.gallery .shot img { filter: drop-shadow(0 0.25rem 0.75rem rgb(0 0 0 / 0.16)); }
+.gallery .shot:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+@media (max-width: 40rem) { main > .gallery { grid-template-columns: minmax(0, 1fr); } }
+dialog.lightbox { position: fixed; inset: 0; max-width: none; max-height: none; width: 100vw; height: 100vh; margin: 0; padding: 0; border: 0; background: var(--background); color: var(--text); cursor: zoom-out; }
+dialog.lightbox[open] { display: block; }
+dialog.lightbox img { display: block; width: 100%; height: 100%; object-fit: contain; }
+dialog.lightbox button { position: absolute; top: 0.75rem; right: 0.75rem; width: 2.75rem; height: 2.75rem; display: inline-flex; align-items: center; justify-content: center; padding: 0; color: var(--text); background: color-mix(in srgb, var(--background) 80%, transparent); border: 1px solid color-mix(in srgb, var(--text) 25%, transparent); border-radius: 0.5rem; cursor: pointer; }
+dialog.lightbox button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+dialog.lightbox::backdrop { background: var(--background); }
+
 /* The theme choice in the top bar: three icon buttons, shown once the page's script runs (hidden, not removed, so the menu never shifts). */
 .menu { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; }
 .theme { display: flex; gap: 0.125rem; align-items: center; visibility: hidden; }

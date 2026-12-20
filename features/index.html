@@ -36,7 +36,51 @@
 <p>Making it easier to find your notes and keep them at hand</p>
 <p><span class="shot"><img class="for-light" src="/aleph/screenshots/feature-pinned-recents-tabs-sidepane-light.png" alt="Pinned rows, recents, three tabs and a side pane open at once" width="1600" height="1025" loading="lazy"><img class="for-dark" src="/aleph/screenshots/feature-pinned-recents-tabs-sidepane-dark.png" alt="Pinned rows, recents, three tabs and a side pane open at once" width="1600" height="1025" loading="lazy"></span></p>
 <h2 id="phone">Phone</h2>
-<p>The iPhone companion for quick captures and edits. (Coming <em>very</em> soon)</p></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
+<p>The iPhone companion for quick captures and edits. (Coming <em>very</em> soon)</p>
+<h2 id="other-features">Other features</h2>
+<p><strong>Writing and structure</strong></p>
+<ul>
+<li><strong>Clones.</strong> One block can live under many parents, and an edit from any of them shows in all.</li>
+<li><strong>Inverse relations.</strong> When a property field points to a node, a named relation is listed under it.</li>
+<li><strong>Bi-directional linking.</strong> Every block shows where it is mentioned or cloned.</li>
+<li><strong>Alternative view.</strong> Read a page’s rows as continuous text, or lay a list’s children out as tabs or cards.</li>
+<li><strong>Sort, filter and group</strong> any outline or search.</li>
+<li><strong>Unlinked mentions and Related blocks.</strong> Each page ends with candidate blocks that nothing links yet.</li>
+<li><strong>Sticky breadcrumbs, and Collapse all but this branch</strong> for long outlines.</li>
+<li><strong>Code blocks</strong> with syntax highlighting and a copy button.</li>
+<li><strong>Future-proof web links.</strong> Keep a durable record of any webpage (image + self-contained html + Wayback Machine).</li>
+</ul>
+<p><strong>Tags, fields and tasks</strong></p>
+<ul>
+<li><strong>Tasks.</strong> Turn any row into a to-do, see progress on the parent, and set tasks to repeat.</li>
+<li><strong>Tag inheritance.</strong> A tag can extend another and inherit its fields and template.</li>
+<li><strong>Field details.</strong> Required fields, defaults, fields that fill from the row above, and fields set by a formula or by the moment a task is done.</li>
+<li><strong>Calendar tags.</strong> Pick a tag for every year, month and day, and each one carries its own template.</li>
+<li><strong>Natural-language dates</strong>, linked to the day’s page.</li>
+</ul>
+<p><strong>Finding things</strong></p>
+<ul>
+<li><strong>Command palette and slash commands.</strong> Every action by name from one box.</li>
+<li><strong>Search by place.</strong> Notes record where they were made, and “made at Bristol” finds what was made in Bath too.</li>
+<li><strong>Time travel.</strong> See a page as it was on a past date.</li>
+<li><strong>Trash</strong> with restore, and an aleph:// link that opens a block from any other app.</li>
+</ul>
+<p><strong>Files and attachments</strong></p>
+<ul>
+<li><strong>Attachments.</strong> Drop in images, audio, video and PDFs. Assets are saved locally inside the workspace folder.</li>
+<li><strong>Plain Org files.</strong> Your notes live in a folder you own, readable in Emacs or any text editor. Aleph reads your edits back.</li>
+<li><strong>Sync between computers</strong> through any synced folder: iCloud, Dropbox, OneDrive or Syncthing.</li>
+<li><strong>Print and export</strong> a page as PDF, Markdown or Word.</li>
+</ul>
+<p><strong>Around the app</strong></p>
+<ul>
+<li><strong>Quick capture.</strong> A global shortcut adds a row to today’s page from any app.</li>
+<li><strong>Custom shortcuts.</strong> Rebind any key.</li>
+<li><strong>Text settings.</strong> Adjust text size and page width.</li>
+<li><strong>Private by design.</strong> No accounts and no servers.</li>
+<li><strong>Connect an AI app via MCP.</strong> A switch in Settings lets AI assistants read and write your workspace. Every change they make can be undone.</li>
+<li><strong>Automatic updates.</strong> The Mac app installs new versions when you restart.</li>
+</ul></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
       // Auto follows the screen; Light and Dark are remembered in this browser only (no cookie, nothing sent anywhere).
       const picker = document.querySelector('.theme')
       const saved = () => { try { return localStorage.getItem('theme') } catch { return null } }
@@ -54,6 +98,36 @@
       })
       mark()
       picker.dataset.ready = ''
+    </script><script>
+      // A picture in the gallery opens large over the page (the one for the theme in use); a click, Escape or Enter closes it.
+      const shots = document.querySelectorAll('.gallery .shot')
+      if (shots.length > 0) {
+        const box = document.createElement('dialog')
+        box.className = 'lightbox'
+        box.setAttribute('aria-label', 'Screenshot, enlarged')
+        const big = document.createElement('img')
+        const close = document.createElement('button')
+        close.type = 'button'
+        close.setAttribute('aria-label', 'Close')
+        close.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>'
+        box.append(big, close)
+        document.body.append(box)
+        const open = shot => {
+          const shown = [...shot.querySelectorAll('img')].find(i => getComputedStyle(i).display !== 'none')
+          if (!shown) return
+          big.src = shown.src
+          big.alt = shown.alt
+          box.showModal()
+        }
+        shots.forEach(shot => {
+          shot.tabIndex = 0
+          shot.setAttribute('role', 'button')
+          shot.setAttribute('aria-label', 'Enlarge: ' + (shot.querySelector('img')?.alt ?? ''))
+          shot.addEventListener('click', () => open(shot))
+          shot.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(shot) } })
+        })
+        box.addEventListener('click', () => box.close())
+      }
     </script><script>
       // The email address is never written out in the page's source: it is put together here, so a program that only reads the HTML finds no address. Without the script, the page shows it spelled out.
       document.querySelectorAll('.mail').forEach(el => {
