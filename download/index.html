@@ -1,0 +1,80 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Download</title><link rel="icon" type="image/svg+xml" href="/aleph/logo.svg"><script>
+      // The visitor's theme choice, applied before the page paints so it never flashes the other one.
+      try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t } catch {}
+    </script><link rel="stylesheet" href="/aleph/style.css"><script async data-goatcounter="https://aleph-website.goatcounter.com/count" src="//gc.zgo.at/count.js"></script><link rel="stylesheet" href="/aleph/_astro/about.BVG2PVfh.css"></head><body><div class="bar"><header><a class="name" href="/aleph/"><img src="/aleph/logo.svg" alt="" width="28" height="28"><span>Aleph</span></a><div class="menu"><nav><a href="/aleph/features">Features</a><a href="/aleph/download" aria-current="page">Download</a><a href="/aleph/roadmap">Roadmap</a><a href="/aleph/open-source">Open source</a><a href="/aleph/about">About</a></nav><div class="theme" role="group" aria-label="Theme"><button type="button" data-theme-choice="auto" aria-label="Auto, follow my screen" title="Auto"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button><button type="button" data-theme-choice="light" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></button><button type="button" data-theme-choice="dark" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"></path></svg></button></div></div></header></div><main><h1 id="download">Download</h1>
+<h2 id="mac">Mac</h2>
+<p><a href="https://github.com/macedotavares/aleph/releases/latest/download/Aleph.dmg" target="_blank" rel="noopener noreferrer" class="button primary">Download for Mac</a> <a href="https://github.com/macedotavares/aleph/releases" target="_blank" rel="noopener noreferrer" class="button secondary">All releases</a></p>
+<p>For Macs with Apple silicon (M1 or later). The download is about 300 MB.</p>
+<ol>
+<li>Open the disk image you downloaded.</li>
+<li>Drag Aleph into your Applications folder.</li>
+<li>Open Aleph. It is signed and notarized by Apple, so macOS opens it without extra steps.</li>
+</ol>
+<p>Intel Macs are not supported.</p>
+<h2 id="windows-and-linux">Windows and Linux</h2>
+<p>Installers for both are on the <a href="https://github.com/macedotavares/aleph/releases" target="_blank" rel="noopener noreferrer">releases page</a>. They are unsigned and have not been tested yet, so expect rough edges.</p>
+<ul>
+<li><strong>Windows:</strong> download <code>Aleph-Setup.exe</code>. Windows shows a SmartScreen warning at the first install. Choose More info, then Run anyway.</li>
+<li><strong>Linux:</strong> download the AppImage or the <code>.deb</code> package.</li>
+</ul>
+<p>If you try one and something breaks, <a href="https://github.com/macedotavares/aleph/issues" target="_blank" rel="noopener noreferrer">please tell me</a>.</p>
+<h2 id="iphone">iPhone</h2>
+<p>There is no download for the iPhone companion yet. For now it is built onto a phone with Xcode, from the <a href="https://github.com/macedotavares/aleph" target="_blank" rel="noopener noreferrer">repository</a>.</p>
+<h2 id="updates">Updates</h2>
+<p>On the Mac, Aleph checks for new versions in the background, downloads them, and installs them the next time you restart. You can turn automatic updates off and choose when to download. See <a href="/aleph/changelog">what changed in each release</a>.</p>
+<h2 id="your-notes-are-safe-if-you-uninstall">Your notes are safe if you uninstall</h2>
+<p>Your notes live in a folder, as plain text files. Uninstalling Aleph leaves that folder alone, and you can open the files in any text editor.</p>
+<h2 id="build-it-yourself">Build it yourself</h2>
+<p>Aleph is open source, so you can build it from the code. You need an Apple silicon Mac, Node 22.23 or later, and pnpm 9.</p>
+<pre class="astro-code github-dark" style="background-color:#24292e;color:#e1e4e8; overflow-x: auto;" tabindex="0" data-language="plaintext"><code><span class="line"><span>git clone https://github.com/macedotavares/aleph.git</span></span>
+<span class="line"><span>cd aleph</span></span>
+<span class="line"><span>pnpm install</span></span>
+<span class="line"><span>cd packages/desktop</span></span>
+<span class="line"><span>pnpm package</span></span></code></pre>
+<p>The app lands in <code>packages/desktop/release/mac-arm64/Aleph.app</code>. A build you make yourself is unsigned, so macOS asks before it opens: Control-click the app, choose Open, then Open again. If macOS still refuses, open System Settings, go to Privacy &#x26; Security, and choose Open Anyway beside Aleph.</p></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
+      // Auto follows the screen; Light and Dark are remembered in this browser only (no cookie, nothing sent anywhere).
+      const picker = document.querySelector('.theme')
+      const saved = () => { try { return localStorage.getItem('theme') } catch { return null } }
+      const mark = () => {
+        const now = saved() === 'light' || saved() === 'dark' ? saved() : 'auto'
+        picker.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === now)))
+      }
+      picker.addEventListener('click', e => {
+        const choice = e.target.closest('button')?.dataset.themeChoice
+        if (!choice) return
+        try { choice === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', choice) } catch {}
+        if (choice === 'auto') delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = choice
+        mark()
+      })
+      mark()
+      picker.dataset.ready = ''
+    </script><script>
+      // The email address is never written out in the page's source: it is put together here, so a program that only reads the HTML finds no address. Without the script, the page shows it spelled out.
+      document.querySelectorAll('.mail').forEach(el => {
+        const address = el.dataset.user + '@' + el.dataset.host
+        const link = document.createElement('a')
+        link.href = 'mailto:' + address
+        link.textContent = address
+        el.replaceWith(link)
+      })
+    </script><script>
+      // The top bar slides away when you scroll down and comes back at the first scroll up, at the top of the page, or when a key puts focus in it.
+      const bar = document.querySelector('.bar')
+      let last = scrollY
+      let waiting = false
+      addEventListener('scroll', () => {
+        if (waiting) return
+        waiting = true
+        requestAnimationFrame(() => {
+          const y = Math.max(scrollY, 0)
+          const moved = y - last
+          bar.classList.toggle('scrolled', y > 0)
+          if (y <= bar.offsetHeight || moved < -4) bar.classList.remove('away')
+          else if (moved > 4 && !bar.contains(document.activeElement)) bar.classList.add('away')
+          last = y
+          waiting = false
+        })
+      }, { passive: true })
+      bar.addEventListener('focusin', () => bar.classList.remove('away'))
+    </script></body></html>

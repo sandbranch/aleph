@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 791 783" width="791" height="783">
+  <defs>
+    <linearGradient id="disc" gradientUnits="userSpaceOnUse" x1="60" y1="120" x2="640" y2="680">
+      <stop offset="0" stop-color="#58b8ae"/>
+      <stop offset="0.38" stop-color="#4f93c6"/>
+      <stop offset="0.7" stop-color="#5a80dc"/>
+      <stop offset="1" stop-color="#7a72ee"/>
+    </linearGradient>
+    <radialGradient id="disc-light" gradientUnits="userSpaceOnUse" cx="200" cy="170" r="330">
+      <stop offset="0" stop-color="#6ed2b8" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#6ed2b8" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="core" gradientUnits="userSpaceOnUse" x1="250" y1="285" x2="440" y2="505">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.55" stop-color="#8fd8ee"/>
+      <stop offset="1" stop-color="#66c4e6"/>
+    </linearGradient>
+    <linearGradient id="pill" gradientUnits="userSpaceOnUse" x1="685" y1="32" x2="685" y2="752">
+      <stop offset="0" stop-color="#fd4a6c"/>
+      <stop offset="0.45" stop-color="#e0488c"/>
+      <stop offset="1" stop-color="#b85acf"/>
+    </linearGradient>
+    <radialGradient id="pill-shade" gradientUnits="userSpaceOnUse" cx="636" cy="440" r="170" gradientTransform="translate(636 440) scale(0.5 1.35) translate(-636 -440)">
+      <stop offset="0" stop-color="#3c1796" stop-opacity="0.95"/>
+      <stop offset="0.45" stop-color="#5b22a6" stop-opacity="0.6"/>
+      <stop offset="1" stop-color="#8a2fb0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="core-rim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.95"/>
+      <stop offset="0.5" stop-color="#ffffff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#7fe4f4" stop-opacity="0.9"/>
+    </linearGradient>
+    <clipPath id="pill-clip"><rect x="630" y="32" width="109" height="720" rx="54.5"/></clipPath>
+    <filter id="soft-26" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="26"/></filter>
+    <filter id="soft-14" x="-60%" y="-30%" width="220%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+    <filter id="soft-8" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="8"/></filter>
+  </defs>
+  <!-- the disc -->
+  <circle cx="350" cy="418" r="318" fill="#8b86ea" opacity="0.38" filter="url(#soft-26)"/>
+  <circle cx="350" cy="395" r="325" fill="url(#disc)"/>
+  <circle cx="350" cy="395" r="325" fill="url(#disc-light)"/>
+  <circle cx="350" cy="395" r="324" fill="none" stroke="#ffffff" stroke-opacity="0.18" stroke-width="2"/>
+  <!-- the core -->
+  <circle cx="348" cy="404" r="118" fill="#3a6fb8" opacity="0.35" filter="url(#soft-14)"/>
+  <circle cx="348" cy="394" r="121" fill="url(#core)"/>
+  <circle cx="348" cy="394" r="119.5" fill="none" stroke="url(#core-rim)" stroke-width="3"/>
+  <!-- the bar -->
+  <rect x="630" y="44" width="109" height="720" rx="54.5" fill="#ff4f78" opacity="0.25" filter="url(#soft-14)"/>
+  <rect x="630" y="32" width="109" height="720" rx="54.5" fill="url(#pill)"/>
+  <g clip-path="url(#pill-clip)">
+    <rect x="560" y="150" width="260" height="600" fill="url(#pill-shade)"/>
+    <rect x="630" y="32" width="109" height="30" fill="#ffffff" opacity="0.12" filter="url(#soft-8)"/>
+  </g>
+</svg>

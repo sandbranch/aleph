@@ -1,0 +1,82 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>About</title><link rel="icon" type="image/svg+xml" href="/aleph/logo.svg"><script>
+      // The visitor's theme choice, applied before the page paints so it never flashes the other one.
+      try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t } catch {}
+    </script><link rel="stylesheet" href="/aleph/style.css"><script async data-goatcounter="https://aleph-website.goatcounter.com/count" src="//gc.zgo.at/count.js"></script><link rel="stylesheet" href="/aleph/_astro/about.BVG2PVfh.css"></head><body><div class="bar"><header><a class="name" href="/aleph/"><img src="/aleph/logo.svg" alt="" width="28" height="28"><span>Aleph</span></a><div class="menu"><nav><a href="/aleph/features">Features</a><a href="/aleph/download">Download</a><a href="/aleph/roadmap">Roadmap</a><a href="/aleph/open-source">Open source</a><a href="/aleph/about" aria-current="page">About</a></nav><div class="theme" role="group" aria-label="Theme"><button type="button" data-theme-choice="auto" aria-label="Auto, follow my screen" title="Auto"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button><button type="button" data-theme-choice="light" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></button><button type="button" data-theme-choice="dark" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"></path></svg></button></div></div></header></div><main><h1 id="about">About</h1>
+<h2 id="the-maker">The maker</h2>
+<p>I’m Miguel Tavares, a UX/UI designer living in Porto and working at <a href="https://metyis.com" target="_blank" rel="noopener noreferrer">Metyis</a>.</p>
+<p>I’m in my forties, and I like taking notes since elementary school.</p>
+<h2 id="why-it-exists">Why it exists</h2>
+<p>Over the years, I tried <em>many</em> notes apps, from the most popular to the really niche ones.</p>
+<p>I liked the thinking behind them almost as much as actually using them. That’s <a href="https://www.outlinersoftware.com/topics/viewt/17/0/crimp-defined" target="_blank" rel="noopener noreferrer">a dangerous condition</a>. I accumulated so many opinions, preferences and ideas, that at some point no existing app would satisfy me.</p>
+<p>I’ve dreamed of building my own for a long time. Decades, actually. I wanted to take what I loved in each of the existing apps, add my own ideas, and build the Perfect™ knowledge management system.</p>
+<p>That’s what Aleph is becoming <em>for me</em> now. Sharing it with others is just a natural step: someone may appreciate it as much as I do; and <a href="/aleph/open-source">feedback</a> from other users will help make it better.</p>
+<h2 id="how-im-building-it">How I’m building it</h2>
+<p>I couldn’t code an app to save my life. I did write a few nifty automations in Python, Bash and Javascript, but something like Aleph was way above me. Until Claude Code came along, that is.</p>
+<p>My stance on this (2020s) generation of AI is a nuanced one. I abhor the hype, the false promises, the <em>existential threat</em> fear mongering, the copyright violations; I worry that society and the economy are becoming its hostages, I fear the environmental impact of its uncontrolled growth. The list goes on.</p>
+<p>But I also find the technology fascinating and truly impressive. And, like so many people, I find myself professionally obligated to use it.</p>
+<p>So I try to make my own silver lining, i.e. use it in the best way possible to do some good.</p>
+<blockquote>
+<p>So, this is just AI slop?</p>
+</blockquote>
+<p>Well, I hope not.</p>
+<p>It’s been 9 months now (ha! funny that), so it’s very far from a one-shot prompted app at least.</p>
+<p>I spent about a week writing the spec document before I even fired up Claude. Then I hit a few walls, including a very costly false start with Tauri. Since then, every change has gone through the same loop. I describe what I want, Claude Code plans it, builds it, and a stack of checks decides whether it stays.</p>
+<p>Here is what that adds up to, as of 20 December 2026. I counted it from the git history, the test files, the project’s backlog and Claude Code’s own transcripts of what I typed.</p>
+<ul>
+<li><strong>3,600+ commits</strong> over 117 days of work since 12 March. Of those, 964 are fixes, 778 are features and 156 are performance work.</li>
+<li><strong>At least 1,500 prompts</strong> typed by me. Claude Code keeps transcripts for only part of the project, so the true number is higher.</li>
+<li><strong>238 planning documents</strong>, written before any of the code they cover.</li>
+<li><strong>619 unit-test files holding about 5,900 tests</strong>, and <strong>326 end-to-end specs holding about 1,370 tests</strong> that drive the running app.</li>
+<li><strong>192,000 lines of test code beside 225,000 lines of app code</strong>: 85 lines of tests for every 100 lines of the app.</li>
+<li><strong>1,405 backlog items filed</strong>, with 543 bugs fixed, 417 improvements and 115 features shipped.</li>
+<li><strong>Checks on every commit.</strong> Strict type-aware linting with a list of exceptions that can only shrink, dead-code detection, rules for how the parts may depend on each other, duplicate-code detection, and a ratchet that refuses any commit that makes one of these numbers worse. Performance budgets are measured on workspaces of 100,000 blocks and more.</li>
+</ul>
+<p>None of this proves the code is good. I’m just taking Claude’s word for it. It does show, however, that the code is planned, tested, and used: <strong>I run Aleph on my own notes every day</strong>, and the code is <a href="/aleph/open-source">public</a>, so you can read it, judge, and <strong>improve it</strong>.</p>
+<h2 id="get-in-touch">Get in touch</h2>
+<p>I’m not big on social media. You can find me on <a href="https://pkm.social/@migueltavares" target="_blank" rel="noopener noreferrer">Mastodon</a>, though. Or write to <span class="mail" data-user="miguel" data-host="tavar.es">miguel at tavar dot es</span>.</p></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
+      // Auto follows the screen; Light and Dark are remembered in this browser only (no cookie, nothing sent anywhere).
+      const picker = document.querySelector('.theme')
+      const saved = () => { try { return localStorage.getItem('theme') } catch { return null } }
+      const mark = () => {
+        const now = saved() === 'light' || saved() === 'dark' ? saved() : 'auto'
+        picker.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === now)))
+      }
+      picker.addEventListener('click', e => {
+        const choice = e.target.closest('button')?.dataset.themeChoice
+        if (!choice) return
+        try { choice === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', choice) } catch {}
+        if (choice === 'auto') delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = choice
+        mark()
+      })
+      mark()
+      picker.dataset.ready = ''
+    </script><script>
+      // The email address is never written out in the page's source: it is put together here, so a program that only reads the HTML finds no address. Without the script, the page shows it spelled out.
+      document.querySelectorAll('.mail').forEach(el => {
+        const address = el.dataset.user + '@' + el.dataset.host
+        const link = document.createElement('a')
+        link.href = 'mailto:' + address
+        link.textContent = address
+        el.replaceWith(link)
+      })
+    </script><script>
+      // The top bar slides away when you scroll down and comes back at the first scroll up, at the top of the page, or when a key puts focus in it.
+      const bar = document.querySelector('.bar')
+      let last = scrollY
+      let waiting = false
+      addEventListener('scroll', () => {
+        if (waiting) return
+        waiting = true
+        requestAnimationFrame(() => {
+          const y = Math.max(scrollY, 0)
+          const moved = y - last
+          bar.classList.toggle('scrolled', y > 0)
+          if (y <= bar.offsetHeight || moved < -4) bar.classList.remove('away')
+          else if (moved > 4 && !bar.contains(document.activeElement)) bar.classList.add('away')
+          last = y
+          waiting = false
+        })
+      }, { passive: true })
+      bar.addEventListener('focusin', () => bar.classList.remove('away'))
+    </script></body></html>

@@ -1,0 +1,99 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Changelog</title><link rel="icon" type="image/svg+xml" href="/aleph/logo.svg"><script>
+      // The visitor's theme choice, applied before the page paints so it never flashes the other one.
+      try { const t = localStorage.getItem('theme'); if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t } catch {}
+    </script><link rel="stylesheet" href="/aleph/style.css"><script async data-goatcounter="https://aleph-website.goatcounter.com/count" src="//gc.zgo.at/count.js"></script><link rel="stylesheet" href="/aleph/_astro/about.BVG2PVfh.css"></head><body><div class="bar"><header><a class="name" href="/aleph/"><img src="/aleph/logo.svg" alt="" width="28" height="28"><span>Aleph</span></a><div class="menu"><nav><a href="/aleph/features">Features</a><a href="/aleph/download">Download</a><a href="/aleph/roadmap">Roadmap</a><a href="/aleph/open-source">Open source</a><a href="/aleph/about">About</a></nav><div class="theme" role="group" aria-label="Theme"><button type="button" data-theme-choice="auto" aria-label="Auto, follow my screen" title="Auto"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4" width="18" height="12" rx="2"></rect><path d="M8 20h8M12 16v4"></path></svg></button><button type="button" data-theme-choice="light" aria-label="Light" title="Light"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"></circle><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"></path></svg></button><button type="button" data-theme-choice="dark" aria-label="Dark" title="Dark"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5Z"></path></svg></button></div></div></header></div><main><h1 id="changelog">Changelog</h1>
+<p><em>Every release is also on <a href="https://github.com/macedotavares/aleph/releases" target="_blank" rel="noopener noreferrer">GitHub</a>.</em></p>
+<h2 id="aleph-0178--19-december-2026">Aleph 0.1.78 · 19 December 2026</h2>
+<p>The first release for everyone. Aleph is an outliner for thinking, with notes that stay as plain files in a folder you own.</p>
+<p><a href="/aleph/download" class="button primary">Download Aleph</a></p>
+<h3 id="whats-new">What’s new</h3>
+<ul>
+<li><strong>Write in an outline.</strong> Every line is a block you can nest under another. Any block can turn into a page, a tag, a field, a saved search or a link, so one tool covers notes, lists and structured data.</li>
+<li><strong>Fold, zoom and split.</strong> Click a bullet to fold a row, double-click it to open the row as its own page, and open anything in a new tab or a side pane to work on two things at once.</li>
+<li><strong>Show one block in several places.</strong> A block can live under many parents and you edit it from any of them. Nothing needs copying, and nothing goes out of date.</li>
+<li><strong>Link with @.</strong> Mention any block while you type, and every block shows where it is mentioned, cloned and linked from.</li>
+<li><strong>Tag anything.</strong> Type # to give a block a tag. A tag has its own page with fields, a template, a colour and a parent tag, so blocks of one kind share their shape.</li>
+<li><strong>Fields that fit the data.</strong> Choose text, numbers, dates, yes/no, fixed options or links to other blocks. Make a field required, give it a default, or let it fill itself from the row above.</li>
+<li><strong>Templates that follow.</strong> Add template rows to a tag and every tagged block gets them. Change the template later and the copies you did not touch follow.</li>
+<li><strong>Tasks.</strong> Turn any row into a to-do with a checkbox, see progress on the row above (“2/5”), and set tasks to repeat. A tag can make all its blocks tasks.</li>
+<li><strong>Formulas.</strong> Type = in a row or a field to total, average, count and compare. Point at other rows to read them, put a live number inside a sentence with {= … }, and work with text as well as numbers.</li>
+<li><strong>Saved searches that stay live.</strong> Build a search from tags, fields, links, words, meaning, dates and task state, and keep it as a block whose results update by themselves. It can also be a pinned list or the options of a field.</li>
+<li><strong>Search by words and by meaning.</strong> Cmd+F finds blocks despite typos and accents. Search by meaning runs on your Mac, so nothing you write leaves it.</li>
+<li><strong>Related blocks.</strong> Each page ends with blocks close in meaning that nothing links yet, which helps you find connections you did not make.</li>
+<li><strong>Connect….</strong> Pick two blocks and Aleph shows up to five paths between them, each step explained. Keep a path on today’s page and ask again later.</li>
+<li><strong>A calendar and a graph.</strong> Every day, month and year is a page, scrolled in one continuous list. The graph shows how tagged and linked blocks connect, with a local view around one block.</li>
+<li><strong>History and Trash.</strong> Browse every earlier version of a page and restore it, and bring back deleted blocks from the Trash.</li>
+<li><strong>Attachments.</strong> Drop in images, audio, video and PDFs. Read PDFs inside Aleph and clip passages into quote blocks. Keep a web page as a page of your own.</li>
+<li><strong>Plain files you own.</strong> Your notes are Org files in a folder. Open them in Emacs or any text editor, and Aleph reads your changes back. A folder synced by iCloud, Dropbox, OneDrive or Syncthing keeps several computers in step.</li>
+<li><strong>An iPhone companion.</strong> Read your whole graph, search it, and capture into today’s page. Aleph on the Mac files what you capture. For now it installs from Xcode.</li>
+<li><strong>Connect an AI app.</strong> A switch in Settings lets an AI app read and write your workspace. It is off until you turn it on, and each change it makes can be undone.</li>
+<li><strong>Print and export.</strong> Print a page, or export it as PDF, Markdown or Word.</li>
+<li><strong>Quick capture, a command palette and your own shortcuts.</strong> Capture a thought from any app into today’s page with a global shortcut, and rebind any key.</li>
+</ul>
+<h3 id="whats-better">What’s better</h3>
+<ul>
+<li><strong>Fast at size.</strong> A workspace of 100,000 blocks opens in a fraction of a second, and a typical edit saves in under a tenth of a second. Aleph is built toward a million blocks.</li>
+<li><strong>Safe to leave.</strong> Your files stay readable without Aleph. A change made in another editor is read back in and never overwritten.</li>
+<li><strong>Easy to undo.</strong> Up to 500 steps of undo and redo per session, with typing grouped the way a Mac text field groups it.</li>
+<li><strong>Private by design.</strong> There are no accounts and no servers. Searching by meaning happens on your Mac.</li>
+<li><strong>Always current.</strong> The Mac app checks for updates by itself and installs them when you restart.</li>
+</ul>
+<h3 id="whats-fixed">What’s fixed</h3>
+<ul>
+<li><strong>Saving and loading.</strong> A sweep of rare cases where a reopened workspace could differ from the one you left, among them a calendar month renamed in another editor and a copied page’s values.</li>
+<li><strong>Formulas.</strong> After an undo or a sync, formula values refresh only where they changed.</li>
+</ul>
+<h3 id="not-here-yet">Not here yet</h3>
+<ul>
+<li>Publishing blocks, sharing a node and working together live. These come in later phases.</li>
+<li>Importing from other tools, and exporting a whole workspace in one go.</li>
+<li>A table view for search results.</li>
+<li>Editing on the iPhone.</li>
+<li>Windows and Linux installers exist but are unsigned and untested. The Mac app is the one to use today.</li>
+</ul></main><footer><nav><a href="/aleph/faq">FAQ</a><a href="/aleph/changelog">Changelog</a></nav><p>© 2026 Miguel Tavares</p></footer><script>
+      // Auto follows the screen; Light and Dark are remembered in this browser only (no cookie, nothing sent anywhere).
+      const picker = document.querySelector('.theme')
+      const saved = () => { try { return localStorage.getItem('theme') } catch { return null } }
+      const mark = () => {
+        const now = saved() === 'light' || saved() === 'dark' ? saved() : 'auto'
+        picker.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.themeChoice === now)))
+      }
+      picker.addEventListener('click', e => {
+        const choice = e.target.closest('button')?.dataset.themeChoice
+        if (!choice) return
+        try { choice === 'auto' ? localStorage.removeItem('theme') : localStorage.setItem('theme', choice) } catch {}
+        if (choice === 'auto') delete document.documentElement.dataset.theme
+        else document.documentElement.dataset.theme = choice
+        mark()
+      })
+      mark()
+      picker.dataset.ready = ''
+    </script><script>
+      // The email address is never written out in the page's source: it is put together here, so a program that only reads the HTML finds no address. Without the script, the page shows it spelled out.
+      document.querySelectorAll('.mail').forEach(el => {
+        const address = el.dataset.user + '@' + el.dataset.host
+        const link = document.createElement('a')
+        link.href = 'mailto:' + address
+        link.textContent = address
+        el.replaceWith(link)
+      })
+    </script><script>
+      // The top bar slides away when you scroll down and comes back at the first scroll up, at the top of the page, or when a key puts focus in it.
+      const bar = document.querySelector('.bar')
+      let last = scrollY
+      let waiting = false
+      addEventListener('scroll', () => {
+        if (waiting) return
+        waiting = true
+        requestAnimationFrame(() => {
+          const y = Math.max(scrollY, 0)
+          const moved = y - last
+          bar.classList.toggle('scrolled', y > 0)
+          if (y <= bar.offsetHeight || moved < -4) bar.classList.remove('away')
+          else if (moved > 4 && !bar.contains(document.activeElement)) bar.classList.add('away')
+          last = y
+          waiting = false
+        })
+      }, { passive: true })
+      bar.addEventListener('focusin', () => bar.classList.remove('away'))
+    </script></body></html>

@@ -1,54 +1,97 @@
-:root{
-  --bg:#f3f4eb; --fg:#1d1b24; --muted:#5d5a68; --line:#d9d7d0; --card:#fbfbf6;
-  --accent:#6b3fc0; --accent-2:#e7446e; --code:#ebe9e2;
-  color-scheme:light dark;
+/* The whole look of the site. Change the values at the top to restyle it. */
+:root {
+  --text: #1c1c1e;
+  --muted: #6b6b70;
+  --background: #ffffff;
+  --accent: #3b5bdb;
+  --on-accent: #ffffff;
+  --width: 40rem;
+  --font: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --title: 'Source Serif 4 Variable', ui-serif, Georgia, serif;
+  --mono: 'Geist Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
 }
-@media (prefers-color-scheme:dark){
-  :root{--bg:#16141b; --fg:#ecebf2; --muted:#a6a3b4; --line:#34303f; --card:#1d1a25; --accent:#b79cf5; --accent-2:#fc688a; --code:#26222f}
+/* The dark values apply when the visitor chose Dark in the top bar, or chose nothing and their screen is dark. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --text: #ececee;
+  --muted: #9a9aa2;
+  --background: #161618;
+  --accent: #8ea2ff;
+  --on-accent: #161618;
 }
-*{box-sizing:border-box}
-html{scroll-behavior:smooth;scroll-padding-top:4.5rem}
-body{margin:0;background:var(--bg);color:var(--fg);font:1.0625rem/1.65 system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
-header{max-width:44rem;margin:0 auto;padding:4.5rem 1.25rem 2rem;text-align:left}
-.mark{margin-bottom:1rem}
-h1{font-size:clamp(2.6rem,8vw,3.8rem);line-height:1.05;margin:0 0 .6rem;letter-spacing:-.02em}
-.tag{font-size:1.3rem;line-height:1.4;color:var(--muted);margin:0 0 1.6rem;max-width:34rem}
-.cta{display:flex;flex-wrap:wrap;gap:.75rem;margin:0 0 .6rem}
-.btn{display:inline-block;padding:.7rem 1.2rem;border-radius:.6rem;background:var(--accent);color:#fff;font-weight:600;text-decoration:none}
-@media (prefers-color-scheme:dark){.btn{color:#16141b}}
-.btn.ghost{background:transparent;color:var(--accent);box-shadow:inset 0 0 0 2px var(--accent)}
-.btn:hover{filter:brightness(1.08)}
-.small{color:var(--muted);font-size:.9rem;margin:0}
-nav{position:sticky;top:0;z-index:2;background:color-mix(in srgb,var(--bg) 88%,transparent);backdrop-filter:blur(8px);border-block:1px solid var(--line)}
-nav{display:flex;gap:1.1rem;overflow-x:auto;padding:.7rem 1.25rem;white-space:nowrap;justify-content:safe center}
-nav a{color:var(--muted);text-decoration:none;font-size:.95rem}
-nav a:hover{color:var(--accent)}
-main{max-width:44rem;margin:0 auto;padding:1rem 1.25rem 3rem}
-section{margin:2rem 0}
-h2{font-size:1.5rem;line-height:1.25;margin:2.4rem 0 .5rem}
-h3{font-size:1.2rem;line-height:1.3;margin:2rem 0 .4rem}
-.page{border-top:1px solid var(--line);margin-top:3.5rem;padding-top:.5rem}
-.page .pt{font-size:2rem;letter-spacing:-.01em;margin-top:2rem}
-.lede{color:var(--muted);font-size:1.15rem;margin:.2rem 0 1rem}
-ul.rows,ul.rows ul{padding:0;margin:.4rem 0;list-style:none}
-ul.rows>li{margin:.7rem 0}
-ul.rows ul{margin:.4rem 0 .4rem 1.1rem;padding-left:1rem;border-left:2px solid var(--line)}
-ul.rows ul li{margin:.35rem 0;color:var(--fg)}
-a{color:var(--accent);text-underline-offset:.15em}
-code{overflow-wrap:anywhere;font:.92em ui-monospace,SFMono-Regular,Menlo,monospace;background:var(--code);padding:.08em .35em;border-radius:.3em}
-.tw{width:min(76rem,calc(100vw - 2.5rem));position:relative;left:50%;transform:translateX(-50%);overflow-x:auto;margin:1rem 0;border:1px solid var(--line);border-radius:.6rem;background:var(--card)}
-table{border-collapse:collapse;min-width:44rem;width:100%;font-size:.9rem;line-height:1.4}
-th,td{padding:.6rem .7rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
-thead th{font-weight:650}
-tbody th{font-weight:600;white-space:normal;min-width:9rem}
-tr:last-child>*{border-bottom:0}
-table.al th:last-child,table.al td:last-child{background:color-mix(in srgb,var(--accent) 9%,transparent)}
-figure.bars{display:flex;align-items:flex-end;gap:.5rem;height:11rem;margin:1.2rem 0 2.4rem;padding:1.4rem .5rem 1.6rem;border:1px solid var(--line);border-radius:.6rem;background:var(--card);position:relative}
-.bar{flex:1;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:.2rem;position:relative}
-.bar i{display:block;width:70%;background:linear-gradient(var(--accent-2),var(--accent));border-radius:.25rem .25rem 0 0}
-.bar .n{font-size:.7rem;color:var(--muted)}
-.bar .m{font-size:.75rem;color:var(--muted)}
-figcaption{position:absolute;left:0;right:0;bottom:-1.7rem;font-size:.85rem;color:var(--muted)}
-footer{max-width:44rem;margin:0 auto;padding:1.5rem 1.25rem 4rem;border-top:1px solid var(--line);color:var(--muted);font-size:.9rem}
-@media (max-width:30rem){h1{font-size:2.4rem}.tag{font-size:1.15rem}}
-@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --text: #ececee;
+    --muted: #9a9aa2;
+    --background: #161618;
+    --accent: #8ea2ff;
+    --on-accent: #161618;
+  }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font: 1.0625rem/1.65 var(--font);
+}
+/* Header, text and footer share one frame and one left edge; the text itself keeps a readable line length. */
+header, main, footer { max-width: 60rem; margin: 0 auto; padding: 1.25rem 1.5rem; }
+main > * { max-width: var(--width); }
+/* The frame is wide enough for a menu of eight on one line; it wraps below that. */
+header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 0.5rem 2rem; }
+header .name { display: inline-flex; align-items: center; gap: 0.5rem; font-family: var(--title); font-size: 1.25rem; font-weight: 650; color: var(--text); text-decoration: none; }
+header .name img { height: 1.75rem; width: auto; }
+/* Trim the name to the height of its capitals, so the icon beside it centres on the letters and not on the line. */
+header .name span { text-box: trim-both cap alphabetic; }
+nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; }
+nav a { color: var(--muted); text-decoration: none; white-space: nowrap; }
+nav a[aria-current='page'] { color: var(--text); }
+a { color: var(--accent); }
+h1, h2, h3 { font-family: var(--title); line-height: 1.25; margin: 2rem 0 0.75rem; }
+h1 { font-size: 2rem; margin-top: 1rem; }
+img, video, iframe { max-width: 100%; height: auto; }
+/* A screenshot takes the width of the frame and sits on a soft shadow; its own corners are round. */
+main > p:has(> .shot) { max-width: 100%; margin: 1.5rem 0; }
+.shot, .shot img { display: block; }
+.shot img { width: 100%; filter: drop-shadow(0 0.5rem 1.25rem rgb(0 0 0 / 0.18)); }
+/* Both pictures are in the page; the one for the other theme stays hidden, so the browser never loads it. */
+.shot .for-dark { display: none; }
+:root[data-theme='dark'] .shot .for-light { display: none; }
+:root[data-theme='dark'] .shot .for-dark { display: block; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .shot .for-light { display: none; }
+  :root:not([data-theme='light']) .shot .for-dark { display: block; }
+}
+/* The theme choice in the top bar: three icon buttons, shown once the page's script runs (hidden, not removed, so the menu never shifts). */
+.menu { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; }
+.theme { display: flex; gap: 0.125rem; align-items: center; visibility: hidden; }
+.theme[data-ready] { visibility: visible; }
+.theme button { display: inline-flex; align-items: center; justify-content: center; width: 2.75rem; height: 2.75rem; padding: 0; color: var(--muted); background: none; border: 0; border-radius: 0.5rem; cursor: pointer; }
+.theme button:hover { color: var(--text); }
+.theme button[aria-pressed='true'] { color: var(--on-accent); background: var(--accent); }
+.theme button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+main { overflow-wrap: anywhere; }
+table { display: block; max-width: 100%; overflow-x: auto; }
+pre, code { font-family: var(--mono); font-size: 0.9em; }
+pre { overflow-x: auto; padding: 1rem; border-radius: 6px; background: color-mix(in srgb, var(--text) 7%, transparent); }
+blockquote { margin: 1.5rem 0; padding-left: 1rem; border-left: 3px solid var(--muted); color: var(--muted); }
+footer { color: var(--muted); font-size: 0.875rem; }
+/* Reserve the scrollbar's space on every page, so a short page and a long one lay out alike. */
+html { scrollbar-gutter: stable; }
+
+/* Buttons: a Markdown link titled "primary" or "secondary", like [Download](./download "primary"). */
+.button { display: inline-flex; align-items: center; min-height: 2.75rem; padding: 0 1.25rem; border: 1.5px solid var(--accent); border-radius: 8px; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.button.primary { background: var(--accent); color: var(--on-accent); }
+.button.secondary { background: transparent; color: var(--accent); }
+.button:hover { opacity: 0.85; }
+.button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+p:has(> .button) { display: flex; flex-wrap: wrap; gap: 0.75rem; margin: 1.5rem 0; }
+
+/* The top bar stays at the top of the screen and slides away while you read down (a few lines of script in the layout). */
+html { scroll-padding-top: 5rem; }
+.bar { position: sticky; top: 0; z-index: 10; background: var(--background); border-bottom: 1px solid transparent; transition: transform 0.2s ease, border-color 0.2s ease; }
+.bar.scrolled { border-bottom-color: color-mix(in srgb, var(--text) 10%, transparent); }
+.bar.away { transform: translateY(-100%); }
+@media (prefers-reduced-motion: reduce) { .bar { transition: none; } }
