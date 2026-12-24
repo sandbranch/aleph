@@ -10,6 +10,7 @@ import type { Ctx } from './services/context.js'
 import { inLine } from './services/write-line.js'
 import type { PreferenceStore } from './preferences.js'
 import { placeFor, rowsMadeSince, stampMadeAt, type Grain, type LookedUp, type Precision, type Reading } from './services/places.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 /** The gestures that make rows: after each, its new rows are stamped. */
 export const MAKES_ROWS = new Set(['create_block', 'apply_outline_edit', 'paste_rows', 'duplicate_rows', 'file_capture'])
@@ -24,7 +25,7 @@ const ZOOM: Record<Grain, number> = { address: 18, neighbourhood: 16, city: 10, 
 const TURN_MS = 1_100
 let nextTurn = 0
 async function nominatimTurn(): Promise<void> {
-  const now = Date.now()
+  const now = clockNow()
   const at = Math.max(now, nextTurn)
   nextTurn = at + TURN_MS
   if (at > now) await new Promise((resolve) => setTimeout(resolve, at - now))
@@ -57,12 +58,12 @@ export class Places {
   /** The window's reading of where the Mac is. */
   setReading(reading: Reading): void {
     if (!this.settings().on) return
-    this.reading = { ...reading, at: Date.now() }
+    this.reading = { ...reading, at: clockNow() }
   }
 
   /** The latest reading, while it is fresh. */
   current(): Reading | null {
-    return this.reading !== null && Date.now() - this.reading.at <= STALE_MS ? this.reading : null
+    return this.reading !== null && clockNow() - this.reading.at <= STALE_MS ? this.reading : null
   }
 
   /** Before a gesture: where the rows it makes start. */

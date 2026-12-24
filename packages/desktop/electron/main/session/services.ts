@@ -18,6 +18,7 @@ import { settingsFromIndex } from '../workspace-settings.js'
 import { LOAD_STAMP } from '../org-sync/load-version.js'
 import { openActivityLog } from '../services/activity-log.js'
 import { type SessionOpen, recordedBlobs } from './context.js'
+import { now } from '@aleph/shared/clock'
 
 /**
  * How often the history's copy in the workspace folder is brought up to
@@ -33,7 +34,7 @@ export function installServices(s: SessionOpen): void {
   s.db = s.opened.db
   // The Library's view, which no file holds, from the settings (EA12c),
   // which the index keeps since EA13c.
-  applyLibraryView(s.db, settingsFromIndex(s.db).library, Date.now())
+  applyLibraryView(s.db, settingsFromIndex(s.db).library, now())
   // The tag each Calendar level gives its nodes, from the same settings
   // (`services/calendar-tags.ts`): an index kept across a launch holds them
   // already, and a settings file edited while Aleph was closed moves them here.

@@ -8,7 +8,8 @@
 // (opening-card.spec.ts).
 
 import { expect, test } from '@playwright/test'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, openSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, join, parse } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
@@ -156,7 +157,7 @@ test('a path that fits on a line takes a line of its own, unbroken', async () =>
     await expect(page.locator('.workspace-setup-title')).toHaveText('Can’t find the workspace', { timeout: 30_000 })
     // As tall as the same box holding one letter: one line.
     const heights = await page.evaluate(() => {
-      const code = document.querySelector<HTMLElement>('.workspace-setup-sub code')
+      const code = document.querySelector<HTMLElement>('.workspace-setup-path')
       const sentence = code?.parentElement
       if (code === null || sentence == null) throw new Error('no path')
       const one = code.cloneNode() as HTMLElement
@@ -181,6 +182,51 @@ test('a path that fits on a line takes a line of its own, unbroken', async () =>
     expect(Math.abs(heights.path - heights.line)).toBeLessThanOrEqual(0.5)
   } finally {
     await close(launched)
+  }
+})
+
+test('a path longer than the column breaks between its words and keeps its full stop on its last line (#1756)', async () => {
+  // Lengths a character apart, so one of them fills its last line whatever the font.
+  for (const extra of [0, 1, 2, 3, 4, 5]) {
+    const launched = await launch((root) => {
+      const gone = join(parse(root).root, basename(root), 'a folder of a fair length', 'another folder', `the last one${'n'.repeat(extra)}`, 'Notebook')
+      return { workspaceDir: gone, recentWorkspaces: [gone] }
+    })
+    const { page } = launched
+    try {
+      await expect(page.locator('.workspace-setup-title')).toHaveText('Can’t find the workspace', { timeout: 30_000 })
+      const read = await page.evaluate(() => {
+        const code = document.querySelector('.workspace-setup-path code')
+        const stop = code?.nextSibling
+        if (code == null || stop == null) throw new Error('no path')
+        // The path's lines, from where each of its characters stands.
+        const lines: Array<{ bottom: number; text: string }> = []
+        const rectOf = (node: Node, i: number) => {
+          const range = document.createRange()
+          range.setStart(node, i)
+          range.setEnd(node, i + 1)
+          return range.getBoundingClientRect()
+        }
+        const walker = document.createTreeWalker(code, NodeFilter.SHOW_TEXT)
+        for (let n = walker.nextNode(); n !== null; n = walker.nextNode()) {
+          const text = n.textContent ?? ''
+          for (let i = 0; i < text.length; i++) {
+            const { bottom } = rectOf(n, i)
+            const last = lines.at(-1)
+            if (last !== undefined && Math.abs(last.bottom - bottom) < 4) last.text += text.charAt(i)
+            else lines.push({ bottom, text: text.charAt(i) })
+          }
+        }
+        const mark = rectOf(stop, 0)
+        return { lines: lines.map((l) => l.text), mark: stop.textContent, gap: Math.abs(mark.bottom - (lines.at(-1)?.bottom ?? 0)) }
+      })
+      expect(read.lines.length, "the test's path is longer than a line").toBeGreaterThan(1)
+      for (const line of read.lines.slice(0, -1)) expect(line).toMatch(/[\\/ ]$/)
+      expect(read.mark).toBe('.')
+      expect(read.gap, 'the full stop stands on the last line').toBeLessThan(4)
+    } finally {
+      await close(launched)
+    }
   }
 })
 
@@ -251,5 +297,77 @@ test('with reduced motion, the opening wait still fades out, quickly', async () 
     await expect(page.locator('.startup-layer')).toHaveCount(0)
   } finally {
     await close(launched)
+  }
+})
+
+/**
+ * A workspace whose folder doesn't answer: its settings, the first file an
+ * open reads, are a pipe nothing writes to, so opening them waits, as macOS
+ * holds the first read of the Documents folder behind its question. `answer`
+ * puts a file in their place and lets the held read go.
+ */
+function heldWorkspace(root: string): { dir: string; answer: () => void } {
+  const dir = workspaceIn(root)
+  const settings = join(dir, '.aleph', 'settings.json')
+  mkdirSync(join(dir, '.aleph'), { recursive: true })
+  execFileSync('mkfifo', [settings])
+  return {
+    dir,
+    answer: () => {
+      const pipe = join(root, 'pipe')
+      renameSync(settings, pipe)
+      writeFileSync(settings, '{}')
+      // Opened to read and write, it waits for no reader, and the one held on it goes on. It closes with the test's process.
+      openSync(pipe, 'r+')
+    },
+  }
+}
+
+// Filed from a relaunch whose window never showed (backlog #34): the first
+// read of the folder waited on macOS's question, and held the window, its
+// first paint and Quit with it.
+test('a folder that doesn’t answer holds neither the window nor Quit, and the workspace opens once it does', async () => {
+  let held: ReturnType<typeof heldWorkspace> | undefined
+  const launched = await launch((root) => {
+    held = heldWorkspace(root)
+    return { workspaceDir: held.dir, recentWorkspaces: [held.dir] }
+  })
+  const { page } = launched
+  try {
+    await expect(page.locator('.workspace-setup-title')).toHaveText('Opening Notes…', { timeout: 15_000 })
+    held?.answer()
+    await page.locator('.sidebar-item-label', { hasText: 'Notebook' }).first().click({ timeout: 15_000 })
+    await expect(page.locator('.block-editor-input', { hasText: 'A row to open to' })).toBeVisible({ timeout: 15_000 })
+  } finally {
+    await close(launched)
+  }
+})
+
+test('Quit while the folder doesn’t answer ends the app', async () => {
+  const launched = await launch((root) => {
+    const { dir } = heldWorkspace(root)
+    return { workspaceDir: dir, recentWorkspaces: [dir] }
+  })
+  const { app, page, root } = launched
+  const main = app.process()
+  try {
+    await expect(page.locator('.workspace-setup-title')).toHaveText('Opening Notes…', { timeout: 15_000 })
+    const ended = new Promise((resolve) => main.once('exit', resolve))
+    await app
+      .evaluate(({ app: a }) => {
+        a.quit()
+      })
+      .catch(() => undefined)
+    await Promise.race([
+      ended,
+      new Promise((_, reject) =>
+        setTimeout(() => {
+          reject(new Error('the app is still running 10 s after Quit'))
+        }, 10_000),
+      ),
+    ])
+  } finally {
+    main.kill('SIGKILL')
+    rmSync(root, { recursive: true, force: true })
   }
 })

@@ -3,7 +3,7 @@
 // at the key: the row's kind and its text change as one write, one undo step,
 // which replays as the same write backwards.
 
-import { FORMULA_KIND, type BlockKind } from '@aleph/shared'
+import { FORMULA_KIND, textOpLabels, type BlockKind, now } from '@aleph/shared'
 import { historyStore } from './history/index.js'
 import { rawLocalDataService } from './local-data-service.js'
 
@@ -19,12 +19,23 @@ async function kindWithText(
   kind: { before: BlockKind | null; after: BlockKind | null },
   caretBefore?: number,
 ): Promise<void> {
-  await rawLocalDataService.applyOutlineEdit({
-    ops: [{ kind: 'text', blockId, content: text.after, before: text.before, at: Date.now(), rowKind: kind }],
+  const answer = await rawLocalDataService.applyOutlineEdit({
+    ops: [{ kind: 'text', blockId, content: text.after, before: text.before, at: now(), rowKind: kind }],
   })
+  // What the write's labels changed, in its answer, which its undo puts back (backlog #1730, #1837).
   historyStore.recordStep(
     label,
-    [{ kind: 'updateBlock', blockId, before: text.before, after: text.after, beforeKind: kind.before, afterKind: kind.after }],
+    [
+      {
+        kind: 'updateBlock',
+        blockId,
+        before: text.before,
+        after: text.after,
+        beforeKind: kind.before,
+        afterKind: kind.after,
+        labels: textOpLabels(answer.receipts[0]),
+      },
+    ],
     blockId,
     caretBefore,
   )

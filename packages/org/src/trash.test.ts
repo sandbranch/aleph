@@ -8,7 +8,18 @@ import { DAYS_BLOCK_ID, dayBlockId, hostTimeZone, monthBlockId, present, yearBlo
 import { parse as parseIn } from './parse.js'
 import { serializeTrash } from './serialize.js'
 import { emptySerializeData } from './serialize-types.js'
-import { formatTrashPlace, graftTrash, parseTrashPlace } from './trash.js'
+import {
+  formatTrashField,
+  formatTrashPlace,
+  formatTrashUnlinked,
+  graftTrash,
+  parseTrashField,
+  parseTrashPlace,
+  readUnlinked,
+  readValueFrom,
+  unlinkedColumn,
+  valueFromColumn,
+} from './trash.js'
 import { LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID } from './types.js'
 
 /** The Mac's zone: the times these tests write and read are its. */
@@ -101,6 +112,20 @@ describe('the graft', () => {
     const trash = entry('T', T, [from(HOME, C), from(LIBRARY_BLOCK_ID, null, true)])
     expect(outline(MAIN, trash).slice(-3)).toEqual([`2 ${LIBRARY_BLOCK_ID}`, `3 [[ref:${T}][T]]`, `2 ${PROPERTIES_BLOCK_ID}`])
     expect(outline(MAIN, trash)).toContain(`3 ${T}`)
+  })
+
+  // The outline's order puts the place under A first, wherever the lines
+  // put it: the load reads the order from `places` (backlog #1841).
+  it('keeps the order its lines name its places in, home first, for an entry and for a block trashed inside one', () => {
+    const inner = h(2, 'a row trashed on its own', CHILD, `:TRASHED: ${STAMP}\n:TRASHED_FROM: ${from(C, null)}\n:TRASHED_FROM+: ${from(A, null, true)}\n`)
+    const trash = entry('T', T, [from(C, null), from(A, null, true), from('cc000000-0000-4000-a000-000000000009', null), from(B, null)]) + inner
+    const grafted = graftTrash(parse(MAIN), parse(trash))
+    expect([...grafted.places]).toEqual([
+      [T, [C, A, B]],
+      [CHILD, [C, A]],
+    ])
+    // One place names no order.
+    expect(graftTrash(parse(MAIN), parse(entry('U', U, [from(HOME, A)]))).places.size).toBe(0)
   })
 
   it('files an entry with no parent left in the Library', () => {
@@ -252,5 +277,96 @@ describe('serializeTrash', () => {
     ])
     expect(present(read[0]).trashedFrom).toEqual([from(HOME, B)])
     expect(present(read[0]).properties).toEqual([['rating', '4']])
+  })
+})
+
+// What an entry's going changed (docs/plans/restore-puts-links-back.md).
+describe('what a Delete everywhere made plain, and the row and field a value left', () => {
+  const FIELD = 'fb000000-0000-4000-a000-000000000001'
+  const record = {
+    mentions: [
+      { blockId: A, before: `see [[id:${T}][T]] here  ` },
+      { blockId: B, before: `odd ]] and :END: and [[id:${T}][T]] é 漢字` },
+    ],
+    values: [
+      { holderId: C, plainId: U },
+      { holderId: A, plainId: CHILD },
+    ],
+  }
+  const withRecord = (lines: string[]) => entry('T', T, [from(HOME, A)], '').replace(':END:\n', `${lines.join('\n')}\n:END:\n`)
+
+  it('writes mentions then values, `+` on the later lines, and reads every text back whole', () => {
+    const lines = formatTrashUnlinked(record)
+    expect(lines.map(l => l.slice(0, l.indexOf(' ')))).toEqual([':TRASHED_MENTION:', ':TRASHED_MENTION+:', ':TRASHED_VALUE:', ':TRASHED_VALUE+:'])
+    const grafted = graftTrash(parse(MAIN), parse(withRecord(lines)))
+    expect(grafted.unlinked.get(T)).toEqual(record)
+    expect(unlinkedColumn(present(grafted.unlinked.get(T)))).toBe(unlinkedColumn(record))
+    // Never a field of the entry.
+    expect(present(parse(withRecord(lines))[0]).properties).toEqual([])
+  })
+
+  it('reads the record of a block trashed inside an entry, and none for an entry the org file holds again', () => {
+    const lines = formatTrashUnlinked({ mentions: [{ blockId: A, before: 'x' }], values: [] })
+    const inner = h(2, 'a row trashed on its own', CHILD, `:TRASHED: ${STAMP}\n:TRASHED_FROM: ${from(LIBRARY_BLOCK_ID, null)}\n${lines.join('\n')}\n`)
+    const held = entry('B, put back in Emacs', B, [from(HOME, A)], '').replace(':END:\n', `${lines.join('\n')}\n:END:\n`)
+    const grafted = graftTrash(parse(MAIN), parse(withRecord([]) + inner + held))
+    expect([...grafted.unlinked.keys()]).toEqual([CHILD])
+  })
+
+  it('leaves the org file’s own drawer with these keys alone', () => {
+    const lines = formatTrashUnlinked(record)
+    const main = MAIN.replace(`:ID: ${C}\n:CREATED: ${STAMP}\n`, `:ID: ${C}\n:CREATED: ${STAMP}\n${lines.join('\n')}\n`)
+    const grafted = graftTrash(parse(main), parse(withRecord([])))
+    expect(grafted.unlinked.size).toBe(0)
+    expect(present(parse(main).find(b => b.id === C)).properties).toEqual([])
+  })
+
+  it('labels a value’s plain node with the value’s own label, reads it back whole, and reads a bare link as no label (#1809)', () => {
+    const labelled = {
+      mentions: [],
+      values: [
+        { holderId: C, plainId: U, label: 'The desert novel' },
+        { holderId: A, plainId: CHILD, label: 'odd ]] and [[ and ends] ' },
+        { holderId: B, plainId: T },
+      ],
+    }
+    const lines = formatTrashUnlinked(labelled)
+    expect(lines[0]).toBe(`:TRASHED_VALUE: [[id:${C}]] [[id:${U}][The desert novel]]`)
+    expect(lines[2]).toBe(`:TRASHED_VALUE+: [[id:${B}]] [[id:${T}]]`)
+    const grafted = graftTrash(parse(MAIN), parse(withRecord(lines)))
+    expect(grafted.unlinked.get(T)).toEqual(labelled)
+    const column = present(unlinkedColumn(labelled))
+    expect(column).toContain(`{"holderId":"${C}","plainId":"${U}","label":"The desert novel"}`)
+    expect(column).toContain(`{"holderId":"${B}","plainId":"${T}"}`)
+    expect(unlinkedColumn(readUnlinked(column))).toBe(column)
+    // An empty label is none, in the column and in the file.
+    expect(unlinkedColumn({ mentions: [], values: [{ holderId: B, plainId: T, label: '' }] })).toBe(
+      unlinkedColumn({ mentions: [], values: [{ holderId: B, plainId: T }] }),
+    )
+    expect(formatTrashUnlinked({ mentions: [], values: [{ holderId: B, plainId: T, label: '' }] })).toEqual([`:TRASHED_VALUE: [[id:${B}]] [[id:${T}]]`])
+  })
+
+  it('skips a line that names nothing, and reads no record from none', () => {
+    const grafted = graftTrash(parse(MAIN), parse(withRecord([':TRASHED_MENTION: no link here', ':TRASHED_VALUE: [[id:x]] plain'])))
+    expect(grafted.unlinked.size).toBe(0)
+    expect(unlinkedColumn({ mentions: [], values: [] })).toBeNull()
+  })
+
+  it('writes the row and a defined field, or a loose key, and reads them back', () => {
+    const defined = { holderId: A, fieldId: FIELD, key: null }
+    const loose = { holderId: A, fieldId: null, key: 'mood' }
+    expect(formatTrashField(defined)).toBe(`:TRASHED_FIELD: [[id:${A}]] [[id:${FIELD}]]`)
+    expect(formatTrashField(loose)).toBe(`:TRASHED_FIELD: [[id:${A}]] mood`)
+    for (const f of [defined, loose]) {
+      const grafted = graftTrash(parse(MAIN), parse(withRecord([formatTrashField(f)])))
+      expect(grafted.from.get(T)).toEqual(f)
+      const column = present(valueFromColumn(f))
+      expect(valueFromColumn(readValueFrom(column))).toBe(column)
+    }
+    expect(valueFromColumn(defined)).toBe(`{"holderId":"${A}","fieldId":"${FIELD}"}`)
+    expect(parseTrashField('[[id:x]] two words')).toBeNull()
+    expect(parseTrashField('nothing')).toBeNull()
+    expect(graftTrash(parse(MAIN), parse(withRecord([':TRASHED_FIELD: odd']))).from.size).toBe(0)
+    expect(readValueFrom('not json')).toBeNull()
   })
 })

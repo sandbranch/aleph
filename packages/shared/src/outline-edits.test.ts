@@ -15,7 +15,6 @@ import {
   movesDoneOutOfSight,
   movesInsideItself,
   outdentEdit,
-  removeEdit,
   restoredOwnLists,
   rowsEdit,
   rowsMovedBy,
@@ -25,6 +24,7 @@ import {
   withFillTokens,
   type Merge,
 } from './outline-edits.js'
+import { removeEdit } from './outline-remove.js'
 import { facts, outline, ranked, row } from './outline-test-rows.js'
 import type { BlockWithPlacement } from './types/block.js'
 import type { RowFacts } from './types/row-facts.js'

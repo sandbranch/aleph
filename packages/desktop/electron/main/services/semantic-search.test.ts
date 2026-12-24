@@ -133,7 +133,10 @@ describe('the worker starting', () => {
     vi.advanceTimersByTime(DELAY - 1)
     expect(fork).not.toHaveBeenCalled()
     vi.advanceTimersByTime(1)
-    expect(fork).toHaveBeenCalledWith('/worker.js', [], { serviceName: 'Aleph semantic index' })
+    expect(fork).toHaveBeenCalledWith('/worker.js', [], {
+      serviceName: 'Aleph semantic index',
+      env: expect.objectContaining({ ALEPH_CLOCK_OFFSET: '0' }) as unknown,
+    })
     expect(forkAt(0).sent[0]).toMatchObject({
       type: 'start',
       indexPath: options().indexPath,

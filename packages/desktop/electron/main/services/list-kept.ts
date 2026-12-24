@@ -22,7 +22,7 @@
 // `list-kept.test.ts` holds each kept order to `placeInView`, and the
 // orphans to `libraryOrphans`, after every write of the writer's walk.
 
-import { LIST_FIRST_WINDOW, OPTIONS_KIND, type BlockView, type ChangeSet, present } from '@aleph/shared'
+import { LIST_FIRST_WINDOW, OPTIONS_KIND, type BlockView, type ChangeSet, editedIds, present } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import type { Ctx, KeptOrder, ListsPort } from './context.js'
 import { libraryOrphans, libraryOrphansAmong } from './library-filing.js'
@@ -45,7 +45,7 @@ const SPLICED_ROWS = 16
 const IN = 'IN (SELECT value FROM json_each(?))'
 
 /** What a change set names that a kept order or the kept orphans read. */
-export type ListChanges = Pick<ChangeSet, 'blocks' | 'tags' | 'fields' | 'places' | 'lists' | 'refs' | 'globals' | 'all'>
+export type ListChanges = Pick<ChangeSet, 'blocks' | 'edited' | 'tags' | 'fields' | 'places' | 'lists' | 'refs' | 'globals' | 'all'>
 
 /** A list's rows in its view's order, as columns: what a whole sort answers, sent between threads. */
 export interface OrderColumns {
@@ -197,7 +197,8 @@ export class ListKeeper implements ListsPort {
       return
     }
     if (this.lists.size === 0 && this.running.size === 0 && this.orphanSet === null) return
-    const touched = new Set<string>([...changes.blocks, ...changes.tags, ...changes.fields, ...changes.places])
+    // A node whose edited time alone moved may move in a list ordered newest edit first (#1910).
+    const touched = new Set<string>([...changes.blocks, ...editedIds(changes), ...changes.tags, ...changes.fields, ...changes.places])
     // A row's group is the node its value names when that node has a place
     // or another value holds it: a change to either moves the row. Its name
     // moves the row too, as the files write it: the change set that settles

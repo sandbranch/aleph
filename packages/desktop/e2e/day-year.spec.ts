@@ -5,18 +5,16 @@
 
 import { expect, test } from '@playwright/test'
 import { dayHeading, monthHeading } from '@aleph/shared'
-import { gotoSection, launchWith } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn } from './workspace.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const SOON = 'dy000000-0000-4000-a000-000000000001'
 const FAR = 'dy000000-0000-4000-a000-000000000002'
-const THIS_YEAR = new Date().getFullYear()
+const THIS_YEAR = new Date(NOW).getFullYear()
 const NEXT_YEAR = THIS_YEAR + 1
 
 const ORG = `* Root
@@ -32,7 +30,7 @@ ${drawer(SOON)}*** ${NEXT_YEAR}
 ${drawer(FAR)}`
 
 test('a link to a day outside this year shows the year after its label, on screen only', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')

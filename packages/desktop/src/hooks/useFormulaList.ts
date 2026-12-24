@@ -14,7 +14,15 @@
 // (`lib/row-leave.ts`).
 
 import { useCallback, useContext, useEffect, useRef, useState, useSyncExternalStore, type MutableRefObject, type RefObject } from 'react'
-import { LIST_HEAD, type BlockWithPlacement, type FormulaListValue, type FormulaResult, type FormulaValue, type KeptFormula } from '@aleph/shared'
+import {
+  LIST_HEAD,
+  type BlockWithPlacement,
+  type FormulaListValue,
+  type FormulaResult,
+  type FormulaValue,
+  type KeptFormula,
+  now as clockNow,
+} from '@aleph/shared'
 import { DataVersionContext, linkTargetsOf, useShowBlocks, useTopicVersion, useTopicVersions } from '../contexts/DataVersion.js'
 import { useHoldReveal } from '../contexts/RevealGate.js'
 import { readFormulaItems } from '../lib/formula-ipc.js'
@@ -76,11 +84,11 @@ export function useOpensFirstList(listed: boolean, editing: boolean, open: () =>
       return
     }
     if (before.current !== null) {
-      owedUntil.current = before.current ? 0 : Date.now() + OPEN_WAIT_MS
+      owedUntil.current = before.current ? 0 : clockNow() + OPEN_WAIT_MS
       before.current = null
     }
     if (owedUntil.current === 0) return
-    const inTime = Date.now() <= owedUntil.current
+    const inTime = clockNow() <= owedUntil.current
     if (listed || !inTime) owedUntil.current = 0
     if (listed && inTime) open()
   }, [listed, editing, open])

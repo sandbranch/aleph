@@ -3,7 +3,7 @@
 // above it, or nowhere yet.
 
 import type { BlockProperty } from '@aleph/shared'
-import { resolveSystemVariable } from '@aleph/shared'
+import { resolveSystemVariable, nowDate } from '@aleph/shared'
 
 /** The node's own times, which a field set by a system variable reads. */
 export interface HolderTimes {
@@ -26,7 +26,7 @@ export function fieldHasValue(p: BlockProperty, holder: HolderTimes | null): boo
   const setBy = p.propertySetBy
   if (setBy === null) return p.values.length > 0
   if (setBy === 'formula') return true
-  return resolveSystemVariable(setBy, { ...(holder ?? UNREAD), now: new Date() }) !== null
+  return resolveSystemVariable(setBy, { ...(holder ?? UNREAD), now: nowDate() }) !== null
 }
 
 type FieldPlace = 'table' | 'tray' | 'none'

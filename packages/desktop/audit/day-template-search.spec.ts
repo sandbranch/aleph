@@ -28,6 +28,7 @@ import { test } from '@playwright/test'
 import { calendarLabel, dayHeading, generateKeyBetween, present } from '@aleph/shared'
 import { fieldRowId } from '../electron/main/services/tag-fields.js'
 import { invokeIn, openSession, type Measured, type Session } from './harness.js'
+import { keyAfterLast } from '../test-support/in-app.js'
 import { findTargets } from './targets.js'
 
 const label = process.env['AUDIT_LABEL'] ?? 'dts'
@@ -166,7 +167,7 @@ test('a day with a Template search', async () => {
       'a row written on the day, the drawn search run again',
       async () => {
         // Below the drawn rows, which stay drawn.
-        await call('create_block', { content: 'audit row written', blockType: null, parentId: t.day.id, position: 'zzzy' })
+        await call('create_block', { content: 'audit row written', blockType: null, parentId: t.day.id, position: await keyAfterLast(s.page, t.day.id) })
         await s.page.waitForTimeout(1500)
       },
       { settle: true },
@@ -181,7 +182,12 @@ test('a day with a Template search', async () => {
 
     // #1587: a Date field 2,000 rows hold, 5 of them on the measured day.
     const due = await call<{ id: string }>('create_property_definition', { name: 'audit-due', propType: 'date', multi: false })
-    const page = await call<{ block: { id: string } }>('create_block', { content: 'Audit due rows', blockType: null, parentId: HOME, position: 'zzzz' })
+    const page = await call<{ block: { id: string } }>('create_block', {
+      content: 'Audit due rows',
+      blockType: null,
+      parentId: HOME,
+      position: await keyAfterLast(s.page, HOME),
+    })
     const dated = (offset: number) => {
       const at = new Date(present(y), present(m) - 1, present(d) + offset)
       return `${String(at.getFullYear())}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`
@@ -213,7 +219,12 @@ test('a day with a Template search', async () => {
     await s.quiet()
     await measured('a day with a due-on-this-day Template search, opened', () => dayOpen(DUE_ROW))
 
-    const own = await call<{ block: { id: string } }>('create_block', { content: OWN_DUE_ROW, blockType: null, parentId: t.day.id, position: 'zzzz' })
+    const own = await call<{ block: { id: string } }>('create_block', {
+      content: OWN_DUE_ROW,
+      blockType: null,
+      parentId: t.day.id,
+      position: await keyAfterLast(s.page, t.day.id),
+    })
     await call('set_block_kind', { blockId: own.block.id, kind: 'search' })
     await call('set_search_query', { blockId: own.block.id, query: dueQuery })
     await sectionOpen(HOME)

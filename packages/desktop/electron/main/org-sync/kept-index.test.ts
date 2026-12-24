@@ -21,11 +21,11 @@ import {
 } from '../services/tag-edits.js'
 import { createBlock, setBlockNote, setTaskState, updateBlock } from '../services/block-edits.js'
 import { addTagProperty, removeTagProperty } from '../services/tag-schema.js'
-import { addPropertyValue, getBlockProperties, hideBlockField, removePropertyValue } from '../services/block-properties.js'
+import { addPropertyValue, getBlockProperties, removePropertyValue } from '../services/block-properties.js'
 import { createPropertyDefinition, deletePropertyDefinition, updatePropertyDefinition } from '../services/property-definitions.js'
 import { getOrCreateDate } from '../services/calendar-dates.js'
 import { createSourceSearch } from '../services/node-sources.js'
-import { removeValue, restoreRemovedValue } from '../services/value-removal.js'
+import { removeValue, restoreRemovedValue, hideBlockField } from '../services/value-removal.js'
 import type { Ctx } from '../services/context.js'
 import { setCodeHeader } from '../services/code-blocks.js'
 import { clipPassage } from '../services/clippings.js'
@@ -304,15 +304,15 @@ describe('an index opened without a load is the one a rebuild makes', () => {
     expect(kept.file).toMatch(/:ID: [^\n]+\n:CREATED: [^\n]+\n(:UPDATED: [^\n]+\n)?:VALUES: nodes\n/u)
   })
 
-  it('after a row saved with its text ending in a space, the caret still in it (2026-11-14)', () => {
+  it('after a row saved with its text ending in a space, the caret still in it (2026-11-14, #1739)', () => {
     const { path, kept, rebuilt } = session(ctx => {
       updateBlock(ctx, STEP, 'as you can imagine. ', null)
       createBlock(ctx, 'a row typed  ', null, HOME, 'zz')
     })
     expect(path).toBe('kept')
     expectSame(kept, rebuilt)
-    expect(kept.file).toContain('as you can imagine. \n')
-    expect(kept.file).toContain('a row typed  \n')
+    expect(kept.file).toContain('as you can imagine.\n')
+    expect(kept.file).toContain('a row typed\n')
   })
 
   it('after a field value that held text, made in its field, removed to the Trash, and another one undone (2026-11-14)', () => {

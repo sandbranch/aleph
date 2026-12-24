@@ -249,7 +249,7 @@ function mentionsPage(ctx: Ctx, blockId: string, offset: number, limit: number, 
   const from = Math.max(0, Math.min(Math.floor(offset), total))
   const places = pluckAll<string>(
     ctx.db,
-    `SELECT p.id ${mentionsSql()} ORDER BY b.updated_at DESC, p.id LIMIT ? OFFSET ?`,
+    `SELECT p.id ${mentionsSql()} ORDER BY b.updated_at DESC, b.id DESC, p.id LIMIT ? OFFSET ?`,
     blockId,
     blockId,
     Math.max(0, Math.floor(limit)),
@@ -280,6 +280,10 @@ export function getBlockReferences(
   // can render as an OutlineItem. Skip when the cloned block itself is
   // trashed — its placements are orphan rows the org file no longer
   // carries, and surfacing them produces phantom "Cloned in" entries.
+  // The oldest parent comes first: when a place was made is in no file, so a
+  // reload gives them all one time, where each parent's own time is in its
+  // heading (backlog #1816). The phone's `places` keep the same order
+  // (`org-sync/snapshot-relations.ts`).
   const blockTrashed = countOr(ctx.db, 0, 'SELECT COUNT(*) FROM trash WHERE block_id = ?', blockId)
 
   const fieldsParents = new Set(pluckAll<string>(ctx.db, `SELECT parent_id FROM placements WHERE block_id = ? AND ${PROPERTY_HOMES_SQL}`, blockId))
@@ -288,9 +292,9 @@ export function getBlockReferences(
       ? []
       : pluckAll<string | null>(
           ctx.db,
-          `SELECT parent_id FROM placements
-         WHERE block_id = ?
-         ORDER BY created_at ASC`,
+          `SELECT p.parent_id FROM placements p LEFT JOIN blocks b ON b.id = p.parent_id
+         WHERE p.block_id = ?
+         ORDER BY b.created_at, p.parent_id`,
           blockId,
         )
           // Exclude the placement the user is currently viewing through —

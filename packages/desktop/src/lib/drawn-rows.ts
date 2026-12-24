@@ -1,4 +1,4 @@
-import { newBlockId, type BlockWithPlacement, type DrawnTemplate, type SearchQuery } from '@aleph/shared'
+import { newBlockId, type BlockWithPlacement, type DrawnTemplate, type SearchQuery, now } from '@aleph/shared'
 
 // The Template rows a calendar node draws from no block (backlog #1586,
 // docs/plans/calendar-tags.md, part 3). The main process answers which rows
@@ -29,7 +29,7 @@ const byId = new Map<string, DrawnEntry>()
 function idsOf(nodeId: string, sourceId: string): { blockId: string; placementId: string } {
   const key = `${nodeId}:${sourceId}`
   let made = ids.get(key)
-  if (made === undefined) ids.set(key, (made = { blockId: newBlockId(Date.now()), placementId: crypto.randomUUID() }))
+  if (made === undefined) ids.set(key, (made = { blockId: newBlockId(now()), placementId: crypto.randomUUID() }))
   return made
 }
 

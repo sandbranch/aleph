@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { LIBRARY_BLOCK_ID, NO_VIEW, PROPERTIES_BLOCK_ID, isRestingView, restingView, viewLayout, type BlockView, type ViewLayout, type ViewSortKey } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, NO_VIEW, PROPERTIES_BLOCK_ID, isRestingView, restingView, viewChangeTravels, viewLayout, type BlockView, type ViewLayout, type ViewSortKey } from '@aleph/shared'
 import { useChildren, WHOLE_LIST } from '../hooks/useChildren.js'
 import { useFieldName } from '../hooks/useFieldName.js'
 import { contentToPlainText } from '../lib/render-links.js'
@@ -58,7 +58,7 @@ export function ViewChip({
     libraryFilter?.set('all')
     if (isRestingView(blockId, own)) return
     await localDataService.setBlockView(blockId, restingView(blockId))
-    bump()
+    bump(undefined, undefined, { travel: viewChangeTravels(own, restingView(blockId)) })
   }
   const sortField = useFieldName(view.sort?.by === 'field' ? view.sort.propertyId : null)
   const groupField = useFieldName(view.groupPropertyId)

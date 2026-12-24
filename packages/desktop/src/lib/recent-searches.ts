@@ -3,6 +3,8 @@
 // linked. The last 50, newest first, a search run again moved to the top,
 // kept per workspace in this Mac's app data, out of the workspace's files.
 
+import { moveStoredKey } from './kept-tabs.js'
+
 const LIMIT = 50
 
 const keyOf = (workspace: string) => `aleph:recent-searches:${workspace}`
@@ -28,4 +30,9 @@ export function rememberSearch(workspace: string, query: string): void {
   } catch {
     // why: out of reach: the search goes unremembered.
   }
+}
+
+/** The recent searches kept for the workspace at `from` move to its folder at `to`, unless `to` has its own (#1694). */
+export function moveRecentSearches(from: string, to: string): void {
+  moveStoredKey(localStorage, keyOf(from), keyOf(to))
 }

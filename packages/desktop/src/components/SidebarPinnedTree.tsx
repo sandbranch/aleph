@@ -42,7 +42,10 @@ const DRAGGING = { zIndex: 1 }
 // every member of a group when one of them is measured, and an outline
 // shell puts its rows in the outline's group (`lib/row-layout-group.ts`), so
 // an edit on the page measured the pins too. The rows inside a pin join no
-// group; they never travel in the sidebar.
+// group, so an edit on the page measures none of them. They travel only when
+// a list in the sidebar lands a new order of its own (its pane's topic in
+// `contexts/RowTravel.tsx`), as a pinned search sorted by Date edited does
+// when a keystroke moves a node to its top (#1910).
 const NO_GROUP = {}
 
 /** The chain a row's role reads (a pinned day's), as ids. */

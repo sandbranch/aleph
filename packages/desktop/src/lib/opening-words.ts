@@ -8,6 +8,7 @@ import { countWords, secondsSoFar } from './status-words.js'
 
 /** Each phase as the line says it while it runs, before its count. */
 const DOING = new Map<string, string>([
+  ['folder', 'Waiting for the workspace’s folder to open'],
   ['history', 'Reading your notes’ earlier versions'],
   ['load', 'Reading your notes'],
   ['join', 'Reading your other devices’ changes'],

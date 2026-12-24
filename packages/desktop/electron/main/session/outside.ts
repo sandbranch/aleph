@@ -5,7 +5,7 @@
 import { isUtf8 } from 'node:buffer'
 import { readFileSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
-import { namedByLayout } from '@aleph/org'
+import { namedByLayout, splitWrittenMarkBytes } from '@aleph/org'
 import { partStands } from '../org-sync/reload-parts.js'
 import { isFoundCopy, type FoundFile } from '../found-job.js'
 import { blobId, blobOfBytes, readOrgFileRecords, recordFound, takeAhead, type OrgFileRecord } from '../org-file-state.js'
@@ -18,12 +18,13 @@ import {
   stamped,
   stampsOf,
   withOnlineOnly,
+  type FileMark,
   type FolderListing,
 } from '../workspace-folder.js'
 import { recordFile } from '../workspace-files.js'
 import { TRASH_FILE, readTrashFile, trashFileStands, trashRecord } from '../workspace-trash.js'
 import { type SessionOpen, type Found, CLOUD_NOTICE_MS, ORG_FLUSH_DEBOUNCE_MS, Stale, UNREAD_FIRST_MS, UNREAD_MAX_MS } from './context.js'
-import { present } from '@aleph/shared'
+import { present, now as clockNow } from '@aleph/shared'
 
 /** How a log line names a place or a file the folder couldn't read. */
 const unreadName = (key: string): string => (key === '' ? 'the workspace folder' : key.endsWith('.org') ? key : `${key}/`)
@@ -40,7 +41,7 @@ export function installOutside(s: SessionOpen): void {
    */
   s.listFolder = (): FolderListing => {
     const listing = withOnlineOnly(s.folder, listOrgFiles(s.folder), () => readOrgFileRecords(s.db), namedByLayout)
-    const now = Date.now()
+    const now = clockNow()
     for (const [key, entry] of s.unread) {
       if (keptOnline(entry.code) || now >= entry.next || !listing.files.has(key)) continue
       listing.files.delete(key)
@@ -69,7 +70,7 @@ export function installOutside(s: SessionOpen): void {
    * each try, once it has stood `CLOUD_NOTICE_MS` (#1363).
    */
   s.noteUnread = (found: ReadonlyMap<string, string>, scope: ReadonlySet<string> | null): void => {
-    const now = Date.now()
+    const now = clockNow()
     for (const [key, code] of found) {
       const was = s.unread.get(key)
       if (was?.code !== code) {
@@ -112,10 +113,16 @@ export function installOutside(s: SessionOpen): void {
    * The files changed outside Aleph since it last wrote them, read: a text
    * for each one changed or new, null for each gone. A file only touched
    * is recorded again, and read no more. `blobs` and `found` take each
-   * changed text's blob id and bytes, hashed once as they were read (E49).
+   * changed text's blob id and bytes, hashed once as they were read (E49),
+   * and `marks` what each one's written mark says (#1845).
    * What couldn't be read is left out, and noted (`noteUnread`).
    */
-  s.outside = (listing = s.listFolder(), blobs?: Map<string, string>, found?: Map<string, Uint8Array>): Map<string, string | null> => {
+  s.outside = (
+    listing = s.listFolder(),
+    blobs?: Map<string, string>,
+    found?: Map<string, Uint8Array>,
+    marks?: Map<string, FileMark>,
+  ): Map<string, string | null> => {
     const unread = new Map<string, string>()
     const changed = changedFiles(
       s.folder,
@@ -128,6 +135,7 @@ export function installOutside(s: SessionOpen): void {
       blobs,
       found,
       unread,
+      marks,
     )
     s.noteUnread(unread, null)
     return changed
@@ -170,7 +178,12 @@ export function installOutside(s: SessionOpen): void {
   /**
    * The files of `changed` a writer named (EA13b, §6), and the trash file,
    * recorded as written: the base an edit made outside Aleph is read
-   * against. Their content arrives by that writer's log. The paths taken.
+   * against. Their content arrives by that writer's log. On the computer
+   * that writes the files, each is named in its tenure too, as a read by
+   * heading and a save name theirs: the save after a take that finds the
+   * file as its index renders it writes nothing and names nothing, and a
+   * tenure naming a version the folder no longer holds keeps the next
+   * writer waiting for it (#1845). The paths taken.
    */
   s.takeNamed = (
     changed: ReadonlyMap<string, Found | null>,
@@ -191,12 +204,19 @@ export function installOutside(s: SessionOpen): void {
       s.keepFound(taken)
     }
     const trash = readTrashFile(s.folder)
-    if (trash.kind === 'text' && !trashFileStands(trashRecord(s.db), trash) && namedTrash(trash.sha256)) recordFile(s.db, TRASH_FILE, trash.sha256, Date.now())
+    let trashTaken: string | undefined
+    if (trash.kind === 'text' && !trashFileStands(trashRecord(s.db), trash) && namedTrash(trash.sha256)) {
+      recordFile(s.db, TRASH_FILE, trash.sha256, clockNow())
+      trashTaken = trash.sha256
+    }
+    // A computer that doesn't write the files names nothing (`wrote`).
+    if (taken.size > 0 || trashTaken !== undefined)
+      s.role.wrote(new Map([...taken].map(([path, file]) => [path, file === null ? null : file.record.blob])), trashTaken)
     return [...taken.keys()]
   }
 
   /** A file read in this process, as a reload takes it: its text in hand. */
-  const inHand = (text: string, record: OrgFileRecord, bytes: Uint8Array | null = null): Found => ({
+  const inHand = (text: string, record: OrgFileRecord, mark: FileMark, bytes: Uint8Array | null = null): Found => ({
     record,
     ended: text.length === 0 || text.endsWith('\n'),
     part: null,
@@ -204,6 +224,7 @@ export function installOutside(s: SessionOpen): void {
     bytes,
     copy: null,
     stored: false,
+    mark,
   })
 
   /**
@@ -214,9 +235,10 @@ export function installOutside(s: SessionOpen): void {
   s.foundHere = (listing?: FolderListing): Map<string, Found | null> => {
     const blobs = new Map<string, string>()
     const bytes = new Map<string, Uint8Array>()
+    const marks = new Map<string, FileMark>()
     const out = new Map<string, Found | null>()
-    for (const [path, text] of s.outside(listing, blobs, bytes)) {
-      out.set(path, text === null ? null : inHand(text, stamped(s.folder, path, present(blobs.get(path))), bytes.get(path) ?? null))
+    for (const [path, text] of s.outside(listing, blobs, bytes, marks)) {
+      out.set(path, text === null ? null : inHand(text, stamped(s.folder, path, present(blobs.get(path))), present(marks.get(path)), bytes.get(path) ?? null))
     }
     return out
   }
@@ -266,13 +288,13 @@ export function installOutside(s: SessionOpen): void {
         part: file.part !== null && partStands(path, file.part) ? file.part : null,
         text: () => {
           if (text !== null) return text
-          let bytes: Buffer
+          let bytes: Uint8Array
           try {
-            bytes = readFileSync(join(s.folder, path))
+            bytes = splitWrittenMarkBytes(readFileSync(join(s.folder, path))).body
           } catch {
             throw new Stale(path)
           }
-          const read = bytes.toString('utf8')
+          const read = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8')
           if ((isUtf8(bytes) ? blobOfBytes(bytes) : blobId(read)) !== record.blob) throw new Stale(path)
           text = read
           return read
@@ -280,6 +302,7 @@ export function installOutside(s: SessionOpen): void {
         bytes: null,
         copy: file.copy,
         stored: file.stored,
+        mark: file.mark,
       })
     }
     s.noteUnread(unread, listing === undefined ? new Set(files.map((file) => file.path)) : null)
@@ -339,7 +362,7 @@ export function installOutside(s: SessionOpen): void {
    * holds that is gone. The poll then reloads, and the reload notes it.
    */
   s.cloudNews = (listing: FolderListing): boolean => {
-    const now = Date.now()
+    const now = clockNow()
     for (const [key, code] of listing.unread) {
       if (!keptOnline(code) || !namedByLayout(key)) continue
       const was = s.unread.get(key)

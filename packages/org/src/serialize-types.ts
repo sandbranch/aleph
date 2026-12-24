@@ -62,9 +62,10 @@ export interface PropertyValues {
    * node with its label, its node's own text where the node lives in that
    * line alone, or the text itself), and the node it names. A value whose
    * node the holder writes in full (`valueHeadings`) is that node's heading
-   * instead of its line.
+   * instead of its line, and `own`, a label of the value's own that the
+   * heading's text can't hold, its `:VALUE_LABEL:` (backlog #1862).
    */
-  values: ReadonlyArray<readonly [line: string, ref: string | null]>
+  values: ReadonlyArray<readonly [line: string, ref: string | null, own?: string]>
 }
 
 /** A built row's keys in the file (docs/plans/built-text.md, D5). */

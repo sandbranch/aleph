@@ -59,11 +59,11 @@
 // `on` the tick's `CLOSED:`; each is its `:UPDATED:` too.
 
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, watch, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, watch, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { joinFolder, namedByLayout, scanSections } from '@aleph/org'
-import { openDatabase } from '../electron/main/db/index.js'
+import { openMemoryDatabase } from '../electron/main/db/index.js'
 import { loadFiles } from '../electron/main/org-sync/load-files.js'
 import { renderFolder } from '../electron/main/org-sync/sync.js'
 import { listWholeFolder, readOrgTexts, writeOrgFiles } from '../electron/main/workspace-folder.js'
@@ -103,7 +103,9 @@ interface Files {
   zone: string
 }
 
-const load = (db: Db, files: Files) => { loadFiles(db, joinFolder(files.org).text, { zone: files.zone, trash: files.trash }) }
+const load = (db: Db, files: Files) => {
+  loadFiles(db, joinFolder(files.org).text, { zone: files.zone, trash: files.trash })
+}
 
 /** The files as Aleph writes the index. */
 function render(db: Db): Files {
@@ -127,16 +129,31 @@ export function readFiles(folder: string): Files {
   return { org, trash: readTrash(folder), zone: homeTimeZone(folder) }
 }
 
-/** A throwaway index of the two files, handed to `job`, then gone. */
+/** A throwaway index of the two files, held in memory and handed to `job`: no file exists to leave behind. */
 export function withIndex<T>(files: Files, job: (ctx: Ctx) => T): T {
-  const dir = mkdtempSync(join(tmpdir(), 'aleph-backlog-'))
-  const db = openDatabase(dir)
+  const db = openMemoryDatabase()
   try {
     load(db, files)
     return job({ db, requestOrgSync: () => {} })
   } finally {
     db.close()
-    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Remove the staging folders of a write that was killed before its `finally`: a
+ * `pnpm backlog apply` stopped partway leaves its `aleph-backlog-write-*` folder, and
+ * nothing else would. One older than an hour is no run's still going.
+ */
+export function sweepStaging(root: string = tmpdir(), now: number = Date.now()): void {
+  for (const name of readdirSync(root)) {
+    if (!name.startsWith('aleph-backlog-')) continue
+    try {
+      const path = join(root, name)
+      if (now - statSync(path).mtimeMs > 60 * 60 * 1000) rmSync(path, { recursive: true, force: true })
+    } catch {
+      // why: gone already, or not ours to remove; the sweep is a courtesy
+    }
   }
 }
 
@@ -232,9 +249,11 @@ function loneMentionText(ctx: Ctx, blockId: string, only: Set<string> | null, pl
 /** A node's rows moved under its link row, in order; one line each for the report. */
 function moveUnderLink(ctx: Ctx, nodeId: string, linkId: string): string[] {
   const moved: string[] = []
-  const children = statement(ctx.db, `SELECT p.id, p.position, b.content FROM placements p JOIN blocks b ON b.id = p.block_id
-            WHERE p.parent_id = ? AND p.block_id NOT IN (SELECT block_id FROM trash) ORDER BY p.position`)
-    .all(nodeId) as Array<{ id: string; position: string; content: string }>
+  const children = statement(
+    ctx.db,
+    `SELECT p.id, p.position, b.content FROM placements p JOIN blocks b ON b.id = p.block_id
+            WHERE p.parent_id = ? AND p.block_id NOT IN (SELECT block_id FROM trash) ORDER BY p.position`,
+  ).all(nodeId) as Array<{ id: string; position: string; content: string }>
   for (const child of children) {
     movePlacement(ctx, child.id, linkId, child.position)
     moved.push(`    moved under the link: ${child.content.slice(0, 80)}`)
@@ -264,7 +283,10 @@ function linkLoneMentions(ctx: Ctx, op: LinkLoneMentions, named: Map<string, str
         ORDER BY p.rowid`,
     )
     .all(LIBRARY_BLOCK_ID, FAVORITES_BLOCK_ID) as Array<{ id: string; block_id: string }>
-  const counts = batchPlaceCounts(ctx, rows.map((r) => r.block_id))
+  const counts = batchPlaceCounts(
+    ctx,
+    rows.map((r) => r.block_id),
+  )
   const rowsUnder = ctx.db.prepare('SELECT COUNT(*) FROM placements WHERE parent_id = ? AND block_id NOT IN (SELECT block_id FROM trash)').pluck()
   const made: string[] = []
   const left: string[] = []
@@ -417,6 +439,7 @@ function main(): void {
       writeByRename(join(folder, '.aleph', TRASH_FILE), files.trash)
     }
     // The org files it changed, each by a rename, several behind a list.
+    sweepStaging()
     const staging = mkdtempSync(join(tmpdir(), 'aleph-backlog-write-'))
     try {
       const written = changes(before, files)

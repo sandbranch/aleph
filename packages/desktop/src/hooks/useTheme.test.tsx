@@ -66,4 +66,27 @@ describe('the theme across windows and at launch', () => {
     applyStoredThemeEarly()
     expect(document.documentElement.hasAttribute('data-theme')).toBe(false)
   })
+
+  it('turns transitions off for a switch with no fade, as the attribute changes and not after (D116)', () => {
+    const root = document.documentElement
+    const seen: boolean[] = []
+    const set = root.setAttribute.bind(root)
+    const spy = vi.spyOn(root, 'setAttribute').mockImplementation((name, value) => {
+      seen.push(root.classList.contains('theme-at-once'))
+      set(name, value)
+    })
+    try {
+      followThemeAcrossWindows()
+      act(() => heard.callback?.('dark'))
+      expect(seen).toEqual([true])
+      expect(root.classList.contains('theme-at-once')).toBe(false)
+      expect(root.getAttribute('data-theme')).toBe('dark')
+      localStorage.setItem('aleph.theme', 'light')
+      applyStoredThemeEarly()
+      expect(seen).toEqual([true, true])
+      expect(root.classList.contains('theme-at-once')).toBe(false)
+    } finally {
+      spy.mockRestore()
+    }
+  })
 })

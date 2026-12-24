@@ -2,7 +2,9 @@
 // MB18 of the test audit): ids drawn from one counter behind both makers, the
 // clock fixed, and every table of an index read as JSON. A test sets the
 // counter to the same number before each of the two runs, and the two indexes
-// then hold row for row what the same write leaves.
+// then hold row for row what the same write leaves. The phone's fixtures
+// (snapshot.test.ts) draw their ids the same way, so every run writes them
+// byte for byte (backlog #1820).
 
 import { vi } from 'vitest'
 import type { Database } from 'better-sqlite3'
@@ -20,6 +22,11 @@ export function withDrawnIds<T extends object>(real: T, drawn: Drawn): T & { ran
 export function fixClockAndDrawBytes(drawn: Drawn): void {
   vi.useFakeTimers({ toFake: ['Date'] })
   vi.setSystemTime(new Date(2026, 10, 21, 9, 0, 0))
+  drawBytes(drawn)
+}
+
+/** Random bytes drawn from `drawn`'s counter, so a block's id (`newBlockId`) is the same at every run. */
+export function drawBytes(drawn: Drawn): void {
   vi.spyOn(globalThis.crypto, 'getRandomValues').mockImplementation((bytes) => {
     const view = bytes as unknown as Uint8Array
     let n = ++drawn.n

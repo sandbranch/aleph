@@ -12,11 +12,10 @@ import {
   picksNodes,
   readValuesMode,
   textToContent,
-  unescapeOrgLabel,
   type CopyOp,
   type PrimitiveType,
 } from '@aleph/shared'
-import { ANCHOR_IDS, flattenOrgLabel, indexToKey, parseFragment, parsePlacementLine, walkLink, type FragmentNode } from '@aleph/org'
+import { ANCHOR_IDS, flattenOrgLabel, indexToKey, labelAsText, parseFragment, parsePlacementLine, walkLink, type FragmentNode } from '@aleph/org'
 import type { Database } from 'better-sqlite3'
 import { statement } from '../db/statements.js'
 import { blockLabel } from './code-blocks.js'
@@ -66,12 +65,6 @@ export interface Run {
   ids?: CopyOp['made']
   /** The values being copied, row's own nodes, down to the one in hand: one a row of its own copy names again is shared, not copied for ever. */
   copying?: Set<string>
-  /**
-   * A copy that keeps its source's times and other names: the copies Keep it
-   * where it is leaves at a Library node's other places
-   * (docs/plans/keep-plain-copies.md). A paste's copy is made now.
-   */
-  keepRecord?: boolean
 }
 
 export function blockExists(db: Database, id: string): boolean {
@@ -202,14 +195,13 @@ function placeNamed(ctx: Ctx, sole: { uuid: string }, at: Landing, run: Run, cop
 
 /** The block's own row, with the times, names and origin a load gives it. */
 function insertBlockRow(db: Database, block: FragmentNode['block'], blockId: string, kept: boolean, run: Run): void {
-  const keep = kept || run.keepRecord === true
-  const createdAt = keep ? (block.createdAt ?? run.now) : run.now
-  const updatedAt = keep ? (block.updatedAt ?? createdAt) : run.now
+  const createdAt = kept ? (block.createdAt ?? run.now) : run.now
+  const updatedAt = kept ? (block.updatedAt ?? createdAt) : run.now
   const isCode = block.kind === 'code'
   const content = isCode ? block.content : settleLinks(db, block.content, blockId)
   // A template mark names its source; one that names nothing here is dropped.
   const source = block.templateSourceId !== null && blockExists(db, block.templateSourceId) ? block.templateSourceId : null
-  const aliases = keep ? namesColumn(normalizeNames(block.aliases, blockLabel(content, block.kind))) : null
+  const aliases = kept ? namesColumn(normalizeNames(block.aliases, blockLabel(content, block.kind))) : null
 
   statement(
     db,
@@ -342,7 +334,8 @@ function copyOwnValue(ctx: Ctx, ref: string, run: Run): string {
 /**
  * A row's links as they should land: a link to a node this workspace has
  * points where a load would point it, and one to a node it doesn't have
- * becomes its label (a load would make a stub node for it in the Library).
+ * becomes its label (a load would make a stub node for it in the Library),
+ * as text that reads as the label did (`labelAsText`, backlog #1850).
  */
 function settleLinks(db: Database, content: string, selfId: string): string {
   if (!content.includes('[[id:')) return content
@@ -361,7 +354,7 @@ function settleLinks(db: Database, content: string, selfId: string): string {
         const uuid = dec.decode(bytes.subarray(idStart, labelStart - 2))
         if (!isLive(db, uuid)) {
           out.push(dec.decode(bytes.subarray(textStart, i)))
-          out.push(unescapeOrgLabel(dec.decode(bytes.subarray(labelStart, labelEnd))))
+          out.push(labelAsText(dec.decode(bytes.subarray(labelStart, labelEnd))))
           i = labelEnd + 2
           textStart = i
           changed = true

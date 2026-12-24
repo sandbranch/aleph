@@ -16,7 +16,7 @@ import Database from 'better-sqlite3'
 import type { Database as Db, Statement } from 'better-sqlite3'
 import { gunzip, gzip } from 'node:zlib'
 import { promisify } from 'node:util'
-import { MAP_BUILT_IN_MAX_ZOOM, MAP_WEB_MAX_ZOOM, type MapDetail, type MapKept, present } from '@aleph/shared'
+import { MAP_BUILT_IN_MAX_ZOOM, MAP_WEB_MAX_ZOOM, type MapDetail, type MapKept, present, now } from '@aleph/shared'
 import { prepareArchive, type ArchivedPiece } from './map-archive.js'
 import { MAX_REQUESTS, SPRITE_PATH, TILE_INDEX_PATH, fontUrl, tileUrl } from './openfreemap.js'
 import { ancestor } from './tile-cut.js'
@@ -137,7 +137,7 @@ export class MapPieces {
   private offline = false
 
   constructor(private readonly options: MapPiecesOptions) {
-    this.now = options.now ?? Date.now
+    this.now = options.now ?? now
     this.cap = options.capBytes ?? KEPT_CAP_BYTES
     const world = options.worldPath === null ? null : openWorld(options.worldPath)
     this.world = world === null ? null : new Archive(world)

@@ -24,7 +24,8 @@ import {
 } from '@aleph/shared'
 import { openWorkspaceIndex } from '../open-workspace.js'
 import { loadWorkspace } from './load.js'
-import { buildSnapshot, withLists } from './snapshot.js'
+import { buildSnapshot } from './snapshot.js'
+import { withLists } from './snapshot-formulas.js'
 import { loadSerializeData } from './serialize-data.js'
 import { corpusText, writeFolderText } from './test-support.js'
 import { SnapshotWriter } from './snapshot.js'
@@ -37,7 +38,7 @@ import { ComputedReads } from './snapshot-computed.js'
 import { DB_FILENAME } from '../db/index.js'
 import { FormulaKeeper } from '../services/formula-kept.js'
 import type { Ctx } from '../services/context.js'
-import { INV1, INV2, INVOICES, LIST, LOOSE, NOTE1, TOTAL, id } from '../../../test-support/invoice-workspace.js'
+import { INV1, INV2, INVOICES, LIST, LOOSE, NOTE1, PRICE, TOTAL, id } from '../../../test-support/invoice-workspace.js'
 
 const dirs: string[] = []
 afterEach(() => {
@@ -170,7 +171,7 @@ describe('a property set by a formula in the snapshot', () => {
       ctx: () => ctx,
       builds: () => snapshotsHere(folder, () => db),
       pending: () => false,
-      siteIcons: () => ({}),
+      web: () => ({}),
       formulas: (ids) => keeper.snapshotOf(ids),
     })
   const written = (folder: string) => JSON.parse(readFileSync(join(folder, '.aleph', 'snapshot.json'), 'utf8')) as GraphSnapshot
@@ -197,7 +198,7 @@ describe('a property set by a formula in the snapshot', () => {
       expect(totalOf(snapshot, LIST)).toEqual([])
       expect(snapshot.fields[TOTAL]?.name).toBe('Total')
       // The Note that is a formula: its node carries its result.
-      expect(present(snapshot.nodes[NOTE1]).formula).toEqual({ value: '24' })
+      expect(present(snapshot.nodes[NOTE1]).formula).toEqual({ value: '24', links: [PRICE] })
       expect(snapshotProblems(snapshot)).toEqual([])
     } finally {
       writer.close()
@@ -343,7 +344,7 @@ describe('a formula whose value is a list in the snapshot (FX6)', () => {
       ctx: () => ctx,
       builds: () => snapshotsHere(folder, () => db),
       pending: () => false,
-      siteIcons: () => ({}),
+      web: () => ({}),
       formulas: (ids) => keeper.snapshotOf(ids),
       lists: (c, ids, stop) => snapshotLists(keeper, c, ids, stop),
       listsNow: (c, ids) => snapshotListsNow(keeper, c, ids),
@@ -357,13 +358,14 @@ describe('a formula whose value is a list in the snapshot (FX6)', () => {
     )
   const expected = {
     [EVERY]: { formula: { name: 'Every song', value: '1, 2 and 228 more', more: 30 }, results: songs(1, 200) },
-    [LAST]: { formula: { name: 'Last', value: '228, 229 and 230' }, results: songs(228, 230) },
+    // Each with the formula it links to (backlog #1838).
+    [LAST]: { formula: { name: 'Last', value: '228, 229 and 230', links: [EVERY] }, results: songs(228, 230) },
     [DOUBLED]: {
-      formula: { name: 'Doubled', value: '2, 4 and 228 more', items: Array.from({ length: 200 }, (_, i) => String((i + 1) * 2)), more: 30 },
+      formula: { name: 'Doubled', value: '2, 4 and 228 more', items: Array.from({ length: 200 }, (_, i) => String((i + 1) * 2)), more: 30, links: [EVERY] },
       results: undefined,
     },
-    [NONE]: { formula: { name: 'Past the last', value: 'None' }, results: undefined },
-    [SUM]: { formula: { name: 'Sum', value: '26\u202f565' }, results: undefined },
+    [NONE]: { formula: { name: 'Past the last', value: 'None', links: [EVERY] }, results: undefined },
+    [SUM]: { formula: { name: 'Sum', value: '26\u202f565', links: [EVERY] }, results: undefined },
   }
 
   it('carries a list of nodes as results and a list of values as items, the first 200, with how many more', async () => {
@@ -428,7 +430,7 @@ describe('a formula whose value is a list in the snapshot (FX6)', () => {
       ctx: () => ctx,
       builds: () => snapshotsHere(folder, () => db),
       pending: () => false,
-      siteIcons: () => ({}),
+      web: () => ({}),
       formulas: (ids) => keeper.snapshotOf(ids),
       lists: () => new Promise(() => {}),
       listsNow: (c, ids) => snapshotListsNow(keeper, c, ids),

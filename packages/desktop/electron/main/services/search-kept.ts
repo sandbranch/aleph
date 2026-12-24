@@ -31,8 +31,9 @@
 // write of a random walk.
 
 import type { ChangeSet, FilterNode, SearchQuery } from '@aleph/shared'
-import { DAYS_BLOCK_ID, isBareKeyId, isThisNode, keptByRetest, meaningTexts, readsClock, present } from '@aleph/shared'
+import { DAYS_BLOCK_ID, editedIds, isBareKeyId, isThisNode, keptByRetest, meaningTexts, readsClock, present } from '@aleph/shared'
 import { statement } from '../db/statements.js'
+import { VIEW_READS_EDITED } from '../change-sets.js'
 import { calendarBlockSql } from './calendar-blocks.js'
 import type { Ctx, SearchesPort } from './context.js'
 import { liveAmong } from './library-filing.js'
@@ -76,7 +77,7 @@ const MOVED_ROWS = 2_000
  * in `fields` named only because the label their value follows changed with
  * its node's name (EA15b part 2), which a clause reads from the node.
  */
-export type SearchChanges = Pick<ChangeSet, 'blocks' | 'tags' | 'fields' | 'places' | 'lists' | 'refs' | 'queries' | 'globals' | 'all'> & {
+export type SearchChanges = Pick<ChangeSet, 'blocks' | 'edited' | 'tags' | 'fields' | 'places' | 'lists' | 'refs' | 'queries' | 'globals' | 'all'> & {
   followers?: readonly string[]
 }
 
@@ -155,6 +156,9 @@ interface Kept {
 
 const IN = 'IN (SELECT value FROM json_each(?))'
 
+/** The search nodes, bound as JSON, whose own view reads its rows' edited time (#1910). */
+const VIEWS_READING_EDITED = `SELECT v.block_id FROM json_each(?) j CROSS JOIN block_views v ON v.block_id = j.value WHERE ${VIEW_READS_EDITED}`
+
 /** What one `take` carries from step to step. */
 interface TakeState {
   ctx: Ctx
@@ -162,6 +166,8 @@ interface TakeState {
   now: Set<string>
   later: Set<string>
   touched: Set<string>
+  /** The blocks whose edited time alone moved, none of them touched (#1910). */
+  edited: string[]
   definitions: boolean
   tagSettings: boolean
   fieldsChanged: boolean
@@ -324,7 +330,9 @@ export class SearchKeeper implements SearchesPort {
     const fields = followers.size === 0 ? changes.fields : changes.fields.filter((id) => !followers.has(id))
     const touched = new Set<string>([...changes.blocks, ...changes.tags, ...fields, ...changes.places])
     for (const id of changes.lists) if (id !== null) touched.add(id)
-    if (touched.size === 0 && !definitions && !tagSettings) return named()
+    // A block whose edited time alone moved (#1910): the queries it could change test it again, as a touched block.
+    const edited = editedIds(changes).filter((id) => !touched.has(id))
+    if (touched.size === 0 && edited.length === 0 && !definitions && !tagSettings) return named()
 
     // A relation past its block (P5, §2): a write that changes what it reads
     // of that block runs it whole; the rows under a move enter or leave a
@@ -336,11 +344,11 @@ export class SearchKeeper implements SearchesPort {
       definitions ||
       (changes.tags.length > 0 && statement(ctx.db, 'SELECT EXISTS (SELECT 1 FROM tag_field_settings)', { pluck: true }).get() === 1)
     const { movedBelow, movedTooMany } = this.rowsMovedBelow(ctx, changes)
-    const t: TakeState = { ctx, changes, now, later, touched, definitions, tagSettings, fieldsChanged, movedBelow, movedTooMany }
+    const t: TakeState = { ctx, changes, now, later, touched, edited, definitions, tagSettings, fieldsChanged, movedBelow, movedTooMany }
     this.retestPastReads(t)
     const valued = this.retestValued(t)
     this.markRunsAgain(t, valued)
-    if (touched.size === 0) return named()
+    if (touched.size === 0 && edited.length === 0) return named()
     this.retestReached(t)
     for (const id of now) later.delete(id)
     return named()
@@ -413,7 +421,7 @@ export class SearchKeeper implements SearchesPort {
 
   /** A run out that read what the writes changed runs again. */
   private markRunsAgain(t: TakeState, valued: ReadonlySet<string>): void {
-    const { changes, touched, definitions, tagSettings, fieldsChanged } = t
+    const { changes, touched, edited, definitions, tagSettings, fieldsChanged } = t
     for (const running of this.running.values()) {
       if (definitions || tagSettings) running.again = true
       // What it reads past its blocks changed while it ran: a run again.
@@ -425,7 +433,7 @@ export class SearchKeeper implements SearchesPort {
         running.again = true
       }
       if (running.readsValues && valued.size > 0) running.again = true
-      for (const id of touched) running.since.add(id)
+      for (const id of [...touched, ...edited]) running.since.add(id)
     }
   }
 
@@ -439,17 +447,22 @@ export class SearchKeeper implements SearchesPort {
     return reach
   }
 
-  /** Each kept query a touched block could reach is re-tested, and the lists holding a touched row named. */
+  /**
+   * Each kept query a touched block, or one whose edited time alone moved, could reach is re-tested, and named when
+   * its matches or their order changed. The lists holding a touched row are named; one holding a row whose time
+   * alone moved only where its node's own view reads the time (#1910).
+   */
   private retestReached(t: TakeState): void {
-    const { ctx, changes, now, touched, movedBelow } = t
+    const { ctx, changes, now, touched, edited, movedBelow } = t
     const ids = [...touched]
     // A move into or out of the Calendar's first levels makes the rows two
     // below it a month or a day, or no longer one: they are tested too.
     const below = belowMoves(ctx, changes)
     for (const id of below.calendar) if (!touched.has(id)) ids.push(id)
-    for (const kept of this.keptReaching(ctx, ids)) {
+    const reaching = edited.length === 0 ? ids : [...ids, ...edited.filter((id) => !ids.includes(id))]
+    for (const kept of this.keptReaching(ctx, reaching)) {
       if (kept.stale) continue
-      const tested = movedBelow.length > 0 && (kept.past?.below.length ?? 0) > 0 ? [...ids, ...movedBelow] : ids
+      const tested = movedBelow.length > 0 && (kept.past?.below.length ?? 0) > 0 ? [...reaching, ...movedBelow] : reaching
       if (this.retest(ctx, kept, tested)) this.name(kept, now)
     }
     // A list holding a block the writes touched shows its row afresh, its
@@ -457,6 +470,16 @@ export class SearchKeeper implements SearchesPort {
     // counts them); so does one holding a row a move above it took into or
     // out of the outline's reach.
     for (const id of [...ids, ...changes.refs, ...below.reach]) for (const kept of this.byMatch.get(id) ?? []) this.name(kept, now)
+    this.nameViewsReadingEdited(ctx, edited, now)
+  }
+
+  /** The nodes holding a row whose edited time alone moved, whose own view sorts by the time or shows it (#1910). */
+  private nameViewsReadingEdited(ctx: Ctx, edited: readonly string[], now: Set<string>): void {
+    const holding = new Set<string>()
+    for (const id of edited) for (const kept of this.byMatch.get(id) ?? []) this.name(kept, holding)
+    for (const id of now) holding.delete(id)
+    if (holding.size === 0) return
+    for (const id of statement(ctx.db, VIEWS_READING_EDITED, { pluck: true }).all(JSON.stringify([...holding])) as string[]) now.add(id)
   }
 
   /**

@@ -6,8 +6,8 @@
 // left naming a file that is gone.
 
 import { basename } from 'node:path'
-import { escapeOrgLabel, type FileNode, type RelinkedText } from '@aleph/shared'
-import { nowMs, type Ctx } from './context.js'
+import { escapeOrgLabel, type FileNode, type RelinkedText, now as clockNow } from '@aleph/shared'
+import { type Ctx } from './context.js'
 import { rewriteMentionLabels } from './labels.js'
 import { SOLE_FILE_LINK } from '../db/links.js'
 
@@ -60,7 +60,7 @@ export function fileNodeFor(ctx: Ctx, path: string, exceptId: string): string | 
 export function relinkAsset(ctx: Ctx, from: string, to: string): RelinkedText[] {
   if (from === to) return []
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const named = `[[file:${from}][${escapeOrgLabel(basename(from))}]]`
   const renamed = `[[file:${to}][${escapeOrgLabel(basename(to))}]]`
   const head = `[[file:${from}][`

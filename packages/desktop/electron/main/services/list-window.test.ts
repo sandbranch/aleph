@@ -318,7 +318,7 @@ describe('a list read by window', () => {
   it("gives every window of the Library under its filter as the same slice of its whole read, over the writer's walk", async () => {
     const base = ctxOf()
     const random = seeded(Number(process.env['ALEPH_WALK_SEED'] ?? 0x11b7f))
-    const { ops, at, pick } = walkOps(base, random)
+    const { ops, at, pick } = walkOps(base, random, { restores: false })
     for (const name of ['Orphan A', 'Orphan B', 'Orphan C']) {
       const row = createBlock(base, name, null, HOME, `o-${name}`)
       addTag(base, row.block.id, 'note')

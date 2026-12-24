@@ -8,13 +8,23 @@
 
 import { randomUUID } from 'node:crypto'
 import Database from 'better-sqlite3'
-import { newBlockId, present, type WorkspaceOp } from '@aleph/shared'
+import {
+  FAVORITES_BLOCK_ID,
+  FILE_FORMULA_OPTIONS,
+  FORMULA_KIND,
+  formatOrgLink,
+  newBlockId,
+  present,
+  textToContent,
+  type BlockKind,
+  type WorkspaceOp,
+} from '@aleph/shared'
 import { addTag, addTagToBlocks, removeTag, putTagBackOnBlocks, removeTagFromBlocks } from '../electron/main/services/tag-edits.js'
 import { setFieldOnBlocks, undoSetFieldOnBlocks } from '../electron/main/services/selection-fields.js'
 import { createBlock, setTaskState, setBlockNote, updateBlock } from '../electron/main/services/block-edits.js'
 import { addTagProperty, reorderTagProperties } from '../electron/main/services/tag-schema.js'
 import { findOrCreateTagBlock } from '../electron/main/services/tag-blocks.js'
-import { addPropertyValue, getBlockProperties, hideBlockField, reorderPropertyValues, unhideBlockField } from '../electron/main/services/block-properties.js'
+import { addPropertyValue, getBlockProperties, reorderPropertyValues } from '../electron/main/services/block-properties.js'
 import { bindTypedFieldRow, unbindTypedFieldRow } from '../electron/main/services/typed-field-rows.js'
 import { createPropertyDefinition, updatePropertyDefinition, deletePropertyDefinition } from '../electron/main/services/property-definitions.js'
 import { createLinkTarget, linkUnlinkedMention } from '../electron/main/services/mention-links.js'
@@ -26,10 +36,11 @@ import { runMigrations, seedIfNeeded } from '../electron/main/db/index.js'
 import { applyRestoreReceipt, restoreVersion } from '../electron/main/history/restore.js'
 import { loadWorkspace } from '../electron/main/org-sync/load.js'
 import { serializeWorkspace } from '../electron/main/org-sync/sync.js'
-import { reifyPlacementToWrapper } from '../electron/main/services/clones.js'
+import { convertToClone, reifyPlacementToWrapper } from '../electron/main/services/clones.js'
 import { applyOutlineEdit } from '../electron/main/services/outline-edit.js'
 import { moveFilling } from '../electron/main/services/field-from-parent.js'
-import { rebindValue, removeValue, restoreRemovedValue } from '../electron/main/services/value-removal.js'
+import { rebindValue, removeValue, restoreRemovedValue, hideBlockField, unhideBlockField } from '../electron/main/services/value-removal.js'
+import { restoreFromTrash, unrestoreFromTrash } from '../electron/main/services/trash-relink.js'
 import { applyChildTags, setTagChildTag } from '../electron/main/services/tag-children.js'
 import { restoreBlocks, trashBlock, trashBlocks } from '../electron/main/services/trash.js'
 import { deleteForGood, emptyTrash } from '../electron/main/services/trash-view.js'
@@ -40,6 +51,7 @@ import { clearGraphPositions } from '../electron/main/services/graph-kept.js'
 import { fillFieldDefault } from '../electron/main/services/field-defaults.js'
 import { fileCapture } from '../electron/main/services/quick-capture.js'
 import { setOwnTagRole } from '../electron/main/services/own-roles.js'
+import { setTagFieldSetting } from '../electron/main/services/tag-field-settings.js'
 import { restoreTaskFields, setTagTask, undoTagTask } from '../electron/main/services/tag-tasks.js'
 import { undoRepeat } from '../electron/main/services/task-repeat.js'
 import { clearTemplateMarks, replaceTag, restoreTemplateMarks } from '../electron/main/services/tag-replace.js'
@@ -49,6 +61,9 @@ import { addTagSlotRow } from '../electron/main/services/tag-containers.js'
 import { fieldRowId } from '../electron/main/services/tag-fields.js'
 import { setBlockView } from '../electron/main/services/views.js'
 import { deleteRendering } from '../electron/main/services/delete-rendering.js'
+import { pinBlock } from '../electron/main/services/favorites.js'
+import { setBlockKind } from '../electron/main/services/search.js'
+import { blockLabel } from '../electron/main/services/code-blocks.js'
 import { makeKeptPage } from '../electron/main/services/keep-page.js'
 import { namePlaceHere, setPlaceQuiet, stampMadeAt } from '../electron/main/services/places.js'
 import {
@@ -61,12 +76,14 @@ import {
   NOTE_TAG,
   PERSON,
   PROJECT,
+  SHARED,
   STATUS,
   STEP,
   TASK,
   TODO,
   WRITE,
   placementOf,
+  storedFormula,
   BASE_SCENARIOS,
   type Check,
 } from './writer-workspace.js'
@@ -112,7 +129,7 @@ const GAP_SCENARIOS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check
     },
   ],
   [
-    'after a Library row named by a value and a mention dissolved, brought back, dissolved everywhere, and brought back (audit W4)',
+    'after a Library row named by a value and a mention dissolved, and brought back (audit W4)',
     (ctx, check) => {
       const target = createLinkTarget(ctx, 'A node made from a mention').block.id
       check('a link target made, filed in the Library')
@@ -120,29 +137,12 @@ const GAP_SCENARIOS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check
       addPropertyValue(ctx, director ?? { id: 'w4', blockId: FILM, propertyId: DIRECTOR }, 'A node made from a mention', target)
       updateBlock(ctx, MENTION, `Lunch, then [[id:${target}][a node made from a mention]]`, null)
       check('named by a value and a mention')
-      const first = dissolveLibraryNode(ctx, target)
+      const receipt = dissolveLibraryNode(ctx, target)
       check('dissolved: its value and its mention made plain')
-      undissolveLibraryNode(ctx, first)
+      undissolveLibraryNode(ctx, receipt)
       check('brought back')
-      const second = dissolveLibraryNode(ctx, target, true)
-      check('dissolved everywhere')
-      undissolveLibraryNode(ctx, second)
-      check('brought back again')
       updateBlock(ctx, MENTION, 'Lunch', null)
       check('the mention gone')
-    },
-  ],
-  [
-    'after a tagged Library row with two places dissolved, kept where it is, and brought back (audit W4)',
-    (ctx, check) => {
-      addTag(ctx, STEP, 'task')
-      check('tagged, so filed in the Library')
-      createPlacement(ctx, STEP, HOME, 'zz')
-      check('placed a second time')
-      const receipt = dissolveLibraryNode(ctx, STEP)
-      check('kept where it is: its first place holds it untagged, the other a copy')
-      undissolveLibraryNode(ctx, receipt)
-      check('brought back: each place holds the node and its tag')
     },
   ],
   [
@@ -382,6 +382,42 @@ const GAP_SCENARIOS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check
       check('and brought back, as a redo does')
     },
   ],
+  [
+    'after the connection gives a row one link to a node in another place, undone and redone (backlog #1914)',
+    (ctx, check) => {
+      const row = newBlockId()
+      applyStepOps(ctx, [{ op: 'add', parent: PROJECT, text: 'Someone to call', id: row }], 'Notes app')
+      check('a row made by an app')
+      // The step edit_node records: the row made a place of the node it now links to, as its blur makes it.
+      const redo: WorkspaceOp[] = [
+        { op: 'text', id: row, text: formatOrgLink(PERSON, 'Ana') },
+        { op: 'clone', id: row },
+      ]
+      const undo: WorkspaceOp[] = [
+        { op: 'remove', id: PERSON, from: PROJECT },
+        { op: 'bring-back', id: row },
+        { op: 'text', id: row, text: 'Someone to call' },
+      ]
+      applyStepOps(ctx, redo, 'Notes app')
+      check('its text made one link to a node in another place, and the row a place of it')
+      applyStepOps(ctx, undo, null)
+      check('undone: the place taken away, and the row back')
+      applyStepOps(ctx, redo, 'Notes app')
+      check('and redone')
+    },
+  ],
+  [
+    'after a row another row links to given one link to a node in another place, as its blur leaves it (backlog #1948)',
+    (ctx, check) => {
+      const row = createBlock(ctx, 'Someone to call', null, PROJECT, 'zz').block.id
+      createBlock(ctx, `Ask ${formatOrgLink(row, 'Someone to call')} about lunch`, null, HOME, 'zz')
+      check('a row, and a row that links to it')
+      updateBlock(ctx, row, formatOrgLink(PERSON, 'Ana'), null)
+      check('its text made one link to a node in another place')
+      convertToClone(ctx, placementOf(ctx.db, row, PROJECT), PERSON)
+      check('its blur')
+    },
+  ],
 ]
 
 // The calls that change many rows at once, and the ones undoing them (audit W26): each walk holds the saves, the
@@ -585,7 +621,313 @@ const LAST_PATHS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: C
       check('the other text kept beside the row')
     },
   ],
+  // A value made in its field, as a cell makes one, so its node has one id on every computer: the film's director,
+  // seeded from its own line, has another on each, and a row made under it is the writer's alone (W14).
+  [
+    'after a value with one row, the row deleted, and the value’s text written over with a link (backlog #70)',
+    (ctx, check) => {
+      const director = createBlock(ctx, 'A director', null, null, '').block.id
+      const value = addPropertyValue(ctx, { id: fieldRowId(WRITE, DIRECTOR), blockId: WRITE, propertyId: DIRECTOR }, 'A director', director).id
+      const row = createBlock(ctx, 'a row under the value', null, director, 'a0').block.id
+      check('a row under the value')
+      deleteRendering(ctx, placementOf(ctx.db, row, director))
+      check('its row deleted, in the Trash')
+      updateBlock(ctx, director, `[[id:${PROJECT}][Project]]`, null)
+      check('the value’s text written over with a link')
+      // A text that is one link binds the value to its node, here with no text handed over: the old node goes to the Trash with its row.
+      const left = rebindValue(ctx, value, PROJECT, 'Project', false)
+      check('the value bound to the link’s node, as leaving the cell binds it')
+      // The cell's one step, the typing and the rebind, undone as it replays backwards (backlog #1928): the value
+      // bound back to its node exactly, the node holding the link still, then the typing taken back.
+      rebindValue(ctx, value, director, '', left.trashed !== null, { back: left.replaced ?? null, exact: true })
+      updateBlock(ctx, director, 'A director', null)
+      check('undone: the value back on its node, as it was before the typing')
+    },
+  ],
+  [
+    'after a value with one row, the row deleted, a link typed over the value and the cell left, undone, done again and restored (backlog #70)',
+    (ctx, check) => {
+      const director = createBlock(ctx, 'A director', null, null, '').block.id
+      const value = addPropertyValue(ctx, { id: fieldRowId(WRITE, DIRECTOR), blockId: WRITE, propertyId: DIRECTOR }, 'A director', director).id
+      const row = createBlock(ctx, 'a row under the value', null, director, 'a0').block.id
+      check('a row under the value')
+      deleteRendering(ctx, placementOf(ctx.db, row, director))
+      updateBlock(ctx, director, `[[id:${PROJECT}][Project]]`, null)
+      check('its row deleted, the value’s text written over with a link')
+      // As leaving the cell does (`PropertyValueOutlineItem`'s blur), the text it held when entered handed over, as a pick hands it.
+      const left = rebindValue(ctx, value, PROJECT, 'Project', false, { entered: 'A director' })
+      check('the cell left: the old value in the Trash as it was entered, its row under it')
+      // Undone and done again as the cell's one step replays, the typing in it (backlog #1928).
+      rebindValue(ctx, value, director, '', true, { back: left.replaced ?? null, exact: true })
+      updateBlock(ctx, director, 'A director', null)
+      check('undone: the old value back in its field')
+      updateBlock(ctx, director, `[[id:${PROJECT}][Project]]`, null)
+      rebindValue(ctx, value, PROJECT, 'Project', false, { entered: 'A director' })
+      check('done again')
+      restoreFromTrash(ctx, director)
+      check('the old value restored to the Library, its row still in the Trash')
+    },
+  ],
+  // The Trash's Restore puts back what a Delete everywhere made plain, and a
+  // value's entry keeps its row and field (docs/plans/restore-puts-links-back.md).
+  [
+    'after a node deleted everywhere, a mention edited, its Restore from the Trash, undone and done again',
+    (ctx, check) => {
+      const one = createBlock(ctx, `See [[id:${SHARED}][A shared node]] first`, null, HOME, 'zx').block.id
+      createBlock(ctx, `And [[id:${SHARED}][A shared node]] again`, null, HOME, 'zy')
+      addPropertyValue(ctx, { id: fieldRowId(WRITE, DIRECTOR), blockId: WRITE, propertyId: DIRECTOR }, 'A shared node', SHARED)
+      check('two mentions and a value of a Library node')
+      dissolveLibraryNode(ctx, SHARED)
+      check('deleted everywhere, its record on its trash row')
+      updateBlock(ctx, one, 'See A shared node first, edited', null)
+      check('a mention edited since')
+      const r = restoreFromTrash(ctx, SHARED)
+      check('restored, the unchanged mention and the value pointed back')
+      unrestoreFromTrash(ctx, { blockId: SHARED, relinked: r.relinked, from: r.from })
+      check('the Restore undone, the record back')
+      restoreFromTrash(ctx, SHARED)
+      check('restored again')
+    },
+  ],
+  [
+    'after a value made in its field and removed to the Trash, its Restore undone and done again, and a typed value a pick replaced',
+    (ctx, check) => {
+      const node = createBlock(ctx, 'A director who went', null, null, '').block.id
+      const value = addPropertyValue(ctx, { id: fieldRowId(PROJECT, DIRECTOR), blockId: PROJECT, propertyId: DIRECTOR }, 'A director who went', node).id
+      check('a value made in its field')
+      removeValue(ctx, value, true)
+      check('removed to the Trash, its row and field kept')
+      const r = restoreFromTrash(ctx, node)
+      check('restored to the Library')
+      unrestoreFromTrash(ctx, { blockId: node, relinked: r.relinked, from: r.from })
+      check('the Restore undone, its row and field back')
+      restoreFromTrash(ctx, node)
+      check('restored again')
+      const typed = createBlock(ctx, 'Typed before a pick', null, null, '').block.id
+      const second = addPropertyValue(ctx, { id: fieldRowId(STEP, DIRECTOR), blockId: STEP, propertyId: DIRECTOR }, 'Typed before a pick', typed).id
+      check('a second value typed in its field')
+      rebindValue(ctx, second, PERSON, 'Ana', false, { entered: 'Typed before a pick' })
+      check('a pick replaced it, its node in the Trash with its row and field')
+    },
+  ],
+]
+
+/**
+ * What the load walk found once the Trash's Restore joined it (2026-12-23,
+ * docs/plans/restore-puts-links-back.md): after each case's last step the
+ * index held what a load of the files it saved doesn't build. All four are
+ * fixed and pass everywhere: Delete everywhere's plain node keeps a value's
+ * own label (backlog #1809) and a code block's lines (#1810), a pin taken
+ * off a row whose one place is under a deleted row leaves it in the Trash
+ * with that row (#1811), and a node living in one field alone keeps the own
+ * label its holder's value shows it under (#1862, the long walk's seed 15).
+ */
+const WALK_FINDS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: Check) => void]> = [
+  [
+    'after a value labelled other than its node, the node deleted everywhere',
+    (ctx, check) => {
+      addPropertyValue(ctx, { id: fieldRowId(WRITE, DIRECTOR), blockId: WRITE, propertyId: DIRECTOR }, 'Another name for it', SHARED)
+      check('a value naming the node under another label')
+      dissolveLibraryNode(ctx, SHARED)
+      check('deleted everywhere: the plain node holds the node’s name, the value its own label')
+    },
+  ],
+  [
+    'after a code block of three lines, named by a value, deleted everywhere',
+    (ctx, check) => {
+      setBlockKind(ctx, SHARED, 'code')
+      updateBlock(ctx, SHARED, 'first line\n  * a list item\nlast line\n', null)
+      addPropertyValue(ctx, { id: fieldRowId(WRITE, DIRECTOR), blockId: WRITE, propertyId: DIRECTOR }, 'first line\n  * a list item\nlast line\n', SHARED)
+      check('a value naming a code block')
+      dissolveLibraryNode(ctx, SHARED)
+      check('deleted everywhere: the plain node holds the three lines, as a row')
+    },
+  ],
+  [
+    'after a pinned row under a deleted row, a pinned row under it placed there too, and the first one’s pin taken away',
+    (ctx, check) => {
+      const row = createBlock(ctx, 'A row its pin keeps', null, STEP, 'zz').block.id
+      pinBlock(ctx, row)
+      const under = createBlock(ctx, 'A tagged row under it', null, row, 'a0').block.id
+      addTag(ctx, under, 'task')
+      const further = createBlock(ctx, 'A pinned row further down', null, under, 'a0').block.id
+      pinBlock(ctx, further)
+      createPlacement(ctx, further, row, 'a1')
+      check('a row under the step, kept by its pin, with rows under it')
+      trashBlock(ctx, STEP)
+      check('the step deleted, the row kept by its pin')
+      deleteRendering(ctx, placementOf(ctx.db, row, FAVORITES_BLOCK_ID))
+      check('its pin taken away: its one place is under the deleted step')
+    },
+  ],
+  // A node with no place of its own is written in full under its first holder, whose value's own label its heading
+  // can't hold: the drawer keeps it as `:VALUE_LABEL:` (#1862).
+  [
+    'after a value typed in its field, picked by another row under a label of its own, and taken out of the first (#1862)',
+    (ctx, check) => {
+      const field = (holder: string) => ({ id: fieldRowId(holder, DIRECTOR), blockId: holder, propertyId: DIRECTOR })
+      const kettle = createBlock(ctx, 'Kettle', null, null, '').block.id
+      const typed = addPropertyValue(ctx, field(STEP), 'Kettle', kettle).id
+      addPropertyValue(ctx, field(DETAIL), 'The old kettle', kettle)
+      check('a value typed in its field, and picked by another row under a label of its own')
+      removeValue(ctx, typed, true)
+      check('the typed value taken out: the node lives in the other row’s field alone, under that label')
+    },
+  ],
+  // A field's drawer writes the tags with a heading of their own before those with a switch alone, and a load
+  // numbers them so, whatever order they came in. The join walk met a merge that numbered them otherwise (#1940).
+  [
+    'after a field switched on for a tag alone, given a heading on another tag, and the first given a heading too (#1940)',
+    (ctx, check) => {
+      setTagFieldSetting(ctx, STATUS, 'idea', { partOf: true })
+      check('a switch alone on a tag')
+      setTagFieldSetting(ctx, STATUS, 'note', { inverseName: 'Meetings' })
+      check('a heading on another tag, which the drawer writes first')
+      setTagFieldSetting(ctx, STATUS, 'idea', { inverseName: 'Ideas' })
+      check('the first given a heading too, after the other’s')
+    },
+  ],
+]
+
+/**
+ * A row's kind changed while a value names it under a label of its own that
+ * the row's name under the new kind equals: the label follows the row from
+ * then on, stored empty, as a load of the files reads it (backlog #1730). By
+ * the kind alone, as the writer's walk and a code block's menu change it, and
+ * with the text in one write, as the window makes a formula and unmakes it.
+ */
+const KIND_CHANGES: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: Check) => void]> = [
+  [
+    'after values labelled as the name a row takes when its kind changes, by its kind alone and with its text (#1730)',
+    (ctx, check) => {
+      const field = (holder: string) => ({ id: fieldRowId(holder, DIRECTOR), blockId: holder, propertyId: DIRECTOR })
+      const made = (text: string, kind: string | null) => {
+        const id = createBlock(ctx, text, null, HOME, 'zz').block.id
+        if (kind !== null) setBlockKind(ctx, id, kind)
+        return id
+      }
+      const kindAndText = (id: string, content: string, before: BlockKind | null, after: BlockKind | null) => {
+        const was = ctx.db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string
+        applyOutlineEdit(ctx, { ops: [{ kind: 'text', blockId: id, content, before: was, at: Date.now(), rowKind: { before, after } }] })
+      }
+      // Each row keeps the kind it ends with, so a load of the files at the end reads every label.
+      const condition = made(storedFormula('=IF(x="203";1;0)'), null)
+      addPropertyValue(ctx, field(STEP), 'IF(x="203";1;0)', condition)
+      const rate = made('Rate =1+2', FORMULA_KIND)
+      addPropertyValue(ctx, field(DETAIL), 'Rate =1+2', rate)
+      const share = made('Share =1/2', null)
+      addPropertyValue(ctx, field(PROJECT), 'Share', share)
+      const total = made('Total =3', FORMULA_KIND)
+      addPropertyValue(ctx, field(PERSON), 'Sum', total)
+      check('four values, each labelled as the name its row takes when its kind changes')
+      setBlockKind(ctx, condition, FORMULA_KIND)
+      check('a plain row holding a formula’s text made a formula by its kind alone: its label is its name')
+      setBlockKind(ctx, rate, null)
+      check('a formula made a plain row by its kind alone: its label is its name')
+      kindAndText(share, 'Share =1/2', null, FORMULA_KIND)
+      check('a plain row made a formula with its text as it stands, in one write')
+      kindAndText(total, 'Sum', FORMULA_KIND, null)
+      check('a formula made a plain row with a new text, in one write')
+    },
+  ],
+]
+
+/**
+ * Labels whose characters form Org's markup, which Aleph writes as plain
+ * text (backlog #1836): a formula, a plain row holding a formula's text and a
+ * row whose text holds `*…*` typed as text, each mentioned from a row, named
+ * by a value and placed by a link line, and values whose labels of their own
+ * are such text. A load reads each label as written.
+ */
+const LABEL_MARKUP: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: Check) => void]> = [
+  [
+    'after labels whose characters form Org markup, each mentioned, valued and placed (#1836)',
+    (ctx, check) => {
+      const nodes: ReadonlyArray<readonly [text: string, kind: BlockKind | null, holder: string]> = [
+        [storedFormula('=IF(x="203";1;0)'), FORMULA_KIND, STEP],
+        [storedFormula('=IF(x="203";1;0)'), null, DETAIL],
+        [textToContent('a *starred* word and C++ vs +C+', FILE_FORMULA_OPTIONS), null, PROJECT],
+      ]
+      for (const [text, kind, holder] of nodes) {
+        const id = createBlock(ctx, text, null, HOME, 'zz').block.id
+        if (kind !== null) setBlockKind(ctx, id, kind)
+        const label = blockLabel(text, kind)
+        createBlock(ctx, `see ${formatOrgLink(id, label)} here`, null, HOME, 'zz')
+        addPropertyValue(ctx, { id: fieldRowId(holder, DIRECTOR), blockId: holder, propertyId: DIRECTOR }, label, id)
+        createPlacement(ctx, id, PERSON, 'zz')
+      }
+      check('three labels holding markers, each in a mention, a value and a link line')
+      for (const own of ['=IF(x="203";1;0)', 'a *starred* word', 'C++ vs +C+']) {
+        addPropertyValue(ctx, { id: fieldRowId(WRITE, DIRECTOR), blockId: WRITE, propertyId: DIRECTOR }, own, PERSON)
+      }
+      check('three values naming one row, each with a label of its own holding markers')
+    },
+  ],
+]
+
+/**
+ * A typed value's node, with a row under it, placed under a row and taken
+ * away again (backlog #1879, docs/plans/value-placement-lines.md). The node
+ * lives in its field alone, its heading and its row under its holder's
+ * Properties outline. A place under a row has the Library file it, and its
+ * heading with its row moves there. The place deleted, the heading and its
+ * row come back under the holder's Properties outline.
+ */
+const VALUE_PLACED: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: Check) => void]> = [
+  [
+    'after a typed value’s node, with a row under it, placed under a row and its place taken away (#1879)',
+    (ctx, check) => {
+      const node = createBlock(ctx, 'A slow first act', null, null, '').block.id
+      addPropertyValue(ctx, { id: fieldRowId(STEP, DIRECTOR), blockId: STEP, propertyId: DIRECTOR }, 'A slow first act', node)
+      createBlock(ctx, 'the kitchen scene', null, node, 'a0')
+      check('a typed value with a row under it, living in its field alone')
+      createPlacement(ctx, node, PROJECT, 'zz')
+      check('its node placed under a row: the heading and its row in the Library')
+      deleteRendering(ctx, placementOf(ctx.db, node, PROJECT))
+      check('the place taken away: the heading and its row back under the holder’s Properties outline')
+    },
+  ],
+  [
+    'after a row under a typed value’s node tagged, then pinned: one heading each time (#1930)',
+    (ctx, check) => {
+      const node = createBlock(ctx, 'A long last shot', null, null, '').block.id
+      addPropertyValue(ctx, { id: fieldRowId(STEP, DIRECTOR), blockId: STEP, propertyId: DIRECTOR }, 'A long last shot', node)
+      const row = createBlock(ctx, 'the station scene', null, node, 'a0').block.id
+      check('a row under a typed value')
+      addTag(ctx, row, 'task')
+      check('the row tagged: its heading in the Library, a line under the value')
+      removeTag(ctx, row, 'task')
+      check('the tag taken off: its heading back under the value')
+      pinBlock(ctx, row)
+      check('the row pinned: its heading under the value, a line in Favorites')
+    },
+  ],
+  [
+    'after a typed value’s node made a formula, then a code block: the value goes by its node’s label (#1930)',
+    (ctx, check) => {
+      const node = createBlock(ctx, 'The running cost', null, null, '').block.id
+      addPropertyValue(ctx, { id: fieldRowId(STEP, DIRECTOR), blockId: STEP, propertyId: DIRECTOR }, 'The running cost', node)
+      check('a typed value')
+      setBlockKind(ctx, node, FORMULA_KIND)
+      updateBlock(ctx, node, storedFormula('Cost =40*3'), null)
+      check('the value made a formula with a name')
+      updateBlock(ctx, node, storedFormula(`=IF([[id:${STEP}][x]]="3";1;0)`), null)
+      check('the formula with no name, holding a link')
+      setBlockKind(ctx, node, 'code')
+      updateBlock(ctx, node, 'total = 40 * 3\n', null)
+      check('the value made a code block')
+    },
+  ],
 ]
 
 /** The writer's cases, then the gaps' and the many-row calls'. */
-export const SCENARIOS = [...BASE_SCENARIOS, ...GAP_SCENARIOS, ...MANY_ROWS, ...LAST_PATHS] as const
+export const SCENARIOS = [
+  ...BASE_SCENARIOS,
+  ...GAP_SCENARIOS,
+  ...MANY_ROWS,
+  ...LAST_PATHS,
+  ...WALK_FINDS,
+  ...KIND_CHANGES,
+  ...LABEL_MARKUP,
+  ...VALUE_PLACED,
+] as const

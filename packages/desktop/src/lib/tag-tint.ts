@@ -18,6 +18,19 @@ export function tagTintVar(color: TagColorValue): string {
   return `light-dark(oklch(from ${color} ${CUSTOM_LIGHTNESS.light} min(c, ${CUSTOM_CHROMA}) h), oklch(from ${color} ${CUSTOM_LIGHTNESS.dark} min(c, ${CUSTOM_CHROMA}) h))`
 }
 
+/**
+ * The ink a tag's chip draws its name in: the swatch's own, one of the twelve's
+ * `--tag-<name>-ink`, the lightness at which the name holds 4.5:1 on every
+ * ground a chip sits on (backlog #1807); one of your own, its hue and strength
+ * at the lightness the names take, which Increase Contrast moves
+ * (`--tag-own-ink-l-*`, `tokens.css`). The tint stays for the glyph, the
+ * bullet and the wash.
+ */
+export function tagInkVar(color: TagColorValue): string {
+  if (!isCustomTagColor(color)) return `var(--tag-${color}-ink)`
+  return `light-dark(oklch(from ${color} var(--tag-own-ink-l-light) min(c, ${CUSTOM_CHROMA}) h), oklch(from ${color} var(--tag-own-ink-l-dark) min(c, ${CUSTOM_CHROMA}) h))`
+}
+
 /** Where a colour of your own sits in each theme: text on the surface at about 4.5:1, as the palette's names do. */
 const CUSTOM_LIGHTNESS = { light: 0.5, dark: 0.74 }
 /** The strongest a colour of your own draws, the palette's own top. */

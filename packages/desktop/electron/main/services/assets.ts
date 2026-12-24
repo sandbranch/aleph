@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameS
 import { basename, extname, join, normalize, sep } from 'node:path'
 import type { Database } from 'better-sqlite3'
 import type { AssetCleanupHold, TrashedAssets } from '@aleph/shared'
+import { mustHoldHome } from '../workspace-folder.js'
 
 const ASSETS_DIR = 'assets'
 
@@ -46,9 +47,11 @@ export interface SavedAsset {
 /**
  * Write `bytes` into the workspace folder's `assets/`, creating the folder
  * on first use. Collisions suffix; the returned `relPath` is what the
- * block's `[[file:…]]` link names.
+ * block's `[[file:…]]` link names. Refused where the workspace folder no
+ * longer holds `home.org`, which no write makes again (#1694).
  */
 export function saveAsset(workspaceDir: string, suggestedName: string, bytes: Uint8Array): SavedAsset {
+  mustHoldHome(workspaceDir)
   const dir = join(workspaceDir, ASSETS_DIR)
   mkdirSync(dir, { recursive: true })
   const fileName = freeName(dir, safeName(suggestedName))

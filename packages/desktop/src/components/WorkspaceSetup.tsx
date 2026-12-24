@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import type { WorkspaceStatus } from '@aleph/shared'
 import { RecentWorkspaceRow } from './RecentWorkspaceRow.js'
 import { useWorkspaceSwitcher } from '../hooks/useWorkspaceSwitcher.js'
@@ -117,20 +118,41 @@ export function WorkspaceSetup({ status }: WorkspaceSetupProps) {
   )
 }
 
+/**
+ * A folder's path in the card's sentence. It breaks after a slash or a space
+ * before it breaks inside a word, and the mark that follows it in the sentence
+ * stays on its last line (#1756).
+ */
+function Path({ path, mark = '' }: { path: string | null; mark?: string }) {
+  return (
+    <span className="workspace-setup-path">
+      <code>
+        {(path ?? '').split(/(?<=[\\/])/).map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && <wbr />}
+            {part}
+          </Fragment>
+        ))}
+      </code>
+      {mark}
+    </span>
+  )
+}
+
 /** What the card says under its title, for the state it stands for. */
 function SetupSentence({ status, place }: { status: WorkspaceStatus; place: string | null }) {
   switch (status.status) {
     case 'missing':
       return (
         <>
-          Aleph can’t find the workspace at <code>{place}</code>. Find its
+          Aleph can’t find the workspace at <Path path={place} mark="." /> Find its
           folder, or create a new workspace.
         </>
       )
     case 'in_use':
       return (
         <>
-          The workspace at <code>{place}</code> is open in another copy of
+          The workspace at <Path path={place} /> is open in another copy of
           Aleph. Close it there and try again, or open another workspace.
         </>
       )
@@ -139,7 +161,7 @@ function SetupSentence({ status, place }: { status: WorkspaceStatus; place: stri
       const stopped = stoppedWhile(status.failedIn)
       return (
         <>
-          Aleph couldn’t read the workspace at <code>{place}</code>, and
+          Aleph couldn’t read the workspace at <Path path={place} mark="," /> and
           left its files as they were.{stopped !== null && ` ${stopped}`} Try
           again, or open another workspace.
         </>

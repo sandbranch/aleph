@@ -4,7 +4,7 @@
 // record names. Two devices over one folder as `devices.test.ts` makes them.
 
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hostTimeZone } from '@aleph/shared'
@@ -33,6 +33,9 @@ afterEach(() => {
 function twoDevices(): { a: Device; b: Device; close: () => void } {
   const root = mkdtempSync(join(tmpdir(), 'aleph-take-progress-'))
   roots.push(root)
+  // A workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  mkdirSync(join(root, 'folder'))
+  writeFileSync(join(root, 'folder', 'home.org'), '')
   const zone = hostTimeZone()
   const first = openDatabase(join(root, 'source'))
   loadWorkspace(first, throughFolder(SOURCE, zone), { zone })

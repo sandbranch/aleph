@@ -1,4 +1,12 @@
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { defineConfig } from '@playwright/test'
+
+// No app a spec opens reads or writes Claude Desktop's own settings file
+// (docs/plans/claude-desktop-setup.md): every launch, the ones that pass
+// process.env as it is among them, looks for it in a folder that doesn't
+// exist, unless the spec names a stand-in of its own.
+process.env['ALEPH_CLAUDE_DESKTOP_DIR'] = join(tmpdir(), 'aleph-e2e-no-claude-desktop')
 
 // End-to-end tests drive the PACKAGED app (`pnpm package`) against a
 // throwaway workspace. They are deliberately outside `vitest`'s `test`

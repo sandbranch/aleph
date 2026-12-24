@@ -13,9 +13,9 @@ import type { Database } from 'better-sqlite3'
 import { statement } from '../db/statements.js'
 import { pluckGet, rawAll } from './sql-rows.js'
 import { findOrCreateTagBlock, ensureTagContainer, getTagContainer } from './tag-blocks.js'
-import { rankByWords, type TagSchemaProperty, type MissingRequiredProp, type PrimitiveType } from '@aleph/shared'
+import { rankByWords, type TagSchemaProperty, type MissingRequiredProp, type PrimitiveType, now as clockNow } from '@aleph/shared'
 import { FIELDS_KIND, PROPERTIES_BLOCK_ID, indexToKey, TAGS_BLOCK_ID } from '@aleph/org'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { positionAfterLast } from './positions.js'
 import { inheritedTagFields } from './tag-lineage.js'
 
@@ -37,7 +37,7 @@ export function getTagFieldIds(ctx: Ctx, tag: string): string[] {
 
 export function addTagProperty(ctx: Ctx, tag: string, propertyId: string): TagSchemaProperty[] {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   // Get next position
   const maxPos = pluckGet<number>(db, 'SELECT COALESCE(MAX(position), -1) FROM tag_properties WHERE tag = ?', tag) ?? -1
   db.prepare('INSERT OR IGNORE INTO tag_properties (tag, property_id, position, created_at) VALUES (?, ?, ?, ?)').run(tag, propertyId, maxPos + 1, now)
@@ -82,7 +82,7 @@ export function addTagProperty(ctx: Ctx, tag: string, propertyId: string): TagSc
 
 export function removeTagProperty(ctx: Ctx, tag: string, propertyId: string): TagSchemaProperty[] {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   db.prepare('DELETE FROM tag_properties WHERE tag = ? AND property_id = ?').run(tag, propertyId)
   // …and the clone under `Fields`, which is what the org file actually
   // holds. Leaving it would resurrect the binding on the next load.
@@ -143,7 +143,7 @@ export function reorderTagProperties(ctx: Ctx, tag: string, orderedPropertyIds: 
     // The org file records the order as the placement order inside `Fields`,
     // so the clones move with the index. Updating only the table would put
     // the old order back on the next load.
-    const tagBlockId = findOrCreateTagBlock(ctx, tag, nowMs())
+    const tagBlockId = findOrCreateTagBlock(ctx, tag, clockNow())
     const fieldsId = getTagContainer(ctx, tagBlockId, FIELDS_KIND)
     const movePlacement = db.prepare('UPDATE placements SET position = ? WHERE block_id = ? AND parent_id = ?')
     orderedPropertyIds.forEach((pid, idx) => {

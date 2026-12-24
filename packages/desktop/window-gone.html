@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- The plain page a window stops on when its page process ends three times
+         in a minute (backlog #1822, electron/main/page-ends.ts). It loads none of
+         the app, so a page that crashes as it loads can't take this one with it.
+         Its policy is the app page's, with nothing to reach beyond its own files. -->
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self'; connect-src 'self' ws:; object-src 'none'; base-uri 'none'; form-action 'none'"
+    />
+    <title>Aleph</title>
+  </head>
+  <body class="window-gone">
+    <main class="window-gone-card">
+      <h1 class="window-gone-title">Aleph couldn’t draw this window</h1>
+      <p class="window-gone-text">
+        The window stopped 3 times in a minute, so Aleph has stopped loading it again. Everything saved before then is in your workspace.
+      </p>
+      <p class="window-gone-text">Try again, or quit Aleph and open it again.</p>
+      <button type="button" class="btn btn--primary window-gone-button" id="window-gone-retry">Try again</button>
+    </main>
+    <script type="module" src="/src/window-gone.ts"></script>
+  </body>
+</html>

@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { useOverlayLeave } from '../hooks/useOverlayLeave.js'
+import { useEscapeLayer } from '../hooks/useEscapeLayer.js'
 import { Button } from './buttons/Button.js'
 
 // The app's modal confirmation, for a delete that reaches what the user
@@ -33,6 +34,8 @@ export function ConfirmDialog({
   confirmDisabled = false,
   wide = false,
   other,
+  cancelLabel = 'Cancel',
+  focusConfirm = true,
 }: {
   /** A sentence, a tag's name in it drawn as `TagName` draws it. */
   title: ReactNode
@@ -51,6 +54,14 @@ export function ConfirmDialog({
    * delete offers Replace with… there (docs/plans/tag-deletion.md).
    */
   other?: ReactNode
+  /**
+   * The way back's name: "Later" where the step can wait (the recovery
+   * sheet's check), or null for a step with no way back but Escape (the
+   * sheet itself, which offers Print and Continue).
+   */
+  cancelLabel?: ReactNode
+  /** False where the body holds a field that takes the focus itself, so typing starts there. */
+  focusConfirm?: boolean
 }) {
   const confirmRef = useRef<HTMLButtonElement>(null)
   const titleId = useId()
@@ -63,19 +74,10 @@ export function ConfirmDialog({
   // Escape and the backdrop both cancel, which are the two ways out everyone
   // already tries.
   useEffect(() => {
-    confirmRef.current?.focus()
-  }, [])
+    if (focusConfirm) confirmRef.current?.focus()
+  }, [focusConfirm])
 
-  useEffect(() => {
-    function onKey(e: KeyboardEvent) {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onCancel()
-      }
-    }
-    document.addEventListener('keydown', onKey, true)
-    return () => { document.removeEventListener('keydown', onKey, true) }
-  }, [onCancel])
+  useEscapeLayer(onCancel)
 
   return createPortal(
     <div ref={backdropRef} className="confirm-backdrop" onMouseDown={onCancel}>
@@ -92,7 +94,7 @@ export function ConfirmDialog({
           {/* The existing button primitive, both of them — this dialog has no
               opinion about what a button looks like. */}
           {other !== undefined && <span className="confirm-other">{other}</span>}
-          <Button onClick={onCancel}>Cancel</Button>
+          {cancelLabel !== null && <Button onClick={onCancel}>{cancelLabel}</Button>}
           <Button ref={confirmRef} variant={destructive ? 'danger' : 'primary'} disabled={confirmDisabled} onClick={onConfirm}>
             {confirmLabel}
           </Button>

@@ -48,6 +48,8 @@ function taggedRows(ctx: Ctx, tag: string, offset: number, limit: number, carrie
       ? `FROM (SELECT DISTINCT bt.block_id AS id FROM block_tags bt WHERE ${TAGS}) c CROSS JOIN blocks b ON b.id = c.id`
       : 'FROM blocks b'
   const tagged = from === 'FROM blocks b' ? `EXISTS (SELECT 1 FROM block_tags bt WHERE bt.block_id = b.id AND ${TAGS}) AND ` : ''
+  // Rows edited in the same moment go newer node first, by its id, a UUIDv7
+  // holding its making's time, as the phone orders them (backlog #1820).
   // The window's ids are ordered first, and its rows alone are built: a
   // placement and two counts for every carrier cost 8 µs each, 35 ms a window
   // of a tag on 4,500 rows (EA10's probe).
@@ -59,11 +61,11 @@ function taggedRows(ctx: Ctx, tag: string, offset: number, limit: number, carrie
                 ${fieldCountSql('b.id')} AS prop_value_refs,
                 b.kind
          FROM (
-             SELECT b.id, b.updated_at AS at, b.rowid AS r
+             SELECT b.id, b.updated_at AS at
              ${from}
              WHERE ${tagged}b.id NOT IN (SELECT block_id FROM trash)
                AND EXISTS (SELECT 1 FROM placements WHERE block_id = b.id)
-             ORDER BY b.updated_at DESC, b.rowid DESC
+             ORDER BY b.updated_at DESC, b.id DESC
              LIMIT ${limit} OFFSET ${offset}
          ) w
          CROSS JOIN blocks b ON b.id = w.id
@@ -73,7 +75,7 @@ function taggedRows(ctx: Ctx, tag: string, offset: number, limit: number, carrie
              ORDER BY (parent_id = ?) DESC, (parent_id = '${FAVORITES_BLOCK_ID}') ASC, created_at ASC
              LIMIT 1
          )
-         ORDER BY w.at DESC, w.r DESC`,
+         ORDER BY w.at DESC, w.id DESC`,
     // The placeholders in the statement's order: the window's tag, then the
     // ordering clause's Library.
     tag,

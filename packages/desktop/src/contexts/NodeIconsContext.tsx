@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import { useTopicVersion } from './DataVersion.js'
 import { listNodeIcons } from '../services/node-looks.js'
@@ -15,12 +15,38 @@ import { LOOKS_TOPIC } from '../lib/land-changes.js'
 //
 // Refreshed on `LOOKS_TOPIC`, which a change set lands when a node's icon is
 // set, changed or taken away, by any window or computer, or undone.
+//
+// A name drawn once per row (a row, a crumb, a suggestion) reads its own
+// node's icon by id (`useNodeIcon`), from the map the provider last fetched:
+// it renders again when that node's icon changes and for no other, and it
+// draws the icon's mark itself, so a name with no icon mounts nothing more
+// (macedotavares/aleph-backlog#1868). A list that draws many names at once
+// reads the whole map from the context (`useNodeIcons`).
 
 const NO_ICONS: ReadonlyMap<string, string> = new Map()
 
 const NodeIconsContext = createContext<ReadonlyMap<string, string>>(NO_ICONS)
 
 const sameIcons = (a: ReadonlyMap<string, string>, b: ReadonlyMap<string, string>) => a.size === b.size && [...b].every(([k, v]) => a.get(k) === v)
+
+/** The icons the provider last fetched, read by id; a window mounts one provider. */
+let fetched: ReadonlyMap<string, string> = NO_ICONS
+const listeners = new Set<() => void>()
+
+/** The icons fetched, kept as the same map while they are the same, told to every name that reads one; the map to hold. */
+export function publishNodeIcons(next: ReadonlyMap<string, string>): ReadonlyMap<string, string> {
+  if (sameIcons(fetched, next)) return fetched
+  fetched = next
+  for (const listener of listeners) listener()
+  return fetched
+}
+
+function subscribeNodeIcons(listener: () => void): () => void {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
 
 export function NodeIconsProvider({ children }: { children: ReactNode }) {
   const version = useTopicVersion(LOOKS_TOPIC)
@@ -31,9 +57,8 @@ export function NodeIconsProvider({ children }: { children: ReactNode }) {
     listNodeIcons()
       .then((list) => {
         if (cancelled) return
-        const next = new Map(list.map((r) => [r.id, r.icon]))
-        // Every row reads this context: the same icons keep the same map.
-        setIcons((prev) => (prev !== null && sameIcons(prev, next) ? prev : next))
+        // Published before the children's first render, so a row draws its icon at its first paint.
+        setIcons(publishNodeIcons(new Map(list.map((r) => [r.id, r.icon]))))
       })
       .catch(() => {
         // The first fetch lets the app paint; a later one keeps the icons it has.
@@ -48,10 +73,9 @@ export function NodeIconsProvider({ children }: { children: ReactNode }) {
   return <NodeIconsContext.Provider value={icons}>{children}</NodeIconsContext.Provider>
 }
 
-/** The icon of the node `id` names, or undefined for none. */
+/** The icon of the node `id` names, or undefined for none: the caller renders again when that icon changes, and for no other. */
 export function useNodeIcon(id: string | null | undefined): string | undefined {
-  const icons = useContext(NodeIconsContext)
-  return id == null ? undefined : icons.get(id)
+  return useSyncExternalStore(subscribeNodeIcons, () => (id == null ? undefined : fetched.get(id)))
 }
 
 /** Every node's icon, by its id: for a list drawing many names at once. */

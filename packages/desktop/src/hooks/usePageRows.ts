@@ -42,11 +42,7 @@ export function usePageRows({ hoistedBlockId, hoistStack, listsCalendar, orphans
     held,
     want,
     readAround,
-  } = useChildren(
-    hoistedBlockId,
-    true,
-    orphansOnly || filtered !== null ? { ...(orphansOnly ? { orphansOnly } : {}), ...(filtered !== null ? { within: filtered } : {}) } : undefined,
-  )
+  } = useChildren(hoistedBlockId, true, orphansOnly ? { orphansOnly, within: hoistedBlockId } : { within: hoistedBlockId })
   // For search-kind hoisted blocks, swap stored children for the dynamic
   // search results. The hooks always run (stable hook order); we just pick
   // which list to render. `useSearchQuery` is fed the empty string for

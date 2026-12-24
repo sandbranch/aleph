@@ -8,7 +8,7 @@ import { SPRING } from '../lib/motion.js'
 import { typesCharacter } from '../lib/keys.js'
 import { typeHeldKeysInto } from '../lib/held-keys.js'
 import { useOutlinerContext } from '../contexts/OutlinerContext.js'
-import { useRowTravel } from '../contexts/DataVersion.js'
+import { useRowTravel } from '../contexts/RowTravel.js'
 import { localDataService } from '../services/local-data-service.js'
 import { saveFilesAsAssets } from '../lib/attachments.js'
 import { ContextMenu } from './ContextMenu.js'
@@ -86,6 +86,17 @@ interface AddBlockRowProps {
    * own, the focus keeper's at the page's end (2026-10-18).
    */
   makesRow?: boolean | undefined
+  /**
+   * The pointer comes onto the row, or the caret comes to it: the owner reads
+   * ahead what the row it makes needs, so a click or a key makes it at the
+   * key (a page's + row, backlog #1885).
+   */
+  onNear?: (() => void) | undefined
+  /**
+   * A control at the row's right end, beside it: an empty property's mark
+   * (backlog #1784). The row is a button, which can't hold another.
+   */
+  end?: ReactNode
 }
 
 /** A row's own editor, the one a made row puts the caret in: no title. */
@@ -97,7 +108,7 @@ const isRowEditor = (el: HTMLElement) => el.dataset.blockId !== undefined && el.
 // `layout="position"` and `layoutDependency` match BlockRowShell, so when a
 // click inserts a block above it the "+" slides down with the sibling rows,
 // and it stays put when anything else moves it.
-export function AddBlockRow({ onAdd, label, onType, focusOnMount, arrowStop, focusKey, escapeTo, placeholder, onPrevCell, onAttachFiles, stopKey, makesRow = false }: AddBlockRowProps) {
+export function AddBlockRow({ onAdd, label, onType, focusOnMount, arrowStop, focusKey, escapeTo, placeholder, onPrevCell, onAttachFiles, stopKey, makesRow = false, onNear, end }: AddBlockRowProps) {
   const ctx = useOutlinerContext()
   const rowRef = useRef<HTMLDivElement>(null)
   // A typable row is a keyboard stop in the visible-rows model, listed by
@@ -194,7 +205,7 @@ export function AddBlockRow({ onAdd, label, onType, focusOnMount, arrowStop, foc
 
   return (
     <motion.div
-      className="outline-item"
+      className={end === undefined ? 'outline-item' : 'outline-item outline-item-add-ends'}
       layout="position"
       layoutDependency={travel}
       transition={SPRING.row}
@@ -228,6 +239,8 @@ export function AddBlockRow({ onAdd, label, onType, focusOnMount, arrowStop, foc
         onKeyDown={typable ? handleKeyDown : undefined}
         onPaste={typable || onAttachFiles !== undefined ? handlePaste : undefined}
         onBlur={() => { sentRef.current = false }}
+        onPointerEnter={onNear}
+        onFocus={onNear}
       >
         <span className="outline-item-toggle outline-item-add-toggle">
           <span className="outline-item-bullet outline-item-add-bullet">
@@ -252,6 +265,7 @@ export function AddBlockRow({ onAdd, label, onType, focusOnMount, arrowStop, foc
           <span className="outline-item-add-label outline-item-add-placeholder">{placeholder}</span>
         )}
       </div>
+      {end}
 
       {menuAt !== null && onAttachFiles !== undefined && (
         <ContextMenu x={menuAt.x} y={menuAt.y} onClose={() => { setMenuAt(null) }} className="block-context-menu">

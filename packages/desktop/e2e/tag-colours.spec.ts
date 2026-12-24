@@ -89,11 +89,11 @@ test('the first two tags take neutral and purple, on the chip, the bullet and in
     await gotoSection(page, 'Notebook')
     await expect(row(page, ALPHA_ROW).locator('.block-tag-name')).toHaveText(['alpha'])
 
-    const neutral = await resolve(page, 'var(--tag-neutral)')
-    const purple = await resolve(page, 'var(--tag-purple)')
+    const neutral = await resolve(page, 'var(--tag-neutral-ink)')
+    const purple = await resolve(page, 'var(--tag-purple-ink)')
     expect(neutral).not.toBe(purple)
 
-    // The chip's name is the full tint; a solid bullet rests at a plain
+    // The chip's name is the tag's own ink (backlog #1807, 4.5:1 on its wash); a solid bullet rests at a plain
     // dot's lightness, in the tint, and lifts a step under the pointer.
     const alpha = await colorOf(page, ALPHA_ROW)
     expect(alpha.chip).toBe(neutral)
@@ -145,7 +145,7 @@ test('the Colour row changes the tag, and a reopen keeps it', async () => {
   try {
     let page = ws.page
     await gotoSection(page, 'Notebook')
-    const teal = await resolve(page, 'var(--tag-teal)')
+    const teal = await resolve(page, 'var(--tag-teal-ink)')
 
     // The chip opens the tag's page, where the Colour row sits under the title.
     await row(page, ALPHA_ROW).locator('.block-tag', { hasText: 'alpha' }).click()
@@ -263,9 +263,10 @@ test('a colour of your own and a random one, each kept as the drawer keeps it, d
     }
     await page.evaluate(() => { document.documentElement.removeAttribute('data-theme') })
     await page.keyboard.press('Escape')
-    // Each theme takes its hue at a lightness that reads: 0.5 light, 0.74 dark.
+    // Each theme takes its hue at a lightness that reads as a name on the wash: 0.39 light, 0.81 dark
+    // (the tint itself, for the bullet and the wash, sits at 0.5 and 0.74).
     const swatch = value.locator('.tag-swatch')
-    for (const [theme, lightness] of [['light', 0.5], ['dark', 0.74]] as const) {
+    for (const [theme, lightness] of [['light', 0.39], ['dark', 0.81]] as const) {
       await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t) }, theme)
       const ink = await swatch.evaluate(el => getComputedStyle(el).color)
       const l = Number(/oklch\(([\d.]+)/.exec(ink)?.[1])
@@ -371,8 +372,8 @@ test('the graph fills a tagged disc with the tint, and a mixed edge runs a gradi
         await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t) }, theme)
         await page.mouse.move(alpha.sx, alpha.sy)
         await expect(chips).toHaveCount(1)
-        const chip = await resolve(page, 'var(--tag-neutral)', '.app-main')
-        expect(await resolve(page, 'var(--tag-neutral)', '.graph-tooltip')).not.toBe(chip)
+        const chip = await resolve(page, 'var(--tag-neutral-ink)', '.app-main')
+        expect(await resolve(page, 'var(--tag-neutral-ink)', '.graph-tooltip')).not.toBe(chip)
         expect(await chips.first().evaluate(el => getComputedStyle(el).color), theme).toBe(chip)
         // The outline chip's wash (primitives.css, `.block-tag`), in the page's scheme.
         const wash = await resolve(page, 'color-mix(in oklab, var(--tag-neutral) var(--tag-wash-mix), var(--surface))', '.app-main')

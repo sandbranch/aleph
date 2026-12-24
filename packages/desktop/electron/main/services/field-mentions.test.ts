@@ -11,11 +11,13 @@ import type { Ctx } from './context.js'
 import { addPropertyValue, getBlockProperties } from './block-properties.js'
 import { updatePropertyDefinition } from './property-definitions.js'
 import { fieldsTakingNode } from './field-mentions.js'
+import { createBlock } from './block-edits.js'
+import { executeSearchQuery, setBlockKind } from './search.js'
+import { getSearchQuery, setSearchQuery } from './search-queries.js'
 import { present } from '@aleph/shared'
 
 const STAMP = '[2026-10-09 Fri 09:00]'
-const h = (lvl: number, title: string, id: string, extra = '') =>
-  `${'*'.repeat(lvl)} ${title}\n:PROPERTIES:\n:ID: ${id}\n:CREATED: ${STAMP}\n${extra}:END:\n`
+const h = (lvl: number, title: string, id: string, extra = '') => `${'*'.repeat(lvl)} ${title}\n:PROPERTIES:\n:ID: ${id}\n:CREATED: ${STAMP}\n${extra}:END:\n`
 const ROW = 'fm000000-0000-4000-a000-000000000001'
 const LARDO = 'fm000000-0000-4000-a000-000000000002'
 const ANA = 'fm000000-0000-4000-a000-000000000003'
@@ -50,11 +52,26 @@ const SOURCE =
   h(3, 'contacto', ANYONE, ':TYPE: free\n:MULTI: true\n:VALUES: nodes\n') +
   h(3, 'nota', NOTE, ':TYPE: free\n')
 
-async function withWorkspace(fn: (ctx: Ctx) => Promise<void>): Promise<void> {
+/** The workspace with `firms` more #empresa nodes after Lardo, which loads first and so comes last in the source's order. */
+const withFirms = (firms: number) =>
+  SOURCE.replace(
+    h(3, 'Ana', ANA),
+    h(3, 'Ana', ANA) +
+      Array.from({ length: firms }, (_, i) => h(3, `Firm ${String(i)}  :empresa:`, `fm000000-0000-4000-b000-${String(i).padStart(12, '0')}`)).join(''),
+  )
+
+const ROSTER = 'fm000000-0000-4000-a000-000000000017'
+
+/** The workspace with a Nodes field a formula sets, on the same tag as the others. */
+const withRoster = () =>
+  SOURCE.replace(`***** [[ref:${NOTE}][nota]]\n`, `***** [[ref:${NOTE}][nota]]\n***** [[ref:${ROSTER}][equipa]]\n`) +
+  h(3, 'equipa', ROSTER, ':TYPE: free\n:MULTI: true\n:VALUES: nodes\n:SET_BY: formula\n')
+
+async function withWorkspace(fn: (ctx: Ctx) => Promise<void>, source = SOURCE): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'aleph-field-mentions-'))
   const db = openDatabase(dir)
   try {
-    loadWorkspace(db, SOURCE)
+    loadWorkspace(db, source)
     await fn({ db, requestOrgSync: () => {} })
   } finally {
     db.close()
@@ -63,7 +80,7 @@ async function withWorkspace(fn: (ctx: Ctx) => Promise<void>): Promise<void> {
 }
 
 describe('the fields a mention can go into', () => {
-  it("offers a Nodes field whose source finds the node, and one with no source", () =>
+  it('offers a Nodes field whose source finds the node, and one with no source', () =>
     withWorkspace(async (ctx) => {
       expect((await fieldsTakingNode(ctx, ROW, LARDO)).sort()).toEqual([ANYONE, CLIENT].sort())
     }))
@@ -91,4 +108,34 @@ describe('the fields a mention can go into', () => {
       updatePropertyDefinition(ctx, NOTE, { valuesMode: 'nodes' })
       for (const node of [LARDO, ANA, ACTIVE]) expect(await fieldsTakingNode(ctx, ROW, node)).toContain(NOTE)
     }))
+
+  it('offers a Nodes field for a node its source finds past the 200th result', () =>
+    withWorkspace(async (ctx) => {
+      const listed = await executeSearchQuery(ctx, SOURCE_SEARCH, present(getSearchQuery(ctx, SOURCE_SEARCH)))
+      expect(listed).toHaveLength(200)
+      expect(listed.map((r) => r.block.id)).not.toContain(LARDO)
+      expect(await fieldsTakingNode(ctx, ROW, LARDO)).toContain(CLIENT)
+    }, withFirms(220)))
+
+  it('reads a search among the options as the cell does: no option, its results none either', () =>
+    withWorkspace(async (ctx) => {
+      const search = createBlock(ctx, 'Empresas', null, OPTIONS, 'b0')
+      setBlockKind(ctx, search.block.id, 'search')
+      setSearchQuery(ctx, search.block.id, { filter: { kind: 'tag', op: 'has-any', tags: ['empresa'] } })
+      expect(await fieldsTakingNode(ctx, ROW, ACTIVE)).toContain(STAGE)
+      expect(await fieldsTakingNode(ctx, ROW, LARDO)).not.toContain(STAGE)
+      expect(await fieldsTakingNode(ctx, ROW, search.block.id)).not.toContain(STAGE)
+    }))
+
+  it('offers a Nodes field whose only source asks for nothing for any node, as its cell lists any', () =>
+    withWorkspace(async (ctx) => {
+      setSearchQuery(ctx, SOURCE_SEARCH, { filter: { kind: 'all', children: [] } })
+      expect(await fieldsTakingNode(ctx, ROW, ANA)).toContain(CLIENT)
+    }))
+
+  it('leaves out a field a formula sets, as the empty-field offers do', () =>
+    withWorkspace(async (ctx) => {
+      expect(getBlockProperties(ctx, ROW).find((f) => f.propertyId === ROSTER)?.propertySetBy).toBe('formula')
+      expect(await fieldsTakingNode(ctx, ROW, ANA)).not.toContain(ROSTER)
+    }, withRoster()))
 })

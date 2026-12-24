@@ -18,6 +18,7 @@ import type { Ctx } from './context.js'
 import { statement } from '../db/statements.js'
 import { loadTagByName } from './tag-lineage.js'
 import { assertTag } from './tag-marks.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 /** A tag block's `:CHILDREN:` as the file names it, for the load. */
 export interface PendingChildren {
@@ -33,18 +34,17 @@ export interface PendingChildren {
 export function loadTagChildren(db: Database, pending: PendingChildren[], now: number): void {
   if (pending.length === 0) return
   const resolve = loadTagByName(db, now)
-  const insert = db.prepare('INSERT OR REPLACE INTO tag_children (tag_id, child_id) VALUES (?, ?)')
+  const insert = statement(db, 'INSERT OR REPLACE INTO tag_children (tag_id, child_id) VALUES (?, ?)')
   for (const { tagId, name } of pending) insert.run(tagId, resolve(name))
 }
 
 /** The tag a tag's blocks' new children take, or null. */
 export function getTagChildTag(ctx: Ctx, tagId: string): NamedTag | null {
-  const row = ctx.db
-    .prepare(
-      'SELECT b.id AS tagId, b.content AS name FROM tag_children c JOIN blocks b ON b.id = c.child_id ' +
-        "WHERE c.tag_id = ? AND b.content != '' AND b.id NOT IN (SELECT block_id FROM trash)",
-    )
-    .get(tagId) as NamedTag | undefined
+  const row = statement(
+    ctx.db,
+    'SELECT b.id AS tagId, b.content AS name FROM tag_children c JOIN blocks b ON b.id = c.child_id ' +
+      "WHERE c.tag_id = ? AND b.content != '' AND b.id NOT IN (SELECT block_id FROM trash)",
+  ).get(tagId) as NamedTag | undefined
   return row ?? null
 }
 
@@ -58,7 +58,7 @@ export function setTagChildTag(ctx: Ctx, tagId: string, childId: string | null):
     if (childId === null) ctx.db.prepare('DELETE FROM tag_children WHERE tag_id = ?').run(tagId)
     else ctx.db.prepare('INSERT OR REPLACE INTO tag_children (tag_id, child_id) VALUES (?, ?)').run(tagId, childId)
     // The tag's drawer gains or loses the key.
-    ctx.db.prepare('UPDATE blocks SET updated_at = ? WHERE id = ?').run(Date.now(), tagId)
+    ctx.db.prepare('UPDATE blocks SET updated_at = ? WHERE id = ?').run(clockNow(), tagId)
   })()
   ctx.requestOrgSync()
 }
@@ -74,7 +74,7 @@ export function childTagsUnder(ctx: Ctx, parentId: string): string[] {
       'JOIN blocks child ON child.id = c.child_id ' +
       "WHERE bt.block_id = ? AND child.content != '' " +
       'AND tb.id NOT IN (SELECT block_id FROM trash) AND child.id NOT IN (SELECT block_id FROM trash) ' +
-      'ORDER BY bt.created_at, child.content',
+      'ORDER BY bt.tag, child.content',
     { pluck: true },
   ).all(TAGS_BLOCK_ID, parentId) as string[]
 }

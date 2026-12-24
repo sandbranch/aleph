@@ -31,6 +31,11 @@ interface CollapsibleBodyProps {
    * (#1237).
    */
   duration?: number
+  /**
+   * What its host still reads for it, such as a row's own rows: an opening
+   * body waits for it as for what it holds (`RevealGate`, backlog #1523).
+   */
+  waiting?: boolean | undefined
 }
 
 // What a disclosure opens: a row's children, the Properties and Search
@@ -43,7 +48,7 @@ interface CollapsibleBodyProps {
 // Mounted with its host, it appears at full size (`initial={false}`): only
 // `open` animates. Opening, it grows once what it reveals has loaded
 // (`RevealGate`), so the grow measures the whole of it.
-export function CollapsibleBody({ open, className, children, clipAlways = false, keepMounted = false, enters = false, duration = MOTION.base }: CollapsibleBodyProps) {
+export function CollapsibleBody({ open, className, children, clipAlways = false, keepMounted = false, enters = false, duration = MOTION.base, waiting = false }: CollapsibleBodyProps) {
   // A body that mounts after this has rendered once is opening, and starts
   // clipped at zero height; one mounted with its host starts at rest.
   const rendered = useRef(false)
@@ -52,7 +57,7 @@ export function CollapsibleBody({ open, className, children, clipAlways = false,
   return (
     <AnimatePresence initial={false}>
       {open && (
-        <Body key="body" className={className} clipAlways={clipAlways} opening={enters || rendered.current} duration={duration}>
+        <Body key="body" className={className} clipAlways={clipAlways} opening={enters || rendered.current} duration={duration} waiting={waiting}>
           {children}
         </Body>
       )}
@@ -72,15 +77,16 @@ const CLIP = { overflow: 'clip', display: 'flow-root' } as const
 // a leaving body mounted and still renders its state, where a prop from the
 // parent no longer reaches it. motion's `transitionEnd` never lifted the clip
 // after a grow (measured: still `hidden` with the height back at `auto`).
-function Body({ className, clipAlways, opening, duration, children }: {
+function Body({ className, clipAlways, opening, duration, waiting, children }: {
   className: string
   clipAlways: boolean
   opening: boolean
   duration: number
+  waiting: boolean
   children: ReactNode
 }) {
   const [moving, setMoving] = useState(opening)
-  const { ready, gate } = useRevealGate(opening)
+  const { ready, gate } = useRevealGate(opening, waiting)
   const present = useStaysPresent()
   return (
     <motion.div

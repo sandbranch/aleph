@@ -91,7 +91,8 @@ export function withInline(snapshot: GraphSnapshot, worked: ReadonlyMap<string, 
       if (!holdsFormula(run)) continue
       const next = formulas[at++]
       if (next?.s !== run.s) break
-      run.formula = { ...next.formula }
+      const links = run.formula?.links
+      run.formula = { ...next.formula, ...(links === undefined ? {} : { links }) }
     }
   }
   return snapshot

@@ -189,7 +189,7 @@ export function linkTags(ctx: Ctx, ids: readonly string[]): Record<string, strin
   }
   for (const [id, tag] of statement(
     ctx.db,
-    `SELECT block_id, tag FROM block_tags WHERE block_id ${IN} AND implied = 0 AND block_id NOT IN (SELECT block_id FROM trash) ORDER BY block_id, created_at, rowid`,
+    `SELECT block_id, tag FROM block_tags WHERE block_id ${IN} AND implied = 0 AND block_id NOT IN (SELECT block_id FROM trash) ORDER BY block_id, tag`,
     { raw: true },
   ).all(json) as Array<[string, string]>) {
     out[id]?.push(tag)

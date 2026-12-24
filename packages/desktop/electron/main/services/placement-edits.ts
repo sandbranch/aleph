@@ -3,18 +3,20 @@
 // (docs/plans/split-placements.md, seam 10).
 
 import { randomUUID } from 'node:crypto'
-import { LIBRARY_BLOCK_ID, type Placement } from '@aleph/shared'
+import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, type Placement, now as clockNow } from '@aleph/shared'
 import { PROPERTIES_BLOCK_ID, FIELDS_KIND, TEMPLATE_KIND } from '@aleph/org'
-import { AppError, nowMs, toPlacement, type Ctx } from './context.js'
+import { AppError, toPlacement, type Ctx } from './context.js'
 import { requireRow, rawGet } from './sql-rows.js'
 import { resolveTagForTemplateBlock, syncTagTemplate } from './tag-blocks.js'
 import { fieldsParentOfPlacement, reconcileTagFields } from './typed-field-rows.js'
-import { assertNotIntoCalendar, assertCalendarStays } from './calendar-blocks.js'
+import { assertAnchorStays, assertFramePlaceStays, assertNotIntoCalendar, assertCalendarStays } from './calendar-blocks.js'
 import { routeUnderTag, isTagBlock, isTagContainerOnTag } from './tag-routing.js'
 import { positionAfterLast } from './positions.js'
 import { assertNotIntoLibrary, reconcileLibraryFiling, libraryPositionAt } from './library-filing.js'
 import { assertCanPlaceUnderProperties, assertCanEnterProperties, leaveProperties, ensureDefinitionRow } from './properties-anchor.js'
 import { noteCopyMoved } from './template-declines.js'
+import { isHeldInTrash, settleHeldNode } from './trash-held.js'
+import { statement } from '../db/statements.js'
 
 // --- placement CRUD --------------------------------------------------------
 
@@ -44,9 +46,11 @@ export function createPlacement(
   if (parentId !== null && isInsideItself(ctx.db, blockId, parentId)) {
     throw AppError.invalidInput('a block cannot be placed inside itself')
   }
-  const now = nowMs()
+  const now = clockNow()
   const placementId = givenId ?? randomUUID()
   const reference = isReference ?? false
+  // A node the trash holds, given a place outside it: a pin an undo puts back.
+  const wasHeld = isHeldInTrash(ctx.db, blockId)
 
   ctx.db
     .prepare('INSERT INTO placements (id, block_id, parent_id, position, created_at, is_reference) VALUES (?, ?, ?, ?, ?, ?)')
@@ -66,6 +70,7 @@ export function createPlacement(
   }
   // A second place files an untagged node in the Library (./library-filing.ts).
   reconcileLibraryFiling(ctx, blockId)
+  if (wasHeld) settleHeldNode(ctx, blockId, true)
 
   ctx.requestOrgSync()
 
@@ -85,6 +90,8 @@ export function removePlacement(ctx: Ctx, placementId: string): void {
     | { block_id: string; parent_id: string | null }
     | undefined
   if (row === undefined) throw AppError.notFound(placementId)
+  // An anchor, a year or a month keeps its place (#1871), before any write.
+  assertFramePlaceStays(ctx.db, row.parent_id, row.block_id)
   // A Library entry is the rule's to add and remove; the rule would put it
   // straight back. Deleting a Library row is `dissolveLibraryNode`.
   if (row.parent_id === LIBRARY_BLOCK_ID) {
@@ -96,6 +103,8 @@ export function removePlacement(ctx: Ctx, placementId: string): void {
   if (fieldsParent !== null) reconcileTagFields(ctx, fieldsParent)
   // One place fewer: an untagged node down to one place leaves the Library.
   reconcileLibraryFiling(ctx, row.block_id)
+  // A pin is no place: taken off, its node may go with its rows into the trash.
+  if (row.parent_id === FAVORITES_BLOCK_ID) settleHeldNode(ctx, row.block_id, false)
 
   ctx.requestOrgSync()
 }
@@ -106,7 +115,7 @@ export function removePlacement(ctx: Ctx, placementId: string): void {
  * way to the root and any of them can lead back to `blockId`.
  */
 export function isInsideItself(db: Ctx['db'], blockId: string, parentId: string): boolean {
-  const parentsOf = db.prepare('SELECT parent_id FROM placements WHERE block_id = ? AND parent_id IS NOT NULL').pluck()
+  const parentsOf = statement(db, 'SELECT parent_id FROM placements WHERE block_id = ? AND parent_id IS NOT NULL', { pluck: true })
   const seen = new Set<string>()
   const frontier = [parentId]
   for (let current = frontier.pop(); current !== undefined; current = frontier.pop()) {
@@ -212,7 +221,7 @@ function syncTemplateAbove(ctx: Ctx, newParentId: string): void {
   } catch {
     resolved = null // why: as createBlock reads it: an error walking the chain leaves the templates alone.
   }
-  if (resolved !== null) syncTagTemplate(ctx, resolved[1], nowMs())
+  if (resolved !== null) syncTagTemplate(ctx, resolved[1], clockNow())
 }
 
 export function movePlacement(
@@ -243,6 +252,7 @@ export function movePlacement(
     | { block_id: string; parent_id: string | null }
     | undefined
   if (before === undefined) throw AppError.notFound(placementId)
+  assertAnchorStays(before.block_id) // an anchor stays where it is (#1871)
   assertCalendarStays(ctx.db, before.parent_id, before.block_id) // a year, a month or a day stays at its date (#1308), before any write
   assertTagRowsStay(ctx, before, requestedParentId)
   const { newParentId, newPosition } = moveTarget(ctx, before, { requestedParentId, requestedPosition, restoringLibrary })
@@ -261,7 +271,7 @@ export function movePlacement(
   if (rows === 0) {
     throw AppError.notFound(placementId)
   }
-  if (entering) ensureDefinitionRow(ctx.db, before.block_id, nowMs())
+  if (entering) ensureDefinitionRow(ctx.db, before.block_id, clockNow())
   // Out of the Library (to Home), or under a parent that is gone: where the
   // node sits changed, so does whether it is filed.
   if (!restoringLibrary) reconcileLibraryFiling(ctx, before.block_id)

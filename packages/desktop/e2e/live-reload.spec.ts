@@ -513,10 +513,16 @@ ${drawer(SECOND)}`)
     page.locator(`.app-main .outline-item-row[data-parent-block-id="${parent}"]`, {
       has: page.locator('.block-editor-input, .pill-widget', { hasText: new RegExp(`^${text}\u200b?$`, 'u') }),
     })
-  /** Opens a row whose bullet says it hides rows. */
+  /**
+   * Opens a row that holds rows, once its bullet says it hides them. The wait
+   * matters: the toast shows as the reload's message reaches the window, and
+   * the rows land a beat later, once the window has read them (#1934), so a
+   * row's bullet read at the toast can still say it holds nothing.
+   */
   const open = async (row: ReturnType<typeof rowsOf>) => {
     const bullet = row.locator('.outline-item-bullet').first()
-    if ((await bullet.getAttribute('data-collapsed')) !== null) await bullet.click()
+    await expect(bullet).toHaveAttribute('data-collapsed', '')
+    await bullet.click()
   }
   try {
     await gotoSection(page, 'Notebook')

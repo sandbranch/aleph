@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject, type RefObject } from 'react'
 import type { BlockWithPlacement, SearchQuery } from '@aleph/shared'
-import { keptByRetest } from '@aleph/shared'
+import { keptByRetest, now as clockNow } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
-import { linkTargetsOf, useShowBlocks, useTopicVersion, useTravelLanding } from '../contexts/DataVersion.js'
+import { linkTargetsOf, useShowBlocks, useTopicVersion } from '../contexts/DataVersion.js'
+import { useTravelLanding } from '../contexts/RowTravel.js'
 import { GRAPH_SETTLED_TOPIC } from '../services/data-version-bridge.js'
 import { historyScope } from '../lib/history-scope.js'
 import { samePlaces } from '../lib/keep-rows.js'
@@ -30,7 +31,7 @@ export function searchRunAt(searchVersion: number, scope: string | null): string
 }
 
 function sharedRun(blockId: string, query: SearchQuery, listKey: string, at: string): Promise<BlockWithPlacement[]> {
-  const now = Date.now()
+  const now = clockNow()
   const last = runs.get(listKey)
   if (last?.at === at && now - last.started < SHARE_MS) return last.run
   const run = localDataService.executeSearchQuery(blockId, query)
@@ -53,7 +54,7 @@ export function readSearchAhead(blockId: string, query: SearchQuery, at: string)
 /** The rows a run already answered for this list at this naming, while it is shared. */
 function answeredRun(listKey: string, at: string): BlockWithPlacement[] | undefined {
   const last = runs.get(listKey)
-  if (last?.at !== at || Date.now() - last.started >= SHARE_MS) return undefined
+  if (last?.at !== at || clockNow() - last.started >= SHARE_MS) return undefined
   return last.rows
 }
 

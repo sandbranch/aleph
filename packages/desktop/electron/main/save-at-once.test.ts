@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { splitWrittenMark } from '@aleph/org'
 import { writeFolderText } from './org-sync/test-support.js'
 import { blobId, readOrgFileRecords, readOrgFileState } from './org-file-state.js'
 import { updateBlock } from './services/block-edits.js'
@@ -75,7 +76,7 @@ afterEach(() => {
 })
 
 const folder = () => join(root, 'workspace')
-const home = () => readFileSync(join(folder(), 'home.org'), 'utf8')
+const home = () => splitWrittenMark(readFileSync(join(folder(), 'home.org'), 'utf8')).body
 
 function start(): WorkspaceSession {
   const s = createWorkspaceSession(join(root, 'app'), 'build-1', undefined, undefined, undefined, GIT)

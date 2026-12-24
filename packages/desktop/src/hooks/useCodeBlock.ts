@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { CODE_LANGUAGES, codeLanguageByName, headerLanguage } from '@aleph/shared'
-import { clearCode, codeTokens, detectLanguage, paintCode } from '../lib/code-highlight.js'
+import { detectLanguage } from '@aleph/shared/code-detect'
+import { clearCode, codeTokens, paintCode } from '../lib/code-highlight.js'
 import { normalizeCode } from '../lib/code-editor-dom.js'
 import { serializeEditorDOM, setCursorAtEnd, setEditorContent } from '../lib/editor-dom.js'
 import { restartTextEdit } from '../services/history/index.js'
@@ -25,12 +26,7 @@ export interface CodeBlockLanguage {
  * The colours follow every change to the editor's text, typed or written
  * (an undo, a paste), through one observer.
  */
-export function useCodeBlock(
-  divRef: React.RefObject<HTMLDivElement | null>,
-  isCode: boolean,
-  codeHeader: string | null,
-  content: string,
-): CodeBlockLanguage {
+export function useCodeBlock(divRef: React.RefObject<HTMLDivElement | null>, isCode: boolean, codeHeader: string | null, content: string): CodeBlockLanguage {
   const named = headerLanguage(codeHeader)
   const bundled = codeLanguageByName(named)
   const [detectedId, setDetectedId] = useState<string | null>(null)
@@ -78,7 +74,9 @@ export function useCodeBlock(
       if (!composing) normalizeCode(el)
       paintCode(el, codeTokens(serializeEditorDOM(el), idRef.current))
     }
-    const onCompositionStart = () => { composing = true }
+    const onCompositionStart = () => {
+      composing = true
+    }
     const onCompositionEnd = () => {
       composing = false
       paint()
@@ -106,7 +104,7 @@ export function useCodeBlock(
 
   return {
     id,
-    label: bundled?.label ?? named ?? CODE_LANGUAGES.find(l => l.id === detectedId)?.label ?? null,
+    label: bundled?.label ?? named ?? CODE_LANGUAGES.find((l) => l.id === detectedId)?.label ?? null,
     detected: named === null && detectedId !== null,
   }
 }

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { formulaOptionsFor } from './formula/canonical.js'
+import { FILE_FORMULA_OPTIONS, formulaOptionsFor } from './formula/canonical.js'
 import { inlineFormulaSamples } from './formula/inline-samples.js'
+import { formulaStoredText } from './formula/stored.js'
 import { ZWSP } from './org-code.js'
 import { writeInline } from './org-inline.js'
 import { blockTitleText, contentPieces, contentToPlainText, labelOf, linkPieces, shownPlainText, storedInlineText, typedPieces } from './row-text.js'
@@ -9,6 +10,23 @@ import { blockTitleText, contentPieces, contentToPlainText, labelOf, linkPieces,
 // them (M2): the desktop reads it once, and the phone draws the pieces.
 
 const ANA = 'fd000000-0000-4000-a000-000000000004'
+
+/** Formula names whose characters would form Org's markup, the shapes of `org-label.test.ts`, and some that form none. */
+const FORMULA_NAMES = [
+  'a *starred* word',
+  'C++ vs +C+',
+  '+C+',
+  'a `b` c',
+  '*a*\\b',
+  'Q1 *[draft]*',
+  '*a* [b]',
+  '/usr/bin notes',
+  'snake_case_name',
+  '~/projects/ list',
+  'a*b*c',
+]
+/** The shapes holding an `=`, which ends a name: each the text after the `=` of a formula with no name. */
+const FORMULA_BODIES = ['2 *3* 4', '=IF(x="203";1;0)', '==x==', 'x = y = z']
 
 describe('a row’s text, read', () => {
   it('as links, code, web links and attachments, each with its emphasis', () => {
@@ -111,9 +129,10 @@ describe('a row’s text, read', () => {
 
   it('as a label: a formula by its name, or by its text after the = when it has none', () => {
     const upper = (t: string) => t.toUpperCase()
-    expect(labelOf('Rent =800', 'formula', upper)).toBe('RENT')
+    // A formula's text is read as typed, whatever the caller's plain form (#1849).
+    expect(labelOf('Rent =800', 'formula', upper)).toBe('Rent')
     expect(labelOf(`*Total* =${ZWSP}SUM(ABOVE)`, 'formula', (t) => t)).toBe('*Total*')
-    expect(labelOf('=sum(above)', 'formula', upper)).toBe('SUM(ABOVE)')
+    expect(labelOf('=sum(above)', 'formula', upper)).toBe('sum(above)')
     expect(labelOf('=SUM(12;12)', 'formula', (t) => t)).toBe('SUM(12;12)')
     expect(labelOf('= 1+2', 'formula', (t) => t)).toBe('1+2')
     // A formula with nothing after its = yet keeps its text.
@@ -124,6 +143,20 @@ describe('a row’s text, read', () => {
     expect(blockTitleText({ content: `Yearly =[[id:${ANA}][Monthly]]*12`, kind: 'formula' })).toBe('Yearly')
     expect(blockTitleText({ content: `=${ZWSP}IF([[id:${ANA}][Status]]="done";1;0)`, kind: 'formula' })).toBe('IF(Status="done";1;0)')
     expect(blockTitleText({ content: `=SUM([[id:${ANA}][Groceries]])`, kind: 'formula' })).toBe('SUM(Groceries)')
+  })
+
+  // Backlog #1849: a formula's text is drawn as typed (FX5 2.20), its name
+  // too, so its label keeps every character that would form Org's markup:
+  // `C++` and `+C+` are two labels, where Org's reading gave `C++` and `C`.
+  // An `=` ends a name, so a shape holding one is the text of a formula with
+  // no name.
+  it('as a label: a formula’s name or text holding markup’s characters, as typed', () => {
+    const options = FILE_FORMULA_OPTIONS
+    const label = (typed: string) => blockTitleText({ content: formulaStoredText(typed, options), kind: 'formula' })
+    for (const name of FORMULA_NAMES) expect(label(`${name} =1`), name).toBe(name)
+    for (const body of FORMULA_BODIES) expect(label(`=${body}`), body).toBe(body)
+    expect(blockTitleText({ content: `*Rent* for [[id:${ANA}][*Ana*]] =1`, kind: 'formula' })).toBe('*Rent* for Ana')
+    expect(labelOf(formulaStoredText('+C+ =1', options), 'formula', (t) => t)).toBe('+C+')
   })
 })
 

@@ -25,12 +25,14 @@ import {
   type OwnTagRole,
   type RebindText,
   type RelabelReceipt,
+  type RelinkedFromTrash,
   type ReplaceTrailPathRequest,
   type RestoreReceipt,
   type SearchQuery,
   type SetFieldReceipt,
   type SetFieldRequest,
   type TagTextBy,
+  type TrashValueFrom,
 } from '@aleph/shared'
 import { AppError, type Ctx } from '../services/context.js'
 import * as blockReads from '../services/block-reads.js'
@@ -41,6 +43,7 @@ import * as formulaCandidates from '../services/formula-candidates.js'
 import { formulaFieldAnswer, type FormulaFieldOf } from '../services/formula-field-candidates.js'
 import * as tagEdits from '../services/tag-edits.js'
 import * as blockEdits from '../services/block-edits.js'
+import { assertOrderKey } from '../services/positions.js'
 import * as tagSchema from '../services/tag-schema.js'
 import * as tagBlocks from '../services/tag-blocks.js'
 import * as blockProperties from '../services/block-properties.js'
@@ -52,6 +55,7 @@ import * as resultRows from '../services/result-rows.js'
 import * as mentionLinks from '../services/mention-links.js'
 import * as dayRows from '../services/day-rows.js'
 import * as takeAway from '../services/take-away.js'
+import * as trashRelink from '../services/trash-relink.js'
 import * as templateDeclines from '../services/template-declines.js'
 import * as devices from '../services/devices.js'
 import * as clones from '../services/clones.js'
@@ -121,6 +125,7 @@ import * as sidebar from '../services/sidebar.js'
 import * as views from '../services/views.js'
 import * as viewFields from '../services/view-fields.js'
 import * as fieldMentions from '../services/field-mentions.js'
+import * as fieldOffers from '../services/field-offers.js'
 import * as fieldDefaults from '../services/field-defaults.js'
 import * as fieldFromParent from '../services/field-from-parent.js'
 import * as quickCapture from '../services/quick-capture.js'
@@ -152,8 +157,16 @@ const UNCHECKED: Record<string, Handler> = {
   // A row you make (Enter, the + row, a line pasted as text) takes the
   // child tags of the block it is made under (tag-children.ts).
   create_block: (c, x) => {
+    // A caller's own position is a key the library reads, or nothing is made (backlog #1982).
+    assertOrderKey(a(x, 'position'))
     const origin = a<string | undefined>(x, 'origin')
-    const made = blockEdits.createBlock(c, a(x, 'content'), a(x, 'blockType'), a(x, 'parentId'), a(x, 'position'), origin !== undefined ? { origin } : {})
+    const after = a<string | undefined>(x, 'after')
+    const before = a<string | undefined>(x, 'before')
+    const made = blockEdits.createBlock(c, a(x, 'content'), a(x, 'blockType'), a(x, 'parentId'), a(x, 'position'), {
+      ...(origin !== undefined ? { origin } : {}),
+      ...(after !== undefined ? { after } : {}),
+      ...(before !== undefined ? { before } : {}),
+    })
     const took = tagChildren.applyChildTags(c, a<string | null>(x, 'parentId'), made.block.id)
     return took.length === 0 ? made : { ...made, tags: [...(made.tags ?? []), ...took] }
   },
@@ -325,12 +338,12 @@ const UNCHECKED: Record<string, Handler> = {
   remove_property_value: (c, x) => valueRemoval.removeValue(c, a(x, 'valueId'), a<boolean | undefined>(x, 'trashNode') === true),
   restore_removed_value: (c, x) => valueRemoval.restoreRemovedValue(c, a(x, 'field'), a(x, 'value'), a(x, 'refBlockId'), a(x, 'trashed')),
   hide_block_field: (c, x) =>
-    blockProperties.hideBlockField(c, a(x, 'blockId'), a<string | null>(x, 'propertyId'), a<string | null | undefined>(x, 'key') ?? null),
+    valueRemoval.hideBlockField(c, a(x, 'blockId'), a<string | null>(x, 'propertyId'), a<string | null | undefined>(x, 'key') ?? null),
   show_block_field: (c, x) => {
     blockProperties.showBlockField(c, a(x, 'blockId'), a(x, 'propertyId'))
   },
   unhide_block_field: (c, x) => {
-    blockProperties.unhideBlockField(c, a<HiddenBlockField>(x, 'receipt'))
+    valueRemoval.unhideBlockField(c, a<HiddenBlockField>(x, 'receipt'))
   },
   reorder_property_values: (c, x) => {
     blockProperties.reorderPropertyValues(c, a(x, 'propertyId'), a(x, 'valueIds'))
@@ -422,7 +435,7 @@ const UNCHECKED: Record<string, Handler> = {
   // The Library files itself (O7): deletes and link targets go through it.
   delete_rendering: (c, x) => deleteRendering(c, a(x, 'placementId')),
   delete_renderings: (c, x) => deleteRenderings(c, a(x, 'placementIds')),
-  dissolve_library_node: (c, x) => libraryDissolve.dissolveLibraryNode(c, a(x, 'blockId'), a<boolean | undefined>(x, 'everywhere') === true),
+  dissolve_library_node: (c, x) => libraryDissolve.dissolveLibraryNode(c, a(x, 'blockId')),
   undissolve_library_node: (c, x) => {
     libraryDissolve.undissolveLibraryNode(c, a(x, 'receipt'))
   },
@@ -468,6 +481,16 @@ const UNCHECKED: Record<string, Handler> = {
   },
   // From the trash, or made again from what an undo took away (take-away.ts).
   restore_block: (c, x) => takeAway.bringBack(c, a(x, 'blockId')),
+  // The Trash view's Restore, which puts back the links a Delete everywhere
+  // made plain, and its undo (docs/plans/restore-puts-links-back.md).
+  restore_from_trash: (c, x) => trashRelink.restoreFromTrash(c, a(x, 'blockId')),
+  unrestore_from_trash: (c, x) => {
+    trashRelink.unrestoreFromTrash(c, {
+      blockId: a(x, 'blockId'),
+      relinked: a<RelinkedFromTrash | null | undefined>(x, 'relinked') ?? null,
+      from: a<TrashValueFrom | null | undefined>(x, 'from') ?? null,
+    })
+  },
   take_away_made: (c, x) => {
     takeAway.beginTaking(c.db)
     return takeAway.takeAwayMade(c, a(x, 'blockId'))
@@ -513,7 +536,7 @@ const UNCHECKED: Record<string, Handler> = {
 
   // --- search nodes ---------------------------------------------------------
   set_block_kind: (c, x) => {
-    search.setBlockKind(c, a(x, 'blockId'), a<BlockKind | null>(x, 'kind'))
+    search.setBlockKind(c, a(x, 'blockId'), a<BlockKind | null>(x, 'kind'), { labels: a<'now' | 'keep' | undefined>(x, 'labels') ?? 'now' })
   },
   // --- code blocks (C3) ------------------------------------------------------
   set_code_header: (c, x) => {
@@ -545,6 +568,8 @@ const UNCHECKED: Record<string, Handler> = {
 
   // --- a mention into a field value (FD1, docs/plans/fields.md) --------------
   fields_taking_node: (c, x) => fieldMentions.fieldsTakingNode(c, a(x, 'holderId'), a(x, 'nodeId')),
+  // An empty property filled from the links in its node's text (backlog #1784).
+  field_offers: (c, x) => fieldOffers.fieldOffers(c, a(x, 'blockId')),
 
   // --- quick capture (W2, docs/plans/tabs-and-windows.md) --------------------
   file_capture: (c, x) => quickCapture.fileCapture(c, a<CaptureDraft>(x, 'draft')),

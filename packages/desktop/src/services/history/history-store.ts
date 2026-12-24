@@ -1,7 +1,7 @@
-import type { BlockWithPlacement, OutlineOp, RelabelReceipt } from '@aleph/shared'
+import type { BlockWithPlacement, OutlineEditAnswer, OutlineOp, RelabelReceipt } from '@aleph/shared'
 import type { LocalDataService } from '../local-data-service.js'
-import type { Batch, Command } from './types.js'
-import { displayTagName, isLongWriteCancelled, present } from '@aleph/shared'
+import type { Batch, Command, ReplayExtras } from './types.js'
+import { displayTagName, isLongWriteCancelled, present, textOpLabels, viewChangeTravels, now as clockNow } from '@aleph/shared'
 import { getCursorOffset, setCursorAt } from '../../lib/editor-dom.js'
 import { cssEscape, holdDomWrites, releaseDomWrites, setBlockDomContent, setNoteDomContent } from './dom-writes.js'
 import { contentToVisibleText } from '../../lib/render-links.js'
@@ -16,7 +16,17 @@ const BLOCK_ID = /[0-9a-z]{8}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{4}-[0-9a-z]{12}/g
 
 const CAPACITY = 500
 
-type BumpFn = (topics?: string[], afterNotify?: () => void) => void
+type BumpFn = (topics?: string[], afterNotify?: () => void, options?: { travel?: boolean }) => void
+
+/**
+ * Whether a step's replay lets rows travel: a step of view changes alone
+ * travels only where one changed the list's order (`viewChangeTravels`), so
+ * undoing a filter puts the rows back in place, as setting it did (motion
+ * rule 2, D125). Every other step moves rows as its edit did.
+ */
+function stepTravels(commands: readonly Command[]): boolean {
+  return commands.some((c) => c.kind !== 'setBlockView' || viewChangeTravels(c.before, c.after))
+}
 
 class HistoryStore {
   private past: Batch[] = []
@@ -51,7 +61,7 @@ class HistoryStore {
    */
   private replayedAtKey(batch: Batch, dir: 'undo' | 'redo'): boolean {
     if (batch.rows === undefined || this.replayAtKeyFn === null) return false
-    const ops = replayOps(batch, dir, Date.now())
+    const ops = replayOps(batch, dir, clockNow())
     if (ops === null) return false
     const landed = this.replayAtKeyFn(ops, batch.rows, batch.primaryBlockId, () => {
       // Refused: the step goes back where it was.
@@ -62,7 +72,7 @@ class HistoryStore {
         this.past = this.past.filter((b) => b !== batch)
         this.future.push(batch)
       }
-    })
+    }, dir === 'redo' ? { answered: (answer) => { learnLabels(batch.commands, ops, answer) } } : { under: batch.under })
     if (!landed) return false
     this.replayCaret = null
     this.coalescerSuspend?.()
@@ -211,6 +221,31 @@ class HistoryStore {
     if (this.active || top?.label !== 'typing' || top.primaryBlockId !== blockId) return
     top.commands = top.commands.filter((c) => !(c.kind === 'updateBlock' && c.blockId === blockId))
     if (top.commands.length === 0) this.past.pop()
+  }
+
+  /**
+   * Fold into the step on top the typing in `blockId` just beneath it: its
+   * runs back to the one that began on `from`, the text the block held when
+   * its editor was entered, or every run of it on top when there is no text.
+   * For a step that ends an edit the typing was part of: a link typed over a
+   * value binds the value to the link's node when the cell is left, and one
+   * undo puts the value back as the cell was entered (backlog #1928). The
+   * typing goes first, as it ran, so an undo takes the step back before it.
+   * Another step beneath, another block's typing or a stale run ends the walk.
+   */
+  joinTyping(blockId: string, from: string | null): void {
+    if (this.active || this.busy || this.future.length > 0) return
+    const top = this.past[this.past.length - 1]
+    let at = this.past.length - 1
+    while (at > 0) {
+      const below = present(this.past[at - 1])
+      if (below.label !== 'typing' || below.primaryBlockId !== blockId || below.stale === true) break
+      at--
+      if (from !== null && below.commands.some((c) => c.kind === 'updateBlock' && c.blockId === blockId && c.before === from)) break
+    }
+    if (top === undefined || at === this.past.length - 1) return
+    const typing = this.past.splice(at, this.past.length - 1 - at)
+    top.commands = [...typing.flatMap((b) => b.commands), ...top.commands]
   }
 
   hasRedo(): boolean {
@@ -427,7 +462,7 @@ class HistoryStore {
    * forgotten; the calls arrive in order.
    */
   private reportStep(step: 'undo' | 'redo', startedAt?: number): number {
-    const now = Date.now()
+    const now = clockNow()
     const report = startedAt === undefined
       ? { kind: 'history' as const, at: now, step, phase: 'start' as const }
       : { kind: 'history' as const, at: startedAt, step, phase: 'end' as const, ms: now - startedAt }
@@ -519,7 +554,7 @@ class HistoryStore {
         } finally {
           resolve()
         }
-      })
+      }, { travel: stepTravels(batch.commands) })
     })
   }
 
@@ -656,12 +691,23 @@ class HistoryStore {
 }
 
 /** How a step made at the key is replayed at the key (`../outline-edit.ts`'s `replayAtKey`). */
-type ReplayAtKey = (
-  ops: OutlineOp[],
-  rows: ReadonlyMap<string, BlockWithPlacement>,
-  primaryBlockId: string | null,
-  refused: () => void,
-) => boolean
+type ReplayAtKey = (ops: OutlineOp[], rows: ReadonlyMap<string, BlockWithPlacement>, primaryBlockId: string | null, refused: () => void, extras?: ReplayExtras) => boolean
+
+/**
+ * What a redo replayed at the key learned of its texts' labels, from the
+ * answer (backlog #1837): each text's, kept in the command it came from for
+ * the next undo, as a redo the main process's way learns them. A redo's ops
+ * come in the order of the step's commands, one text for each text written.
+ */
+function learnLabels(commands: readonly Command[], ops: readonly OutlineOp[], answer: OutlineEditAnswer): void {
+  const texts = commands.filter((c) => c.kind === 'updateBlock')
+  let next = 0
+  ops.forEach((op, i) => {
+    if (op.kind !== 'text') return
+    const cmd = texts[next++]
+    if (cmd !== undefined) cmd.labels = textOpLabels(answer.receipts[i])
+  })
+}
 
 /**
  * A step made at the key as the ops its undo or redo makes, in order, at
@@ -704,12 +750,14 @@ function replayOps(batch: Batch, dir: 'undo' | 'redo', at: number): OutlineOp[] 
         break
       }
       case 'updateBlock': {
+        // Labels the text moved go back the main process's way (`apply-command.ts`); an undo of one that moved none keeps them (#1837).
         if ((c.labels?.length ?? 0) > 0) return null
         const [from, to] = undo ? [c.after, c.before] : [c.before, c.after]
         const origin = c.origin === undefined ? {} : { origin: undo ? { before: c.origin.after, after: c.origin.before } : c.origin }
         // A kind that changed with the text (a formula made or unmade, FX2) changes back with it, in the same op.
         const rowKind = c.beforeKind === c.afterKind ? {} : { rowKind: undo ? { before: c.afterKind, after: c.beforeKind } : { before: c.beforeKind, after: c.afterKind } }
-        ops.push({ kind: 'text', blockId: c.blockId, content: to, before: from, at, ...origin, ...rowKind })
+        const keep = undo && c.labels !== undefined ? { keepLabels: true as const } : {}
+        ops.push({ kind: 'text', blockId: c.blockId, content: to, before: from, at, ...origin, ...rowKind, ...keep })
         break
       }
       case 'setBlockNote': {

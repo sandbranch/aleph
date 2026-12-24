@@ -14,6 +14,7 @@ import {
   type SetFieldRow,
   type PrimitiveType,
   type ValuesMode,
+  now,
 } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { addPropertyValue, putFieldRowsBack, removePropertyValue } from './block-properties.js'
@@ -25,7 +26,7 @@ import { stripOrgLinks } from './org-links.js'
 import { boundFieldTags, fieldRowId } from './tag-fields.js'
 import { syncBoxFromFieldRow } from './tag-tasks.js'
 import { runSteps } from './write-line.js'
-import { AppError, nowMs, type Ctx, type WriteSteps } from './context.js'
+import { AppError, type Ctx, type WriteSteps } from './context.js'
 
 interface Definition {
   name: string
@@ -95,7 +96,7 @@ function summary(ctx: Ctx, propertyId: string, having: readonly string[], seen: 
 export function selectionFacts(ctx: Ctx, blockIds: readonly string[]): SelectionFacts {
   const ids = [...new Set(blockIds)]
   const tags = new Map<string, string[]>()
-  const carried = statement(ctx.db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY created_at, rowid', { pluck: true })
+  const carried = statement(ctx.db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY tag', { pluck: true })
   const fields = new Map<string, { def: Definition; blockIds: string[]; seen: Set<string> }>()
   const defs = new Map<string, Definition | null>()
   const settable = (pid: string): Definition | null => {
@@ -214,7 +215,7 @@ export function undoSetFieldOnBlocksSteps(ctx: Ctx, receipt: SetFieldReceipt): W
       else {
         putFieldRowsBack(ctx, row, values)
         // A field a tag maps the checkbox onto ticks it back as it was (T9).
-        syncBoxFromFieldRow(db, row['id'] as string, nowMs())
+        syncBoxFromFieldRow(db, row['id'] as string, now())
       }
       yield ++done
     }

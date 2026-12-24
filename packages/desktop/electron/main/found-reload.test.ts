@@ -22,7 +22,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID } from '@aleph/org'
+import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID, splitWrittenMark } from '@aleph/org'
 import { present, type WorkspaceReload } from '@aleph/shared'
 import { runCheckJob } from './check-job.js'
 import { runFoundJob, type FoundFile, type FoundJob } from './found-job.js'
@@ -210,7 +210,7 @@ async function started(host: WorkspaceJobs, git: string | null = null, name = 'a
 const ctxOf = (s: WorkspaceSession) => present(s.getCtx())
 const contentOf = (s: WorkspaceSession, id: string) => ctxOf(s).db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string | undefined
 const contentsOf = (s: WorkspaceSession) => ctxOf(s).db.prepare('SELECT content FROM blocks').pluck().all() as string[]
-const home = () => readFileSync(org, 'utf8')
+const home = () => splitWrittenMark(readFileSync(org, 'utf8')).body
 const editHome = (from: string, to: string) => { writeFileSync(org, home().replace(from, to)) }
 const editMonth = (from: string, to: string) => { writeFileSync(month, readFileSync(month, 'utf8').replace(from, to)) }
 const lines = (log: { mock: { calls: unknown[][] } }) => log.mock.calls.map(call => String(call[0]))

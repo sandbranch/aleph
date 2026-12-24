@@ -40,8 +40,10 @@ export function usePrefetchPage(): (blockId: string, options?: { arrive?: boolea
     const scopeAt = historyScope()
     const [children, properties, block, query] = await Promise.allSettled([
       // The list's first window, as its page reads it (EA10; EA15b part 5b): a
-      // long list read whole here held every row of it in the page.
-      readList(blockId),
+      // long list read whole here held every row of it in the page. It names
+      // the page as the page's own read does, so the main process applies the
+      // page's filter to both (U4, drift 5).
+      readList(blockId, { within: blockId }),
       localDataService.getBlockProperties(blockId),
       localDataService.getBlock(blockId),
       localDataService.getSearchQuery(blockId),

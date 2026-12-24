@@ -313,14 +313,6 @@
       "count": 1
     }
   },
-  "packages/desktop/electron/main/change-sets.test.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "@typescript-eslint/no-unsafe-member-access": {
-      "count": 2
-    }
-  },
   "packages/desktop/electron/main/change-sets.ts": {
     "aleph/no-sql-interpolation": {
       "count": 1
@@ -1644,7 +1636,7 @@
   },
   "packages/desktop/src/components/OutlineItem.tsx": {
     "@typescript-eslint/no-confusing-void-expression": {
-      "count": 11
+      "count": 6
     },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 2
@@ -2029,7 +2021,7 @@
   },
   "packages/desktop/src/components/outline-item/useRowGestures.tsx": {
     "complexity": {
-      "count": 4
+      "count": 3
     },
     "max-lines-per-function": {
       "count": 4
@@ -2038,7 +2030,7 @@
       "count": 1
     },
     "sonarjs/cognitive-complexity": {
-      "count": 4
+      "count": 3
     }
   },
   "packages/desktop/src/components/outline-item/useRowMenu.tsx": {
@@ -2054,10 +2046,10 @@
   },
   "packages/desktop/src/components/outline-item/useRowPointer.tsx": {
     "complexity": {
-      "count": 2
+      "count": 1
     },
     "max-lines-per-function": {
-      "count": 3
+      "count": 2
     },
     "sonarjs/cognitive-complexity": {
       "count": 2
@@ -2249,9 +2241,6 @@
   },
   "packages/desktop/src/components/settings/SettingsPane.tsx": {
     "max-lines-per-function": {
-      "count": 1
-    },
-    "sonarjs/cognitive-complexity": {
       "count": 1
     }
   },
@@ -2890,14 +2879,8 @@
     }
   },
   "packages/desktop/src/services/local-data-service.ts": {
-    "complexity": {
-      "count": 1
-    },
     "max-params": {
       "count": 2
-    },
-    "sonarjs/cognitive-complexity": {
-      "count": 1
     }
   },
   "packages/desktop/src/test-setup.ts": {
@@ -2984,9 +2967,6 @@
     }
   },
   "packages/shared/src/formula/evaluate.ts": {
-    "complexity": {
-      "count": 1
-    },
     "sonarjs/cognitive-complexity": {
       "count": 1
     }

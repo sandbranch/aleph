@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID } from '@aleph/org'
+import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID, splitWrittenMark, splitWrittenMarkBytes } from '@aleph/org'
 import { writeFolderText } from './org-sync/test-support.js'
 import { updateBlock } from './services/block-edits.js'
 import { workspaceIndexDir, workspaceKey } from './workspace-index.js'
@@ -97,7 +97,7 @@ async function settle(s: WorkspaceSession): Promise<void> {
   updateBlock(present(s.getCtx()), OTHER, 'Another row, typed', null)
   await vi.advanceTimersByTimeAsync(1_500)
 }
-const read = (path: string) => readFileSync(join(folder(), path), 'utf8')
+const read = (path: string) => splitWrittenMark(readFileSync(join(folder(), path), 'utf8')).body
 /** The labels the holders' lines give the node (docs/plans/fields-as-rows.md). */
 const labelsIn = (text: string) => holderLabels(text, 'fase', NODE)
 /** How many holders the folder's files show with the new name. */
@@ -126,7 +126,7 @@ const apartFromFolder = () =>
     .split('\n')
     .filter(line => line.endsWith('.org'))
     .map(line => /^\d+ blob (?<blob>[0-9a-f]+)\t(?<path>.+)$/u.exec(line)?.groups ?? {})
-    .filter(({ blob, path }) => path === undefined || blob !== blobOfBytes(readFileSync(join(folder(), path))))
+    .filter(({ blob, path }) => path === undefined || blob !== blobOfBytes(splitWrittenMarkBytes(readFileSync(join(folder(), path))).body))
 const behind = (s: WorkspaceSession) => present(s.getCtx()).db.prepare('SELECT COUNT(*) FROM labels_behind').pluck().get() as number
 const divergence = () => existsSync(join(workspaceIndexDir(app(), folder()), 'org-write-divergence.log'))
 

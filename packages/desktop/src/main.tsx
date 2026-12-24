@@ -1,4 +1,6 @@
-// First: the audit's commit hook must be in place before react-dom loads (lib/audit.ts).
+// First: the app's clock, before any module reads the time (lib/clock-start.ts).
+import './lib/clock-start.js'
+// Then the audit's commit hook, which must be in place before react-dom loads (lib/audit.ts).
 import './lib/audit.js'
 import React from 'react'
 import ReactDOM from 'react-dom/client'

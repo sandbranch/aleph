@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { useOutlinerContext } from '../../contexts/OutlinerContext.js'
 import { useSelectionContext, type SelectionActions } from '../../contexts/SelectionContext.js'
 import { catalogAction } from '../../lib/action-catalog.js'
@@ -25,8 +25,15 @@ interface Open {
  * way to the picker a button opens (`RowsToolbarPickers.tsx`).
  */
 export function RowsToolbar({ busy }: { busy: boolean }) {
-  const { selectedIds } = useSelectionContext()
+  const { selectedIds, endRef } = useSelectionContext()
   const [open, setOpen] = useState<Open | null>(null)
+  // How the toolbar goes, read as it unmounts: it fades out over `quick`,
+  // as a menu does, when the selection was let go (Escape, a press
+  // elsewhere, a narrowing); it goes at once for an action on its rows, a
+  // picker in its place, a sweep or a drag, and a page change
+  // (design-system D148, U4 item B).
+  const fades = useRef(false)
+  fades.current = selectedIds.size < 2 && open === null && !busy && endRef.current === 'dismissed'
   if (selectedIds.size < 2 && open === null) return null
   if (open !== null) {
     const close = () => {
@@ -39,6 +46,7 @@ export function RowsToolbar({ busy }: { busy: boolean }) {
   return (
     <Toolbar
       keys={selectedIds}
+      fadesOut={() => fades.current}
       onOpen={(kind, at) => {
         setOpen({ kind, at })
       }}
@@ -73,7 +81,7 @@ const DUPLICATE: Spec = { id: 'row.duplicate', icon: 'square_multiple', keys: 'M
 const INDENT: Spec = { id: 'row.indent', icon: 'text_indent_increase_ltr', keys: 'Tab' }
 const OUTDENT: Spec = { id: 'row.outdent', icon: 'text_indent_decrease_ltr', keys: 'Shift+Tab' }
 
-function Toolbar({ keys, onOpen }: { keys: ReadonlySet<string>; onOpen: (kind: Open['kind'], at: HTMLElement) => void }) {
+function Toolbar({ keys, onOpen, fadesOut }: { keys: ReadonlySet<string>; onOpen: (kind: Open['kind'], at: HTMLElement) => void; fadesOut: () => boolean }) {
   const { rows } = useOutlinerContext()
   const { actionsRef } = useSelectionContext()
   const tick = useTickSelected()
@@ -102,6 +110,7 @@ function Toolbar({ keys, onOpen }: { keys: ReadonlySet<string>; onOpen: (kind: O
     <FloatingToolbar
       anchor={anchor}
       label="Rows"
+      fadesOut={fadesOut}
       onGone={() => {
         setGone((n) => n + 1)
       }}

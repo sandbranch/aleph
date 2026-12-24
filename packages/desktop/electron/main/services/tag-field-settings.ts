@@ -93,22 +93,30 @@ export function setTagFieldSetting(ctx: Ctx, propertyId: string, tag: string, pa
         'ON CONFLICT (property_id, tag) DO UPDATE SET inverse_name = excluded.inverse_name, part_of = excluded.part_of',
     ).run(propertyId, tag, inverseName, partOf === null ? null : partOf ? 1 : 0, position)
   }
-  // The order the drawer writes them in, which a load numbers them by: the
-  // tags with a heading of their own (`:INVERSE_FOR:`), then those with a
-  // switch alone (`:PART_OF_FOR:`), each in the order they came.
-  const order = db
-    .prepare('SELECT tag FROM tag_field_settings WHERE property_id = ? ORDER BY inverse_name IS NULL, position')
-    .pluck()
-    .all(propertyId) as string[]
-  const number = db.prepare('UPDATE tag_field_settings SET position = ? WHERE property_id = ? AND tag = ? AND position IS NOT ?')
-  order.forEach((t, i) => number.run(i, propertyId, t, i))
+  numberTagFieldSettings(db, propertyId)
   ctx.requestOrgSync()
   return before
 }
 
 /**
+ * A field's tags numbered in the order its drawer writes them, which a load
+ * numbers them by: the tags with a heading of their own (`:INVERSE_FOR:`),
+ * then those with a switch alone (`:PART_OF_FOR:`), each in the order they
+ * came, and two of one number by the tag's name. The gesture numbers them so,
+ * and so does a take of another device's rows: each device numbered its own
+ * row first, and the merge holds both (#1940).
+ */
+export function numberTagFieldSettings(db: Database, propertyId: string): void {
+  const order = statement(db, 'SELECT tag FROM tag_field_settings WHERE property_id = ? ORDER BY inverse_name IS NULL, position, tag', { pluck: true }).all(
+    propertyId,
+  ) as string[]
+  const number = statement(db, 'UPDATE tag_field_settings SET position = ? WHERE property_id = ? AND tag = ? AND position IS NOT ?')
+  order.forEach((t, i) => number.run(i, propertyId, t, i))
+}
+
+/**
  * SQL: the tag a holder's field answers to, the first of the holder's tags,
- * in the order it got them (as the Graph lists them), whose `Fields` carry
+ * by name (the order the file writes them), whose `Fields` carry
  * the field, its own or by what it extends. `holder` and `propertyId` are
  * SQL expressions.
  */
@@ -116,7 +124,7 @@ function answeringTagSql(holder: string, propertyId: string): string {
   return (
     `(SELECT bt.tag FROM block_tags bt WHERE bt.block_id = ${holder} AND bt.tag IN ` +
     `(SELECT tag FROM effective_tag_properties WHERE property_id = ${propertyId} UNION SELECT tag FROM tag_properties WHERE property_id = ${propertyId}) ` +
-    'ORDER BY bt.created_at, bt.tag LIMIT 1)'
+    'ORDER BY bt.tag LIMIT 1)'
   )
 }
 

@@ -451,6 +451,14 @@ describe('a reload by file builds what a full load of the folder builds (EA12a)'
     expect(reads.tries).toBeGreaterThan(1)
   })
 
+  // Backlog #92: the line with no label, as Emacs lets one be typed, reloads as the labelled one above does.
+  it('a value’s node placed under a row by a line with no label reloads as a load reads it (backlog #92)', () => {
+    const placedBare = (id: string) => atHeading(id, (lines, h) => void lines.splice(h.end, 0, `${'*'.repeat(h.level + 1)} [[id:${TENSE}]]`))
+    // Among a Date value's rows, in its holder's outline, and under a row of home.org.
+    expect(compareByFiles(placedBare(HORA_VALUE))).toBe('')
+    expect(compareByFiles(placedBare(PAPER))).toBe('')
+  })
+
   // Read in part (EA15b part 4): each changed file cut down to the headings
   // that differ. After the walk too, whose count of the files read they
   // would move.

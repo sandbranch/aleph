@@ -6,7 +6,7 @@
 // edit found it, or when a write would break an invariant, and the window
 // puts its lists back.
 
-import type { BlockKind, BlockWithPlacement, RemovedRow, TaskFieldSnapshot, TaskState, TaskStateChange } from './block.js'
+import type { BlockKind, BlockWithPlacement, RelabelReceipt, RemovedRow, TaskFieldSnapshot, TaskState, TaskStateChange } from './block.js'
 import type { RowFacts } from './row-facts.js'
 import type { SearchQuery } from './search.js'
 
@@ -173,6 +173,11 @@ export interface TextOp {
    * edit whole when the row's kind isn't `before`.
    */
   rowKind?: { before: BlockKind | null; after: BlockKind | null }
+  /**
+   * Undo's write: the labels the step's write changed go back from its
+   * receipt (`restoreLabels`), so this one relabels none.
+   */
+  keepLabels?: true
 }
 
 /**
@@ -304,10 +309,20 @@ export type OutlineOp = MoveOp | ReifyOp | CreateOp | TextOp | TrashOp | TaskOp 
 /**
  * What the main process answers an edit with: for each op, in order, what
  * its undo needs that only the main process knows (a tick's mapped fields,
- * T9; an unwrapped wrapper gone for good), or null.
+ * T9; an unwrapped wrapper gone for good; what a text's labels changed,
+ * backlog #1837), or null.
  */
 export interface OutlineEditAnswer {
-  receipts: Array<TaskStateChange | RemovedRow | null>
+  receipts: Array<TaskStateChange | RemovedRow | RelabelReceipt | null>
+}
+
+/**
+ * What a text op's labels changed, from its receipt in the answer (backlog
+ * #1837): the list its undo step keeps, empty when they changed nothing, so
+ * its undo writes the text back with the labels kept and puts back these.
+ */
+export function textOpLabels(receipt: OutlineEditAnswer['receipts'][number] | undefined): RelabelReceipt[] {
+  return receipt !== null && receipt !== undefined && 'texts' in receipt ? [receipt] : []
 }
 
 /** One gesture's ops, applied in order and as one. */

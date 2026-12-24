@@ -120,6 +120,21 @@ export const EDITS: Record<string, Edit> = {
     lines.splice(h.end, 0, ...text)
     return `add after ${h.title}${withId ? ' with an id' : ''}`
   },
+  dayTwice(lines, pick, n) {
+    // A day typed again after its month's days, holding a row, and at every other seed a note and a tag of its own (backlog #1635).
+    const hs = headings(lines)
+    const month = pick(below(lines, CALENDAR).filter((h) => h.level === 4 && /^\d{4}-\d{2} /u.test(h.title)))
+    const day = pick(hs.filter((h) => h.at > month.at && h.at < month.end && h.level === 5 && /^\d{4}-\d{2}-\d{2} /u.test(h.title)))
+    const own = n % 2 === 0
+    lines.splice(
+      month.end,
+      0,
+      headingLine(day, day.title, own ? ['twice'] : []),
+      ...(own ? [`Typed again ${n}`] : []),
+      `****** Row ${n} of the day typed twice`,
+    )
+    return `type ${day.title} again`
+  },
   addChild(lines, pick, n) {
     const h = pick(rows(lines).filter((h) => h.id !== null))
     let at = h.at + 1
@@ -575,6 +590,16 @@ export function compareByFiles(change: (before: WorkspaceTexts) => WorkspaceText
   }
 }
 
+/** `compareByFiles` for an edit made to the files themselves, which one text cut again would put in other files: a date typed in the file above its own. */
+export function compareFilesEdited(changeFiles: (files: Map<string, string>) => void, from: WorkspaceTexts = corpus): string {
+  const made = filesCase((before) => before, from, changeFiles)
+  try {
+    return made.compare(reloadByFiles(made.kept, made.reload, made.opts))
+  } finally {
+    made.close()
+  }
+}
+
 /**
  * `compareByFiles`, the reload in steps (EA15b part 4, step 7): each try's
  * plan run a step at a time in a transaction of its own
@@ -629,7 +654,7 @@ export function filesReload(files: ReadonlyMap<string, string>, afterFiles: Read
 }
 
 /** A reload by file's case: the index to reload, what it reloads from, and the comparison of its result with a fresh load. */
-function filesCase(change: (before: WorkspaceTexts) => WorkspaceTexts, from: WorkspaceTexts) {
+function filesCase(change: (before: WorkspaceTexts) => WorkspaceTexts, from: WorkspaceTexts, changeFiles?: (files: Map<string, string>) => void) {
   const root = mkdtempSync(join(tmpdir(), 'aleph-reload-files-'))
   let kept: Database | null = null
   const close = () => {
@@ -645,7 +670,8 @@ function filesCase(change: (before: WorkspaceTexts) => WorkspaceTexts, from: Wor
     const index = load(before, join(root, 'kept'))
     kept = index
     const edited = change(before)
-    const afterFiles = splitText(edited.text, hostTimeZone(), NOW)
+    const afterFiles = changeFiles === undefined ? splitText(edited.text, hostTimeZone(), NOW) : new Map(files)
+    changeFiles?.(afterFiles)
     const reload = filesReload(files, afterFiles, { before: before.trash, after: edited.trash })
     const all = reload.all
     const opts = {

@@ -151,6 +151,16 @@ export function flattenOrgLabel(s: string): string {
 }
 
 /**
+ * A link's label, as written between `][` and `]]`, as the text of a row
+ * the link turns into (backlog #1850): the label's words (`flattenOrgLabel`),
+ * written with the label's own escape, so a reader of the row reads them as
+ * the label read, and no marker in them opens Org's emphasis or code.
+ */
+export function labelAsText(label: string): string {
+  return escapeOrgLabel(flattenOrgLabel(label))
+}
+
+/**
  * The link at `i`, as the byte offset past it and the label it reads as: an
  * id or file link flattens its own label, a web link reads as its label or
  * address, escaped again so the unescape in `flattenOrgLabel` gives it back.

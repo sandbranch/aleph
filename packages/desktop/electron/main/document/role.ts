@@ -30,7 +30,7 @@
 import type { WorkspaceDevice } from '@aleph/shared'
 import type { DeviceFile, DocumentFolder } from './folder.js'
 import { lineageOf, workspaceLineage, type Lineage } from './lineage.js'
-import { present } from '@aleph/shared'
+import { present, now as clockNow } from '@aleph/shared'
 
 /** A running computer says so this often. */
 const ROLE_BEAT_MS = 30_000
@@ -250,7 +250,7 @@ export class WriterRole {
     private readonly folder: DocumentFolder,
     private readonly name: string,
     private readonly hooks: RoleHooks,
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = clockNow,
   ) {
     const was = folder.readDevice(folder.device)
     let writes = was?.writes ?? null
@@ -327,10 +327,18 @@ export class WriterRole {
     return out
   }
 
-  /** Whether a computer named a file with `blob`, under any path: a sync service's copy of a version a log holds. */
-  namedBlob(blob: string): boolean {
-    for (const s of [this.mine, ...this.others.values()]) if (s.writes !== null && Object.values(s.writes.files).includes(blob)) return true
-    return false
+  /**
+   * The computer that named a file with `blob`, under any path: a sync
+   * service's copy of a version a log holds (#1845). `own` when it is this
+   * computer's tenure, looked at first; `heard`, how far that tenure's index
+   * had taken each device's log, which a copy's rows are held past. Null for
+   * a version nobody named.
+   */
+  namedBy(blob: string): { own: boolean; heard: Tenure['heard'] } | null {
+    for (const [own, s] of [[true, this.mine] as const, ...[...this.others.values()].map((o) => [false, o] as const)]) {
+      if (s.writes !== null && Object.values(s.writes.files).includes(blob)) return { own, heard: s.writes.heard }
+    }
+    return null
   }
 
   /** Whether another fresh computer holds the role now, as the files say: the open leaves an edit outside Aleph to it. */
@@ -397,6 +405,23 @@ export class WriterRole {
     if (held === null) delete this.mine.writes.held
     else this.mine.writes.held = held
     this.write()
+  }
+
+  /**
+   * After an open, while this computer holds the role (a session that ended
+   * without its close): each file its tenure names, named again as the open
+   * recorded the folder, what it adopted by a writer's name or by its mark
+   * included. A tenure names what the folder holds, which the next writer
+   * waits for (#1845).
+   */
+  opened(records: ReadonlyMap<string, string>, trash: string | null): void {
+    if (!holds(this.mine)) return
+    const stale = new Map<string, string | null>()
+    for (const [path, blob] of Object.entries(this.mine.writes.files)) {
+      const now = records.get(path) ?? null
+      if (now !== blob) stale.set(path, now)
+    }
+    if (stale.size > 0 || this.mine.writes.trash !== trash) this.wrote(stale, trash)
   }
 
   /** A copy in `.aleph/` this computer's tenure wrote or took in: named in its file. */

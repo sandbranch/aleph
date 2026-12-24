@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, waitFor } from '@testing-library/react'
 import { present, type BlockWithPlacement, type ChangeSet } from '@aleph/shared'
 import { useContext, useState } from 'react'
-import { DataVersionContext, DataVersionProvider, OTHER_PAUSE_MS, OWN_PAUSE_MS, useDataVersion, useTopicVersion } from './DataVersion.js'
+import { DataVersionContext, DataVersionProvider, OTHER_PAUSE_MS, OWN_PAUSE_MS, useDataVersion, useTopicVersion, type RowAround } from './DataVersion.js'
 import { bridgeHear, resetHeard } from '../services/data-version-bridge.js'
 import { blockRow } from '../../test-support/block-rows.js'
 import { listIn } from '../../test-support/children-service-mock.js'
@@ -449,6 +449,26 @@ describe('a long list held by window (EA10, docs/plans/ea10-long-lists-by-window
     let refused: number | null = 0
     act(() => { refused = present(api.ctx).landEdit([past.op], undefined, { made: new Map([[past.op.placementId, past.row]]) }) })
     expect(refused).toBeNull()
+  })
+
+  it('answers a row an edit made at the key at its end as held before the list shows it, and reads nothing (backlog #86)', async () => {
+    const { api, fetchLists } = mountLong()
+    await waitFor(() => { expect(present(api.a).held.length).toBe(N) })
+    await act(async () => { await present(api.a).want(1_100, 1_199, [[1_000, 1_199]]) })
+    await waitFor(() => { expect(present(api.a).held.runs).toEqual([[1_100, 100]]) })
+    fetchLists.mockClear()
+    const position = `${pos(N - 1)}V`
+    const op = { kind: 'create' as const, blockId: 'end', placementId: 'p-end', parentId: 'a', position, content: '', at: 1, task: null }
+    const row = blockRow('end', { content: '', parentId: 'a', position })
+    const asked: { found: Promise<RowAround> | null; seq: number | null } = { found: null, seq: null }
+    act(() => {
+      asked.seq = present(api.ctx).landEdit([op], undefined, { made: new Map([[op.placementId, row]]) })
+      // In the key's own task, before the list renders, as the caret's move asks.
+      asked.found = present(api.a).readAround('end')
+    })
+    expect(asked.seq).not.toBeNull()
+    expect(await present(asked.found)).toBe('held')
+    expect(fetchLists).not.toHaveBeenCalled()
   })
 
   it('reads a closed row’s long list ahead as its first rows and its last, and a Tab into it lands at the key, the row last (§4)', async () => {

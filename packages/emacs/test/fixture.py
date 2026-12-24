@@ -1,5 +1,5 @@
 """An invented workspace, in the shapes Aleph writes."""
-import os, datetime, json, base64
+import os, datetime, json, base64, hashlib
 A = '00000000-0000-0000-0000-0000000000'
 def nid(n): return f'aa000000-0000-4000-a000-{n:012d}'
 def h(level, title, n=None, *props, note='', plan=''):
@@ -12,6 +12,10 @@ def top(n, title): return f':PROPERTIES:\n:ID: {n}\n:CREATED: [2026-01-05 Mon 09
 def link(n, label, kind='id'): return f'[[{kind}:{nid(n)}][{label}]]'
 def search(*children): return ':QUERY: ' + json.dumps({'filter': {'kind': 'all', 'children': list(children)}})
 OLD = ':CREATED: [2026-01-05 Mon 09:00]'
+def marked(text):
+    """The text with the line Aleph ends a file it saved with: the git blob id of the rest (#1845)."""
+    data = text.encode('utf-8')
+    return text + '# Written by Aleph: ' + hashlib.sha1(b'blob %d\0' % len(data) + data).hexdigest() + '\n'
 def make(root):
     today = datetime.date.today(); day = lambda d: d.strftime('%Y-%m-%d %A')
     past = datetime.date(2026, 1, 5)
@@ -28,10 +32,10 @@ def make(root):
      'library/2026-01.org': h(1, 'Vera Lin  :person:', 10, OLD)
         + h(2, 'Properties', None, ':KIND: properties') + h(3, link(30, 'City')) + h(4, 'Porto', 31, OLD)
         + h(1, 'Otto Berg  :sailor:', 11, OLD) + h(1, 'Boat trip  :trip:', 12, OLD)
-        + h(2, 'Properties', None, ':KIND: properties') + h(3, link(32, 'Crew')) + h(4, link(10, 'Vera Lin'))
+        + h(2, 'Properties', None, ':KIND: properties') + h(3, link(32, 'Crew')) + h(4, link(10, 'Vera Lin')) + h(4, 'Nina Holt', 33, OLD, ':VALUE_LABEL: skipper [1]\u200b')
         + h(1, 'TODO Buy rope  :errand:', 13, OLD) + h(1, 'DONE Paint hull  :errand:', 14, OLD, plan='CLOSED: [2026-01-06 Tue 10:00]\n'),
-     'calendar/2026-01.org': top('00000000-0000-0000-0003-000020260100', '2026-01 January')
-        + h(1, day(past), 20) + h(2, 'First day note', 21, OLD) + h(2, '[[file:assets/boat.png]]', 24, OLD),
+     'calendar/2026-01.org': marked(top('00000000-0000-0000-0003-000020260100', '2026-01 January')
+        + h(1, day(past), 20) + h(2, 'First day note', 21, OLD) + h(2, '[[file:assets/boat.png]]', 24, OLD)),
      'tags.org': top(A + '04', 'Tags') + h(1, 'person', 40, OLD) + h(1, 'sailor', 41, OLD, ':EXTENDS: person') + h(1, 'trip', 42, OLD) + h(1, 'errand', 43, OLD),
      'properties.org': top(A + '05', 'Properties') + h(1, 'City', 30, OLD) + h(1, 'Crew', 32, OLD, ':PART_OF: t'),
      'favorites.org': top(A + '06', 'Favorites') + h(1, link(12, 'Boat trip')),

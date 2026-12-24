@@ -80,6 +80,27 @@ function keepRequest(value: unknown): string | null {
 
 type Check = (args: readonly unknown[]) => string | null
 
+// The identity channels (docs/plans/n1-identity.md, 4.5). What is typed into
+// them (a passphrase, the sheet's words, an approval's words) is never quoted
+// in a refusal: a message could reach a log.
+const IDENTITY_TEXT_LIMIT = 20_000
+const IDENTITY_WORDS_LIMIT = 24
+const IDENTITY_WORD_LIMIT = 256
+
+const identityText = (value: unknown, what: string): string | null =>
+  isText(value) && value.length <= IDENTITY_TEXT_LIMIT ? null : `${what} must be text of a sensible length`
+const identityTextOrNull = (value: unknown, what: string): string | null => (value === null ? null : identityText(value, what))
+
+function identityWords(value: unknown, what: string): string | null {
+  if (!Array.isArray(value) || value.length > IDENTITY_WORDS_LIMIT) return `${what} must be a short list of words`
+  return value.every((word) => isText(word) && word.length <= IDENTITY_WORD_LIMIT) ? null : `${what} must be a short list of words`
+}
+
+/** A device's key as the identity channels take it: 64 lowercase hexadecimal characters. */
+const identityDevice = (value: unknown): string | null => (isText(value) && /^[0-9a-f]{64}$/.test(value) ? null : 'A device is named by its key')
+
+const noArguments = (args: readonly unknown[]): string | null => (args.length === 0 ? null : 'This call takes no arguments')
+
 /** The app-level channels, their arguments in the order the bridge sends them. */
 const APP_CHANNELS: Record<string, Check> = {
   'aleph:open_workspace_dir': ([dir]) => absolutePath(dir, 'A workspace'),
@@ -107,7 +128,27 @@ const APP_CHANNELS: Record<string, Check> = {
   'aleph:keep_page_estimate': ([url]) => webAddress(url),
   'aleph:keep_page': ([request]) => keepRequest(request),
   'aleph:link_preview': ([url]) => webAddress(url),
+  // The phone's copy of a card's picture (backlog #1788): its address, and the bytes the window made.
+  'aleph:link_picture_wanted': ([url]) => webAddress(url),
+  'aleph:write_link_picture': ([url, bytes]) =>
+    webAddress(url) ?? (bytes instanceof ArrayBuffer || bytes instanceof Uint8Array ? null : 'A card’s picture comes as its bytes'),
   'aleph:site_icon': ([site]) => siteName(site),
+  'identity:state': noArguments,
+  'identity:unlock': ([passphrase]) => identityText(passphrase, 'A passphrase'),
+  'identity:create': ([passphrase]) => identityTextOrNull(passphrase, 'A passphrase'),
+  'identity:sheet': noArguments,
+  'identity:challenge': noArguments,
+  'identity:confirm-sheet': ([answers]) => identityWords(answers, 'The answers'),
+  'identity:recover': ([text, passphrase, other]) =>
+    identityText(text, 'The recovery sheet') ??
+    identityTextOrNull(passphrase, 'A passphrase') ??
+    (typeof other === 'boolean' ? null : 'Whether to use another identity is yes or no'),
+  'identity:ask': noArguments,
+  'identity:cancel-ask': noArguments,
+  'identity:approve': ([words]) => identityWords(words, 'The words'),
+  'identity:remove': ([device]) => identityDevice(device),
+  'identity:rejoin': noArguments,
+  'identity:forget-key': noArguments,
 }
 
 /** Why a call to an app-level channel is refused, or null: its arguments as the bridge sends them. */

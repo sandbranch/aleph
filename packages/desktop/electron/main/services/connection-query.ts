@@ -22,7 +22,8 @@ import { canonicalTagName,
   type PropertyOp,
   type SearchRelation,
   type TagOp,
-  type TypedValue, present } from '@aleph/shared'
+  type TypedValue, present,
+  nowDate } from '@aleph/shared'
 import { flattenOrgLabel } from '@aleph/org'
 import type { Ctx } from './context.js'
 import { AppError } from './context.js'
@@ -44,6 +45,23 @@ const SHAPES = ['children', 'multi-placed'] as const
 const EDITED = ['yes', 'no'] as const
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 const MOMENT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/
+
+const DATE = /^(\d{4})-(\d{2})-(\d{2})$/
+
+/** A day the app names, by 'today' or its date; null when the ref names no day. */
+export function dayRef(ref: string): { y: number; m: number; d: number; iso: string } | null {
+  if (ref === 'today') {
+    const now = nowDate()
+    const [y, m, d] = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    return { y, m, d, iso: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` }
+  }
+  const match = DATE.exec(ref)
+  if (match === null) return null
+  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])]
+  const date = new Date(Date.UTC(y, m - 1, d))
+  if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) throw AppError.invalidInput(`“${ref}” is no date in the Calendar: write YYYY-MM-DD.`)
+  return { y, m, d, iso: ref }
+}
 
 /** A node's id from what an app gives: the id, or its first 8 characters or more. A string is the problem. */
 export function idFromApp(db: Db, ref: string): { id: string } | { problem: string } {

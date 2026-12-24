@@ -5,6 +5,7 @@ import { useSearchAll } from '../hooks/useSearchAll.js'
 import { TextInput } from './buttons/TextInput.js'
 import { useSemanticStatus } from '../hooks/useSemanticSearch.js'
 import { gettingReadyLine } from '../lib/meaning-status.js'
+import { useEscapeLayer } from '../hooks/useEscapeLayer.js'
 import { useOverlayLeave } from '../hooks/useOverlayLeave.js'
 import { useNavigationContext } from '../contexts/NavigationContext.js'
 import { useSidePane } from '../contexts/SidePaneContext.js'
@@ -19,6 +20,7 @@ import { workspaceService } from '../services/workspace-service.js'
 import { SuggestionRow } from './SuggestionRow.js'
 import { Icon } from './Icon.js'
 import { EmptyState } from './EmptyState.js'
+import { pointerMoved } from '../lib/pointer-moved.js'
 
 interface GlobalSearchProps {
   onClose: () => void
@@ -37,8 +39,8 @@ const PLAIN: OpenKeys = { metaKey: false, ctrlKey: false, shiftKey: false, altKe
 /**
  * Cmd+F (docs/plans/s3-search-box.md): one list under the box, what the text
  * holds and what the meaning index finds, merged and ranked in the main
- * process (your word, 2026-10-14). While the index fills, a line says how
- * far it has got. A result opens here (Enter, a click), to the side
+ * process (your word, 2026-10-14). While the index fills, a line at the
+ * panel's foot says how far it has got, where it can't move a result. A result opens here (Enter, a click), to the side
  * (Shift+Enter, a Shift+click) or in a new tab (Cmd+Shift+Enter, a
  * Cmd+click), and Cmd+Enter links it into the row being edited; the bottom
  * of the panel lists those keys (your answer, 2026-11-18).
@@ -96,6 +98,9 @@ export function GlobalSearch({ onClose, insertTarget = null, initialQuery = '', 
     },
     [insertTarget, onClose],
   )
+
+  // Escape goes to the topmost overlay alone, through the stack.
+  useEscapeLayer(() => { leave(true) })
 
   useEffect(() => {
     setSelectedIndex(0)
@@ -163,11 +168,6 @@ export function GlobalSearch({ onClose, insertTarget = null, initialQuery = '', 
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLInputElement>) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        leave(true)
-        return
-      }
       // In an empty field, or on a search ↑ brought back, the arrows step
       // through the recent searches: ↑ an older one, ↓ a newer one, and
       // past the newest the field empties. Once you type, they move
@@ -204,7 +204,7 @@ export function GlobalSearch({ onClose, insertTarget = null, initialQuery = '', 
         return
       }
     },
-    [results, selectedIndex, openResult, insertResult, leave, recalled, query],
+    [results, selectedIndex, openResult, insertResult, recalled, query],
   )
 
   const row = (r: BlockWithPlacement, i: number) => {
@@ -217,7 +217,7 @@ export function GlobalSearch({ onClose, insertTarget = null, initialQuery = '', 
         // The pointer selects a row by moving over it. A row the results
         // bring under a resting pointer gets a mouseenter too, and took the
         // selection from the best match, so Enter opened that row instead.
-        onMouseMove={() => { setSelectedIndex(i) }}
+        onMouseMove={(e) => { if (pointerMoved(e)) setSelectedIndex(i) }}
         // A click with Shift or Cmd opens as it does everywhere.
         onMouseDown={e => {
           e.preventDefault()
@@ -267,11 +267,6 @@ export function GlobalSearch({ onClose, insertTarget = null, initialQuery = '', 
         </div>
         {typed !== '' && (
           <div className="global-search-results">
-            {filling && (
-              <div className="global-search-group-note">
-                {gettingReadyLine(status)}
-              </div>
-            )}
             {nothing ? <EmptyState size="list" className="global-search-empty">No results</EmptyState> : results.map((r, i) => row(r, i))}
           </div>
         )}
@@ -283,6 +278,7 @@ export function GlobalSearch({ onClose, insertTarget = null, initialQuery = '', 
             {insertTarget !== null && <span><kbd>{formatKeys('Mod+Enter')}</kbd> Insert a link</span>}
           </div>
         )}
+        {typed !== '' && filling && <div className="global-search-status">{gettingReadyLine(status)}</div>}
       </div>
     </div>
   )

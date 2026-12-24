@@ -29,10 +29,10 @@ import { throughFolder } from './test-support.js'
 /**
  * The steps of the cases from which a load of the files writes other text than the files hold, by the files'
  * design: a row whose whole text is one link is the file's placement line and loads as a place of its node;
- * a value linked from elsewhere, and a value with a text of its own, are written as a line and load as a block
- * with an id, which the next save writes with its drawer. The checks after one do not load.
+ * a value with a text of its own is written as a line and loads as a block with an id, which the next save
+ * writes with its drawer. The checks after one do not load.
  */
-const LOAD_READS_OTHERWISE = new Set(['a row of one link', 'the own-line value linked to', 'two values'])
+const LOAD_READS_OTHERWISE = new Set(['a row of one link', 'two values'])
 
 const ZONE = hostTimeZone()
 

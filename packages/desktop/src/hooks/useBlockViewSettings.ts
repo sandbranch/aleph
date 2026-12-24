@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { NO_VIEW, type BlockView } from '@aleph/shared'
+import { NO_VIEW, viewChangeTravels, type BlockView } from '@aleph/shared'
 import { useDataVersion, useTopicVersion } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
 import type { QuerySource } from '../lib/search-draft.js'
@@ -47,9 +47,10 @@ export function useBlockViewSettings(blockId: string): {
   }, [blockId, blockVersion, childrenVersion, searchVersion])
 
   const save = async (next: BlockView) => {
+    const before = view
     setView(next)
     await localDataService.setBlockView(blockId, next)
-    bump()
+    bump(undefined, undefined, { travel: viewChangeTravels(before, next) })
   }
 
   return { view, applicable, save, filterSource: filterSource.current }

@@ -29,7 +29,13 @@ export interface Preferences {
    * Settings › Connections (docs/plans/mcp-and-api.md): the MCP and the local
    * API, each off until turned on, and the token every caller shows.
    */
-  connections: { mcp: boolean; api: boolean; token: string | null }
+  connections: {
+    mcp: boolean
+    api: boolean
+    token: string | null
+    /** The name Aleph last wrote its entry under in Claude Desktop's settings, until Remove: a missing one was taken out (docs/plans/claude-desktop-setup.md). */
+    claudeDesktopEntry: string | null
+  }
   /**
    * Settings › Places (docs/plans/where-made.md): whether nodes record where
    * they're made, off until turned on, and how finely.
@@ -58,7 +64,7 @@ export interface Preferences {
 const DEFAULTS: Preferences = {
   recordActivity: true,
   keymap: {},
-  connections: { mcp: false, api: false, token: null },
+  connections: { mcp: false, api: false, token: null, claudeDesktopEntry: null },
   places: { on: false, precision: 'neighbourhood' },
   map: MAP_SETTINGS_DEFAULT,
   features: FEATURES_DEFAULT,
@@ -88,7 +94,8 @@ function read(appDataDir: string): Preferences {
 
 function readConnections(raw: unknown): Preferences['connections'] {
   const c = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
-  return { mcp: c['mcp'] === true, api: c['api'] === true, token: typeof c['token'] === 'string' && c['token'] !== '' ? c['token'] : null }
+  const text = (v: unknown) => (typeof v === 'string' && v !== '' ? v : null)
+  return { mcp: c['mcp'] === true, api: c['api'] === true, token: text(c['token']), claudeDesktopEntry: text(c['claudeDesktopEntry']) }
 }
 
 function readPlaces(raw: unknown): Preferences['places'] {

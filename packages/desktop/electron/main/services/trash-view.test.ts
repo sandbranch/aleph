@@ -15,7 +15,7 @@ import { addTag, deleteTag } from './tag-edits.js'
 import { createBlock } from './block-edits.js'
 import { addTagProperty } from './tag-schema.js'
 import { findOrCreateTagBlock } from './tag-blocks.js'
-import { addPropertyValue, getBlockProperties, hideBlockField } from './block-properties.js'
+import { addPropertyValue, getBlockProperties } from './block-properties.js'
 import { createPropertyDefinition } from './property-definitions.js'
 import { setTagColor } from './tag-colors.js'
 import { setTagExtends } from './tag-extends.js'
@@ -28,6 +28,9 @@ import { LIBRARY_BLOCK_ID, present } from '@aleph/shared'
 import { dissolveLibraryNode } from './library-dissolve.js'
 import { restoreBlock, trashBlock } from './trash.js'
 import { deleteForGood, emptyTrash, readTrashWindows } from './trash-view.js'
+import { rebindValue, removeValue, hideBlockField } from './value-removal.js'
+import { updateBlock } from './block-edits.js'
+import { updatePropertyDefinition } from './property-definitions.js'
 import { setAssetWidth } from './asset-widths.js'
 import { setCoverPosition } from './node-looks.js'
 import { pruneWorkspaceIndexes } from '../workspace-index.js'
@@ -135,7 +138,7 @@ describe('the Trash view', () => {
   it('shows a tagged row deleted everywhere under the page it stood on, and Restore puts it back there, after a relaunch too', () => {
     let s = start()
     addTag(present(s.getCtx()), NOTE, 'tarefa')
-    dissolveLibraryNode(present(s.getCtx()), NOTE, true)
+    dissolveLibraryNode(present(s.getCtx()), NOTE)
     s.flush()
     s = relaunch()
     const ctx = present(s.getCtx())
@@ -147,13 +150,35 @@ describe('the Trash view', () => {
     expect(getChildren(ctx, HOME).map(c => c.block.id)).toContain(NOTE)
   })
 
+  // Backlog #1853: a load stamps its placements at its own time, so places
+  // read in one millisecond share it, and the time alone named no place
+  // first; SQLite then gave them in its index's order, by parent id, and the
+  // path showed the place made second.
+  it('shows the place a node was made in first when its places share one time', () => {
+    const PAGE = 'fe000000-0000-4000-a000-000000000001'
+    const SHARED = 'fe000000-0000-4000-a000-000000000002'
+    writeFolderText(
+      join(root, 'workspace'),
+      h(1, 'Root', '00000000-0000-0000-0000-000000000001') +
+        h(2, 'Home', HOME) +
+        h(3, 'A page made later', PAGE) +
+        h(4, 'A note in two places', SHARED) +
+        `*** [[id:${SHARED}][A note in two places]]\n`,
+    )
+    const ctx = present(start().getCtx())
+    ctx.db.prepare('UPDATE placements SET created_at = 1 WHERE block_id = ?').run(SHARED)
+    trashBlock(ctx, SHARED)
+    const entry = present(present(readTrashWindows(ctx, [[0, Number.MAX_SAFE_INTEGER]])[0]).rows.find(e => e.ids[0] === SHARED))
+    expect(entry.entry.ancestors.map(a => a.blockId).at(-1)).toBe(PAGE)
+  })
+
   it('names the Library as the place of a node whose only place it was', () => {
     const s = start()
     const ctx = present(s.getCtx())
     addTag(ctx, NOTE, 'tarefa')
     // Its row on Home taken out, a tagged node keeps the Library alone.
     ctx.db.prepare('DELETE FROM placements WHERE block_id = ? AND parent_id = ?').run(NOTE, HOME)
-    dissolveLibraryNode(ctx, NOTE, true)
+    dissolveLibraryNode(ctx, NOTE)
     const entry = present(present(readTrashWindows(ctx, [[0, Number.MAX_SAFE_INTEGER]])[0]).rows.find(e => e.ids[0] === NOTE))
     expect(entry.entry.ancestors.map(a => a.blockId)).toContain(LIBRARY_BLOCK_ID)
   })
@@ -530,5 +555,101 @@ describe('a Template row deleted for good', () => {
     expect(held(s, NOTE)).toBe(false)
     expect(marks(s, shopCopy)).toEqual({ tag: 'proj', source: row })
     expect(marks(s, shopStays)).toEqual({ tag: 'proj', source: stays })
+  })
+})
+
+// A value taken out of its field names the row and the field it came from
+// (docs/plans/restore-puts-links-back.md, backlog #68).
+describe('a value taken out of its field', () => {
+  const DRAFT = 'ae000000-0000-4000-a000-000000000011'
+  const ANA = 'ae000000-0000-4000-a000-000000000012'
+  const WHO = 'ae000000-0000-4000-a000-000000000013'
+  const SECOND = 'ae000000-0000-4000-a000-000000000014'
+  const field = (lvl: number, title: string, id: string, extra: string) =>
+    `${'*'.repeat(lvl)} ${title}\n:PROPERTIES:\n:ID: ${id}\n:CREATED: [2026-10-08 Thu 09:00]\n${extra}:END:\n`
+  const TEXT =
+    h(1, 'Root', '00000000-0000-0000-0000-000000000001') +
+    h(2, 'Home', HOME) +
+    field(3, 'Draft', DRAFT, `:attendees: [[id:${ANA}][Ana]]\n`) +
+    h(3, 'Ana', ANA) +
+    field(3, 'Second draft', SECOND, `:attendees: [[id:${ANA}][Ana]]\n`) +
+    h(2, 'Properties', '00000000-0000-0000-0000-000000000005') +
+    field(3, 'attendees', WHO, ':TYPE: free\n:MULTI: true\n')
+
+  beforeEach(() => { writeFolderText(join(root, 'workspace'), TEXT) })
+
+  /** A value made in the holder's field, as the value cell makes one: a node with no place, then the value. */
+  function madeIn(s: WorkspaceSession, holder: string, text: string): { node: string; value: string } {
+    const ctx = present(s.getCtx())
+    const node = createBlock(ctx, text, null, null, '').block.id
+    const f = present(getBlockProperties(ctx, holder).find(p => p.propertyId === WHO))
+    return { node, value: addPropertyValue(ctx, { id: f.id, blockId: holder, propertyId: WHO }, text, node).id }
+  }
+  const entries = (s: WorkspaceSession) => present(readTrashWindows(present(s.getCtx()), [[0, Number.MAX_SAFE_INTEGER]])[0]).rows
+  const entryOf = (s: WorkspaceSession, node: string) => present(entries(s).find(e => e.ids.includes(node)))
+  const named = (s: WorkspaceSession, node: string) => {
+    const from = present(entryOf(s, node).from)
+    return { path: from.ancestors.map(a => a.blockId).slice(-2), field: from.field, rowLive: from.rowLive }
+  }
+
+  it('names the row and the field a removed value came from, after a relaunch and from the trash file in a fresh index', () => {
+    let s = start()
+    const { node, value } = madeIn(s, DRAFT, 'Second thoughts')
+    removeValue(present(s.getCtx()), value, true)
+    const expected = { path: [HOME, DRAFT], field: 'attendees', rowLive: true }
+    expect(named(s, node)).toEqual(expected)
+    // The entry's own path is the Library's still: Restore files it there.
+    expect(entryOf(s, node).entry.ancestors.map(a => a.blockId)).toEqual([LIBRARY_BLOCK_ID])
+    s.flush()
+    expect(readFileSync(trashFile(), 'utf8')).toContain(`:TRASHED_FIELD: [[id:${DRAFT}]] [[id:${WHO}]]`)
+    s = relaunch()
+    expect(named(s, node)).toEqual(expected)
+    session?.close()
+    session = null
+    pruneWorkspaceIndexes(join(root, 'app'), [])
+    s = start()
+    expect(named(s, node)).toEqual(expected)
+  })
+
+  it('shows a rename of the row and of the field at the next read', () => {
+    const s = start()
+    const ctx = present(s.getCtx())
+    const { node, value } = madeIn(s, DRAFT, 'Second thoughts')
+    removeValue(ctx, value, true)
+    updateBlock(ctx, DRAFT, 'Final draft', null)
+    updatePropertyDefinition(ctx, WHO, { name: 'people' })
+    const from = present(entryOf(s, node).from)
+    expect(from.field).toBe('people')
+    expect(present(from.ancestors.at(-1)).content).toBe('Final draft')
+  })
+
+  it('names them for a typed value a pick replaced', () => {
+    const s = start()
+    const { node, value } = madeIn(s, DRAFT, 'Second thoughts')
+    rebindValue(present(s.getCtx()), value, ANA, 'Ana', false, { entered: 'Second thoughts' })
+    expect(named(s, node)).toEqual({ path: [HOME, DRAFT], field: 'attendees', rowLive: true })
+  })
+
+  it('keeps two values of one text from two rows as two entries', () => {
+    const s = start()
+    const one = madeIn(s, DRAFT, '4')
+    const two = madeIn(s, SECOND, '4')
+    removeValue(present(s.getCtx()), one.value, true)
+    removeValue(present(s.getCtx()), two.value, true)
+    expect(entries(s).filter(e => e.entry.block.content === '4')).toHaveLength(2)
+    expect(named(s, one.node).path).toEqual([HOME, DRAFT])
+    expect(named(s, two.node).path).toEqual([HOME, SECOND])
+  })
+
+  it('names a row in the Trash with its crumbs closed, and the Library once the row is gone for good', () => {
+    const s = start()
+    const ctx = present(s.getCtx())
+    const { node, value } = madeIn(s, DRAFT, 'Second thoughts')
+    removeValue(ctx, value, true)
+    trashBlock(ctx, DRAFT)
+    expect(named(s, node)).toEqual({ path: [HOME, DRAFT], field: 'attendees', rowLive: false })
+    deleteForGood(ctx, [DRAFT])
+    expect(entryOf(s, node).from).toBeNull()
+    expect(entryOf(s, node).entry.ancestors.map(a => a.blockId)).toEqual([LIBRARY_BLOCK_ID])
   })
 })

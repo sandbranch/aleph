@@ -14,7 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { LIBRARY_BLOCK_ID } from '@aleph/org'
+import { LIBRARY_BLOCK_ID, splitWrittenMark } from '@aleph/org'
 import { renderFolder } from './org-sync/sync.js'
 import { writeFolderText } from './org-sync/test-support.js'
 import { EncodedText, blobId, readOrgFileRecords, readOrgFileState } from './org-file-state.js'
@@ -71,7 +71,7 @@ afterEach(() => {
 })
 
 const folder = () => join(root, 'workspace')
-const home = () => readFileSync(join(folder(), 'home.org'), 'utf8')
+const home = () => splitWrittenMark(readFileSync(join(folder(), 'home.org'), 'utf8')).body
 
 function start(saveBytes?: () => SaveBytes): WorkspaceSession {
   const s = createWorkspaceSession(
@@ -119,9 +119,9 @@ const subjects = () =>
     .filter(line => line !== '')
 const headText = () => createGit(GIT, repo()).runSync(['cat-file', 'blob', 'main:home.org'])
 const content = (s: WorkspaceSession, id: string) => ctx(s).db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string
-const january = () => readFileSync(join(folder(), JANUARY), 'utf8')
+const january = () => splitWrittenMark(readFileSync(join(folder(), JANUARY), 'utf8')).body
 /** Whether every file the layout names is what a render of the whole index writes. */
-const inStep = (s: WorkspaceSession) => [...renderFolder(ctx(s).db).files].every(([path, text]) => readFileSync(join(folder(), path), 'utf8') === text)
+const inStep = (s: WorkspaceSession) => [...renderFolder(ctx(s).db).files].every(([path, text]) => splitWrittenMark(readFileSync(join(folder(), path), 'utf8')).body === text)
 const logged = (spy: { mock: { calls: unknown[][] } }, line: RegExp) => spy.mock.calls.filter(call => line.test(String(call[0]))).length
 const MET = /^\[org\] a save found 1 file changed outside Aleph as it landed/u
 const MERGED = /^\[org\] reloaded 1 file by heading .*merged with an unsaved edit, 0 conflicts/u

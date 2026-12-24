@@ -11,7 +11,7 @@ import type {
   TimeField,
   TypedValue,
 } from '@aleph/shared'
-import { MEANING_DEFAULT_COUNT, PART_OF_DEFAULT_DEPTH, THIS_DAY, tagFilterParts, present } from '@aleph/shared'
+import { MEANING_DEFAULT_COUNT, PART_OF_DEFAULT_DEPTH, THIS_DAY, tagFilterParts, present, now } from '@aleph/shared'
 
 // ---------------------------------------------------------------------------
 // Draft model (UI-flat) ↔ FilterNode (recursive AST)
@@ -72,7 +72,7 @@ export interface PanelDraft {
 
 const BLOCK_KIND = 'block-kind'
 let draftIdSeq = 0
-export const nextDraftId = () => `c-${Date.now()}-${draftIdSeq++}`
+export const nextDraftId = () => `c-${now()}-${draftIdSeq++}`
 
 // Stored queries name a property by its key rather than its UUID, so a
 // `:QUERY:` line in the org file is readable (decision [130], 2026-08-27).

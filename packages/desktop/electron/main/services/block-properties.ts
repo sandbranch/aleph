@@ -1,6 +1,7 @@
 // A node's values: its properties read, a value added, rebound, removed and
-// reordered, and a field shown and hidden on the node (docs/plans/split-blocks.md,
-// seam 11). The values a field suggests are in property-value-suggestions.ts.
+// reordered, and a field shown again on the node (docs/plans/split-blocks.md,
+// seam 11). A field hidden removes its values, in value-removal.ts. The
+// values a field suggests are in property-value-suggestions.ts.
 //
 // Port of src-tauri/src/commands/blocks.rs. The SQL is carried over verbatim;
 // only the parameter-binding idiom changes (rusqlite `?1`/`params![]` becomes
@@ -24,15 +25,15 @@ import {
   type PrimitiveType,
   type FieldAddress,
   type ReboundValue,
-  type HiddenBlockField,
   type ValuesMode,
+  now as clockNow,
 } from '@aleph/shared'
-import { nowMs, AppError, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { resolveCanonicalTarget } from './canonical.js'
 import { stripOrgLinks } from './org-links.js'
 import { reconcileLibraryFiling, reconcileLibraryFilingOf, valueTargets } from './library-filing.js'
 import { requiredFieldIds } from './tag-lineage.js'
-import { boundFieldTags, fieldRowId, ensureFieldRow, isBoundOn } from './tag-fields.js'
+import { boundFieldTags, fieldRowId, ensureFieldRow } from './tag-fields.js'
 import { syncBoxFromFieldRow } from './tag-tasks.js'
 import { sourceOf } from './node-sources.js'
 import { fieldCount } from './node-places.js'
@@ -254,7 +255,7 @@ export function addPropertyValue(
   id?: string,
 ): PropertyValue {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const propertyId = ensureFieldRow(db, field, now)
   const maxPos = pluckGet<number>(db, 'SELECT COALESCE(MAX(position), -1) FROM block_property_values WHERE property_id = ?', propertyId) ?? -1
   const position = maxPos + 1
@@ -308,10 +309,18 @@ function ownValueBlock(db: Ctx['db'], content: string, now: number): string {
  * `fromTrash` is a rebind's undo or redo: the target is the node the other
  * direction put in the Trash, brought back first. Without it the undo of a
  * pick asked for a node in the Trash, was refused, and did nothing.
+ *
+ * `exact` is an undo's: the value takes back the node it held, wrapper or not.
  */
-export function rebindPropertyValueRef(ctx: Ctx, valueId: string, newRefBlockId: string, label: string, fromTrash = false): ReboundValue {
+export function rebindPropertyValueRef(
+  ctx: Ctx,
+  valueId: string,
+  newRefBlockId: string,
+  label: string,
+  { fromTrash = false, exact = false }: { fromTrash?: boolean; exact?: boolean } = {},
+): ReboundValue {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
 
   const oldRef = pluckGet<string | null>(db, 'SELECT ref_block_id FROM block_property_values WHERE id = ?', valueId) ?? null
 
@@ -326,8 +335,10 @@ export function rebindPropertyValueRef(ctx: Ctx, valueId: string, newRefBlockId:
 
   // A value field points at an identity. The suggestion list it is picked
   // from is mention search, which also surfaces wrappers — resolve past them
-  // so the value doesn't bind to a rendering. See ./canonical.ts.
-  const refBlockId = resolveCanonicalTarget(db, newRefBlockId)
+  // so the value doesn't bind to a rendering. See ./canonical.ts. An undo
+  // binds back the node the value held, as it stands: a link typed over the
+  // value is still its text, and the step's typing takes it back after (backlog #1928).
+  const refBlockId = exact ? newRefBlockId : resolveCanonicalTarget(db, newRefBlockId)
 
   // A block private to its value stays unplaced, the way every value block
   // starts. A node with a row elsewhere is filed by the field that holds it,
@@ -371,59 +382,6 @@ export function showBlockField(ctx: Ctx, blockId: string, propertyId: string): v
 }
 
 /**
- * × on a field of this block. Its values and its row go. A field a tag of
- * the block binds is then hidden on this block (`block_hidden_fields`, the
- * block's `:HIDDEN:` line), whichever tag binds it, until "+ field" in the
- * tray shows it again; the tag's other blocks keep it. The mark stays while
- * no tag binds the field, so a tag taken off and put back keeps it hidden.
- * A field no tag binds just goes.
- */
-export function hideBlockField(ctx: Ctx, blockId: string, propertyId: string | null, key: string | null = null): HiddenBlockField {
-  const { db } = ctx
-  const now = nowMs()
-  const receipt: HiddenBlockField = { blockId, propertyId, key, row: null, values: [], hidden: false }
-  db.transaction(() => {
-    // A key no property defines is found by its name: it has no property id to find it by.
-    const row = (
-      propertyId === null
-        ? db.prepare('SELECT * FROM block_properties WHERE block_id = ? AND property_id IS NULL AND key = ?').get(blockId, key)
-        : db.prepare('SELECT * FROM block_properties WHERE block_id = ? AND property_id = ?').get(blockId, propertyId)
-    ) as Record<string, unknown> | undefined
-    if (row !== undefined) {
-      receipt.row = row
-      receipt.values = db.prepare('SELECT * FROM block_property_values WHERE property_id = ? ORDER BY position').all(row['id']) as Array<
-        Record<string, unknown>
-      >
-      db.prepare('DELETE FROM block_property_values WHERE property_id = ?').run(row['id'])
-      db.prepare('DELETE FROM block_properties WHERE id = ?').run(row['id'])
-      // The nodes its values named have one place fewer.
-      reconcileLibraryFilingOf(
-        ctx,
-        receipt.values.flatMap((v) => (v['ref_block_id'] === null ? [] : [v['ref_block_id'] as string])),
-      )
-    }
-    if (propertyId !== null && isBoundOn(db, blockId, propertyId)) {
-      receipt.hidden =
-        db.prepare('INSERT OR IGNORE INTO block_hidden_fields (block_id, property_id, created_at) VALUES (?, ?, ?)').run(blockId, propertyId, now).changes > 0
-    }
-  })()
-  ctx.requestOrgSync()
-  return receipt
-}
-
-/** Undo of `hideBlockField`: the field's rows come back as they were, and it shows again. */
-export function unhideBlockField(ctx: Ctx, receipt: HiddenBlockField): void {
-  const { db } = ctx
-  db.transaction(() => {
-    if (receipt.hidden && receipt.propertyId !== null) {
-      db.prepare('DELETE FROM block_hidden_fields WHERE block_id = ? AND property_id = ?').run(receipt.blockId, receipt.propertyId)
-    }
-    if (receipt.row !== null) putFieldRowsBack(ctx, receipt.row, receipt.values)
-  })()
-  ctx.requestOrgSync()
-}
-
-/**
  * A block's field row and its values put back as SQLite held them, read
  * before a write took them: the undo of a field hidden, and of a field set on
  * a selection (`selection-fields.ts`). A value whose node is gone since
@@ -448,7 +406,7 @@ export function putFieldRowsBack(ctx: Ctx, row: Record<string, unknown>, values:
 
 export function removePropertyValue(ctx: Ctx, valueId: string): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const propertyId = pluckGet<string>(db, 'SELECT property_id FROM block_property_values WHERE id = ?', valueId) ?? null
   const named = pluckGet<string | null>(db, 'SELECT ref_block_id FROM block_property_values WHERE id = ?', valueId) ?? null
   db.prepare('DELETE FROM block_property_values WHERE id = ?').run(valueId)
@@ -466,7 +424,7 @@ export function removePropertyValue(ctx: Ctx, valueId: string): void {
 
 export function reorderPropertyValues(ctx: Ctx, propertyId: string, valueIds: string[]): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const update = db.prepare('UPDATE block_property_values SET position = ?, updated_at = ? WHERE id = ? AND property_id = ?')
   // (property_id, position) is UNIQUE, and SQLite checks it row by row, so
   // writing the final positions straight away collides on any swap: moving

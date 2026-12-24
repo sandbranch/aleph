@@ -2,7 +2,7 @@ import { canonicalTagName } from '@aleph/shared'
 import { TagName } from './TagName.js'
 import { TextInput } from './buttons/TextInput.js'
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import type { ReactNode, RefObject } from 'react'
+import type { MouseEvent, ReactNode, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import type { Block, BlockWithPlacement } from '@aleph/shared'
 import { contentToPlainText } from '../lib/render-links.js'
@@ -21,6 +21,7 @@ import { PROPERTY_TYPE_LABELS } from '../lib/property-type-labels.js'
 import { entryKey, type FieldEntry } from '../hooks/useFieldNamePicker.js'
 import { Button } from './buttons/Button.js'
 import { EmptyState } from './EmptyState.js'
+import { pointerMoved } from '../lib/pointer-moved.js'
 
 /** The class a picked row of a popup takes. */
 const SELECTED = ' mention-autocomplete-item--selected'
@@ -247,7 +248,7 @@ export function PopupRow({
       className={`mention-autocomplete-item${selected ? SELECTED : ''}`}
       onMouseDown={(e) => { e.preventDefault(); onPick() }}
       {...(optionId === undefined ? {} : { id: optionId, role: 'option', 'aria-selected': selected, tabIndex: -1 })}
-      {...(onHover === undefined ? {} : { onMouseMove: onHover })}
+      {...(onHover === undefined ? {} : { onMouseMove: (e: MouseEvent<HTMLButtonElement>) => { if (pointerMoved(e)) onHover() } })}
     >
       {children}
     </button>

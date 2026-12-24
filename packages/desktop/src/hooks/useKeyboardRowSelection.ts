@@ -28,7 +28,7 @@ export function useKeyboardRowSelection(): (
       const start = empty ? rows[at + (dir === 'up' ? -1 : 1)] : rows[at]
       if (start === undefined) return false
       anchorRef.current = start.key
-      setSelectedIds(new Set([start.key]))
+      setSelectedIds(new Set([start.key]), 'dismissed', 'keyboard')
       from.blur()
       // The text the first presses selected goes too, as a marquee drops it:
       // left in the DOM, it came back whole when focus returned to the row,

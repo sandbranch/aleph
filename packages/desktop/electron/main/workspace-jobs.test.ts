@@ -5,9 +5,18 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { JobChild, JobReply, JobRequest, WorkspaceJob } from './workspace-jobs.js'
 import { startWorkspaceJobs } from './workspace-jobs.js'
-import { present } from '@aleph/shared'
+import { nowDate, offsetFromEnv, present, setClockOffset } from '@aleph/shared'
 
-vi.mock('electron', () => ({ utilityProcess: { fork: () => { throw new Error('tests fork no process') } } }))
+// Electron's fork, recorded: what each process would start with. Its process does nothing.
+const forked = vi.hoisted(() => [] as Array<{ path: string; env: Record<string, string> | undefined }>)
+vi.mock('electron', () => ({
+  utilityProcess: {
+    fork: (path: string, _args: string[], options: { env?: Record<string, string> }) => {
+      forked.push({ path, env: options.env })
+      return { postMessage: () => {}, on: () => {}, once: () => {}, kill: () => {} }
+    },
+  },
+}))
 
 const JOB: WorkspaceJob = { kind: 'rebuild', dir: '/tmp/x', name: 'index.db.behind', text: '', trash: '', zone: 'UTC' }
 
@@ -40,6 +49,26 @@ function fakeChild() {
 }
 
 describe('the workspace jobs host', () => {
+  it('starts its process on the main process\'s clock, so a job reads the same day', () => {
+    // The main process launched with ALEPH_NOW three days back (docs/plans/app-clock.md).
+    const DAY = 86_400_000
+    setClockOffset(-3 * DAY)
+    try {
+      forked.length = 0
+      const jobs = startWorkspaceJobs('/app/jobs-worker.js')
+      jobs.run(JOB)
+      const env = present(forked[0]).env
+      expect(env?.['ALEPH_CLOCK_OFFSET']).toBe(String(-3 * DAY))
+      // The child sets the offset it was handed (./clock-start.ts), and names the main process's day.
+      const mainDay = nowDate().toDateString()
+      setClockOffset(offsetFromEnv(present(env)))
+      expect(nowDate().toDateString()).toBe(mainDay)
+      jobs.stop()
+    } finally {
+      setClockOffset(0)
+    }
+  })
+
   it('runs a job in a forked process and answers its result', async () => {
     const fake = fakeChild()
     const jobs = startWorkspaceJobs('unused', () => fake.child)
@@ -124,6 +153,7 @@ describe('the workspace jobs host', () => {
       label: 'j1',
       recorded: { changed: [], parents: [], globals: false, moved: [], trashed: [], linked: [], redated: [] },
       keys: null,
+      deferred: [],
       forced: [],
       writes: true,
     }

@@ -173,7 +173,7 @@ interface RunParts {
 interface RunState {
   /** False once the cleanup ran: a late answer lands nowhere. */
   alive: boolean
-  /** The camera framing a local graph as it settles (`frameStep`). */
+  /** The camera easing to the fit a step a frame (`frameStep`): a local graph as it settles, and Zoom to fit. */
   framing: boolean
   /** The hover's grid of the places, null until the first is built (lib/graph-grid.ts, EA14c). */
   near: NearPlaces | null

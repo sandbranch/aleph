@@ -10,17 +10,15 @@ import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { dayHeading, monthHeading, present } from '@aleph/shared'
 import { pixelsDiffer } from './ink.js'
-import { gotoSection, launchWith } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn } from './workspace.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EC7).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const BRAVO = 'vf000000-0000-4000-a000-000000000001'
-const now = new Date()
+const now = new Date(NOW)
 
 const SOURCE = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -93,7 +91,7 @@ const TODAY = `${now.toLocaleDateString('en-GB', { weekday: 'long' })}, ${now.ge
 
 test.describe('views cross-fade', () => {
   test('section switches, Back and Forward arrive whole under a fade', async () => {
-    const ws = await launchWith(SOURCE)
+    const ws = await launch(SOURCE)
     try {
       const { page } = ws
       await gotoSection(page, 'Notebook')
@@ -110,7 +108,7 @@ test.describe('views cross-fade', () => {
   })
 
   test("the Calendar's next day fades in whole", async () => {
-    const ws = await launchWith(SOURCE)
+    const ws = await launch(SOURCE)
     try {
       const { page } = ws
       await gotoSection(page, 'Calendar')
@@ -126,7 +124,7 @@ test.describe('views cross-fade', () => {
   })
 
   test("a hoist runs no fade of the view, and its rows fade in under the title's morph", async () => {
-    const ws = await launchWith(SOURCE)
+    const ws = await launch(SOURCE)
     try {
       const { page } = ws
       await gotoSection(page, 'Notebook')
@@ -152,7 +150,7 @@ test.describe('views cross-fade', () => {
   // recorded nothing for the title to fly in from.
   test("a clone row's hoist flies its title in from the pill", async () => {
     const CLONE = 'vf000000-0000-4000-a000-000000000002'
-    const ws = await launchWith(SOURCE.replace('*** Charlie\n', `*** Charlie\n*** A node in two places\n${drawer(CLONE)}`).replace("****** Today's note\n", `****** Today's note\n****** [[id:${CLONE}][A node in two places]]\n`))
+    const ws = await launch(SOURCE.replace('*** Charlie\n', `*** Charlie\n*** A node in two places\n${drawer(CLONE)}`).replace("****** Today's note\n", `****** Today's note\n****** [[id:${CLONE}][A node in two places]]\n`))
     try {
       const { page } = ws
       /** The title's transform on each frame for 700 ms after a double click on `bullet`. */
@@ -194,7 +192,7 @@ test.describe('views cross-fade', () => {
   // The old view's picture holds the graph's canvas, a fixed child of the
   // main column, so the graph fades out as a view does (TASKS.md, 2026-10-18).
   test('a switch into the graph and out of it fades, and the graph’s own fade is its first build’s', async () => {
-    const ws = await launchWith(SOURCE)
+    const ws = await launch(SOURCE)
     try {
       const { page } = ws
       await gotoSection(page, 'Notebook')
@@ -228,7 +226,7 @@ test.describe('views cross-fade', () => {
   // nodes show there, which proves the graph reaches under the sidebar.
   test('the graph never shows over the sidebar while a fade runs', async () => {
     const many = Array.from({ length: 120 }, (_, i) => `**** Row ${i} [[id:${BRAVO}][Bravo one]]\n`).join('')
-    const ws = await launchWith(SOURCE.replace('*** Charlie\n', `*** Charlie\n${many}`))
+    const ws = await launch(SOURCE.replace('*** Charlie\n', `*** Charlie\n${many}`))
     try {
       const { page } = ws
       await gotoSection(page, 'Notebook')
@@ -281,7 +279,7 @@ test.describe('views cross-fade', () => {
   // The pictures draw above the whole window, Settings included, and its
   // frosted glass can't blur a picture of its own (TASKS.md, 2026-10-08).
   test('a switch under the Settings window runs no fade, and the window stays on top', async () => {
-    const ws = await launchWith(SOURCE)
+    const ws = await launch(SOURCE)
     try {
       const { page } = ws
       await gotoSection(page, 'Notebook')

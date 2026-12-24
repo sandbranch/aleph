@@ -13,6 +13,7 @@ import {
   configSplitRefused,
   slotEdit,
   type Split,
+  now,
 } from '@aleph/shared'
 import { madeUnderKnown } from '../../lib/child-tags.js'
 import { editAtKey } from '../../services/outline-edit.js'
@@ -105,7 +106,7 @@ export function useRowEnter(props: OutlineItemProps, fromShape: ReturnType<typeo
         // At the key (P4): the empty first row, where the window holds the
         // container's rows and a row made in it takes no tag.
         if (madeUnderKnown(item.block.id) === null) {
-          const at = Date.now()
+          const at = now()
           const madeId = newBlockId(at)
           const made = slotEdit({ ...item, placement }, heldList(item.block.id) ?? null, { blockId: madeId, placementId: crypto.randomUUID(), at }, hiddenIn)
           if (made !== null && editAtKey({ label: 'enter-split', ...made, primaryBlockId: item.block.id })) {
@@ -162,7 +163,7 @@ export function useRowEnter(props: OutlineItemProps, fromShape: ReturnType<typeo
         // A row a tag's Template gives rows to shows them where it opens as
         // it's made: the main process's way, which reads them.
         if (under !== null && takes !== undefined && (takes === null || takes.facts.children === 0 || isCollapsedKey(madePlacementId))) {
-          const at = Date.now()
+          const at = now()
           const madeId = newBlockId(at)
           const split: Split = {
             row: { ...item, placement },
@@ -213,6 +214,8 @@ export function useRowEnter(props: OutlineItemProps, fromShape: ReturnType<typeo
                 null,
                 parentBlockId,
                 generateKeyBetween(prevSibling?.placement.position ?? null, placement.position),
+                // The window may hold this row without its previous sibling (backlog #1945).
+                prevSibling === undefined ? { before: placement.position } : undefined,
               )
               await carryTask(created.block.id)
               // A selection from the start was cut out: the row keeps its tail.
@@ -238,12 +241,15 @@ export function useRowEnter(props: OutlineItemProps, fromShape: ReturnType<typeo
               newItem = await localDataService.createBlock(tail, null, item.block.id, generateKeyBetween(null, firstChildPos))
             } else {
               // No visible children — create as sibling after this block.
+              // The window may hold this row without its next sibling: the main
+              // process then picks the key between the two (backlog #1945).
               const nextSibling = siblings[selfIndex + 1]
               newItem = await localDataService.createBlock(
                 tail,
                 null,
                 parentBlockId,
                 generateKeyBetween(placement.position, nextSibling?.placement.position ?? null),
+                nextSibling === undefined ? { after: placement.position } : undefined,
               )
             }
             await carryTask(newItem.block.id)
@@ -363,7 +369,7 @@ export function useRowEnter(props: OutlineItemProps, fromShape: ReturnType<typeo
         takes !== undefined &&
         (takes === null || takes.facts.children === 0 || ids.every((m) => isCollapsedKey(m.placementId)))
       ) {
-        const at = Date.now()
+        const at = now()
         for (const m of ids) m.blockId = newBlockId(at)
         const made = linesEdit({
           row: { ...item, placement },
@@ -425,9 +431,14 @@ export function useRowEnter(props: OutlineItemProps, fromShape: ReturnType<typeo
             let lastNewItemId: string | null = null
             for (const [i, lineContent] of siblingContents.entries()) {
               const pos = generateKeyBetween(lowerBound, upperBound)
-              const created = await localDataService.createBlock(lineContent, null, parentBlockId, pos, marks.made[i] === true ? { origin: 'pasted' } : {})
+              // No next sibling in the window: the main process picks each key between the
+              // row made before and the real next sibling (backlog #1945).
+              const created = await localDataService.createBlock(lineContent, null, parentBlockId, pos, {
+                ...(marks.made[i] === true ? { origin: 'pasted' } : {}),
+                ...(nextSibling === undefined ? { after: lowerBound } : {}),
+              })
               lastNewItemId = created.block.id
-              lowerBound = pos
+              lowerBound = created.placement.position
             }
 
             if (lastNewItemId) ctx.requestFocus(lastNewItemId)

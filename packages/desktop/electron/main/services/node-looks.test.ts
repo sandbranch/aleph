@@ -20,7 +20,9 @@ import { createPropertyDefinition } from './property-definitions.js'
 import { getOrCreateTagBlock } from './tag-blocks.js'
 import { relinkAsset } from './asset-links.js'
 import { assetStorageStats } from './assets.js'
-import { getCoverPosition, nodeLookOf, setCoverPosition, setNodeCover, setNodeIcon, takesLook } from './node-looks.js'
+import { getCoverPosition, listNodeIcons, setCoverPosition, setNodeCover, setNodeIcon, takesLook } from './node-looks.js'
+import { partialIndexes, planOf, wholeScans } from '../db/whole-scans.js'
+import { counted } from '../../../test-support/counted.js'
 
 const STAMP = '[2026-12-16 Wed 09:00]'
 const PAGE = 'aa000000-0000-4000-a000-000000000001'
@@ -54,6 +56,12 @@ function withCtx<T>(fn: (ctx: Ctx, db: Database, dir: string) => T, source = SOU
   }
 }
 
+/** The look a node shows, as the window reads it with the node. */
+function shown(ctx: Ctx, id: string): { icon?: string; cover?: { path: string } } {
+  const { icon, cover } = getBlock(ctx, id)
+  return { ...(icon === undefined ? {} : { icon }), ...(cover === undefined ? {} : { cover }) }
+}
+
 /** The drawer of the heading holding `id`, in `text`. */
 function drawerOf(text: string, id: string): string {
   const at = text.indexOf(`:ID: ${id}\n`)
@@ -64,7 +72,7 @@ function drawerOf(text: string, id: string): string {
 describe("a node's icon and cover in the file", () => {
   it('reads :ICON: and :COVER: into the index, and a save writes them back as they were', () => {
     withCtx((ctx, db) => {
-      expect(nodeLookOf(db, PAGE)).toEqual({ icon: '🧭', cover: { path: 'assets/river-bend.jpg' } })
+      expect(shown(ctx, PAGE)).toEqual({ icon: '🧭', cover: { path: 'assets/river-bend.jpg' } })
       expect(getBlock(ctx, PAGE)).toMatchObject({ icon: '🧭', cover: { path: 'assets/river-bend.jpg' } })
       expect(getBlock(ctx, PLAIN).icon).toBeUndefined()
       const drawer = drawerOf(serializeWorkspace(db), PAGE)
@@ -72,11 +80,23 @@ describe("a node's icon and cover in the file", () => {
     })
   })
 
+  it('reads a node with no look in the statement that reads its block (#1868)', () => {
+    withCtx((ctx, db) => {
+      // A window asks for a block at each row it mounts: a read of its look of its own was one more statement a row.
+      const plain = counted(db, () => getBlock(ctx, PLAIN))
+      expect(plain.sources.filter((sql) => /\bicon\b/.test(sql))).toHaveLength(1)
+      expect(plain.result.icon).toBeUndefined()
+      const page = counted(db, () => getBlock(ctx, PAGE))
+      expect(page.sources.filter((sql) => sql.includes('SELECT icon, cover FROM blocks'))).toEqual([])
+      expect(page.result).toMatchObject({ icon: '🧭', cover: { path: 'assets/river-bend.jpg' } })
+    })
+  })
+
   it('keeps an icon written by hand on a tag in the file, and shows it nowhere', () => {
     const tag = 'aa000000-0000-4000-a000-000000000009'
     const source = SOURCE + heading('**', 'Tags', TAGS_BLOCK_ID) + heading('***', 'trip', tag, ':ICON: 🏕️\n')
     withCtx((ctx, db) => {
-      expect(nodeLookOf(db, tag)).toEqual({})
+      expect(shown(ctx, tag)).toEqual({})
       expect(getBlock(ctx, tag).icon).toBeUndefined()
       expect(drawerOf(serializeWorkspace(db), tag)).toContain(':ICON: 🏕️\n')
     }, source)
@@ -88,11 +108,11 @@ describe("setting a node's icon and cover", () => {
     withCtx((ctx, db) => {
       const before = getBlock(ctx, PLAIN).updatedAt
       setNodeIcon(ctx, PLAIN, '👋🏽')
-      expect(nodeLookOf(db, PLAIN)).toEqual({ icon: '👋🏽' })
+      expect(shown(ctx, PLAIN)).toEqual({ icon: '👋🏽' })
       expect(getBlock(ctx, PLAIN).updatedAt).toBeGreaterThanOrEqual(before)
       expect(drawerOf(serializeWorkspace(db), PLAIN)).toContain(':ICON: 👋🏽\n')
       setNodeIcon(ctx, PLAIN, null)
-      expect(nodeLookOf(db, PLAIN)).toEqual({})
+      expect(shown(ctx, PLAIN)).toEqual({})
       expect(drawerOf(serializeWorkspace(db), PLAIN)).not.toContain(':ICON:')
     })
   })
@@ -100,7 +120,7 @@ describe("setting a node's icon and cover", () => {
   it('sets a cover to a picture in assets/ and takes it away', () => {
     withCtx((ctx, db) => {
       setNodeCover(ctx, PLAIN, 'assets/meadow.webp')
-      expect(nodeLookOf(db, PLAIN)).toEqual({ cover: { path: 'assets/meadow.webp' } })
+      expect(shown(ctx, PLAIN)).toEqual({ cover: { path: 'assets/meadow.webp' } })
       expect(drawerOf(serializeWorkspace(db), PLAIN)).toContain(':COVER: [[file:assets/meadow.webp]]\n')
       setNodeCover(ctx, PLAIN, null)
       expect(drawerOf(serializeWorkspace(db), PLAIN)).not.toContain(':COVER:')
@@ -145,7 +165,32 @@ describe("setting a node's icon and cover", () => {
       }
       expect(takesLook(db, PDF)).toBe(true)
       setNodeIcon(ctx, PDF, '📄')
-      expect(nodeLookOf(db, PDF)).toEqual({ icon: '📄' })
+      expect(shown(ctx, PDF)).toEqual({ icon: '📄' })
+    })
+  })
+})
+
+describe('the nodes with an icon', () => {
+  // Every window reads them at its first paint and at each change of a look
+  // (`list_node_icons`): a read of `blocks` whole at every launch, for the
+  // few rows that have one, before migration v65's index (#1868).
+  it('are listed from the index of the rows with one, reading no large table whole', () => {
+    withCtx((ctx, db) => {
+      setNodeIcon(ctx, PLAIN, '👋🏽')
+      const { result, sources } = counted(db, () => listNodeIcons(db))
+      expect(result).toEqual(
+        expect.arrayContaining([
+          { id: PAGE, icon: '🧭' },
+          { id: PLAIN, icon: '👋🏽' },
+        ]),
+      )
+      expect(result).toHaveLength(2)
+      const list = sources.filter((sql) => sql.includes('icon IS NOT NULL'))
+      expect(list).toHaveLength(1)
+      const sql = list[0] ?? ''
+      const plan = planOf(db, sql, [])
+      expect(plan.join('\n')).toContain('idx_blocks_icon')
+      expect(wholeScans(sql, plan, partialIndexes(db))).toEqual([])
     })
   })
 })
@@ -154,7 +199,7 @@ describe("a cover's file", () => {
   it('follows a rename of its file, in the index and the drawer', () => {
     withCtx((ctx, db) => {
       relinkAsset(ctx, 'assets/river-bend.jpg', 'assets/river-at-dusk.jpg')
-      expect(nodeLookOf(db, PAGE).cover).toEqual({ path: 'assets/river-at-dusk.jpg' })
+      expect(shown(ctx, PAGE).cover).toEqual({ path: 'assets/river-at-dusk.jpg' })
       expect(drawerOf(serializeWorkspace(db), PAGE)).toContain(':COVER: [[file:assets/river-at-dusk.jpg]]\n')
     })
   })

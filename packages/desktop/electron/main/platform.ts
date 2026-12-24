@@ -8,7 +8,9 @@
 // window or app objects until called, so a worker can import it.
 
 import { execFile, execFileSync, spawn } from 'node:child_process'
-import { hostname } from 'node:os'
+import { existsSync, readdirSync } from 'node:fs'
+import { homedir, hostname } from 'node:os'
+import { join } from 'node:path'
 
 export const IS_MAC = process.platform === 'darwin'
 export const IS_WINDOWS = process.platform === 'win32'
@@ -193,4 +195,54 @@ export function downloadByReading(...files: string[]): void {
   })
   child.once('close', done)
   child.unref()
+}
+
+/**
+ * The systems Aleph looks for Claude Desktop's settings on: the Mac, where
+ * its path was checked. Windows joins once the paths `windowsClaudeFolder`
+ * reads are checked on a Windows machine (docs/plans/claude-desktop-setup.md,
+ * part 3); until then Settings shows no row for Claude Desktop there.
+ */
+const CLAUDE_DESKTOP_CHECKED: ReadonlySet<NodeJS.Platform> = new Set(['darwin'])
+
+/**
+ * Claude Desktop's settings folder on Windows: `%APPDATA%\Claude`, or the
+ * Microsoft Store build's own copy under
+ * `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming\Claude` when
+ * that one exists (a user's report, the plan's Sources). Null with neither
+ * variable set.
+ */
+export function windowsClaudeFolder(env: NodeJS.ProcessEnv): string | null {
+  const local = env['LOCALAPPDATA']
+  if (local !== undefined && local !== '') {
+    const packages = join(local, 'Packages')
+    let names: string[] = []
+    try {
+      names = readdirSync(packages).filter((name) => name.startsWith('Claude_'))
+    } catch {
+      // why: no Packages folder, so no Store build; the roaming folder stands.
+    }
+    for (const name of names.sort()) {
+      const store = join(packages, name, 'LocalCache', 'Roaming', 'Claude')
+      if (existsSync(store)) return store
+    }
+  }
+  const roaming = env['APPDATA']
+  return roaming !== undefined && roaming !== '' ? join(roaming, 'Claude') : null
+}
+
+/**
+ * Where Aleph looks for Claude Desktop's settings folder: on the Mac in
+ * Application Support; on Windows the folder `windowsClaudeFolder` finds,
+ * once checked there; nowhere on Linux, where Claude has no official build.
+ * `ALEPH_CLAUDE_DESKTOP_DIR` stands in for it on every system, so a test
+ * never meets the real one. Whether the folder exists is the caller's
+ * check: none, and Settings shows no row for Claude Desktop.
+ */
+export function claudeDesktopFolder(platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env, home: string = homedir()): string | null {
+  const standIn = env['ALEPH_CLAUDE_DESKTOP_DIR']
+  if (standIn !== undefined && standIn !== '') return standIn
+  if (!CLAUDE_DESKTOP_CHECKED.has(platform)) return null
+  if (platform === 'win32') return windowsClaudeFolder(env)
+  return join(home, 'Library', 'Application Support', 'Claude')
 }

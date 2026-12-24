@@ -3,26 +3,27 @@
 // selection holding one do nothing and ring the bell. A year's or a month's
 // page takes no row by hand: a paste there rings too. A day stays where rows
 // go, and a day's row still drags to another day. The main process refuses
-// such a move too (`assertCalendarStays`, calendar-stays.test.ts).
+// such a move too (`assertCalendarStays`, calendar-stays.test.ts). A year or
+// a month takes no delete either (#1871): its menu leaves Delete off, and
+// Backspace or a cut on it selected ring and change nothing, while a day's
+// menu still offers Delete.
 
 import { expect, test } from '@playwright/test'
-import { launchWith, workspaceText, type Workspace } from './workspace.js'
+import { launchOn, workspaceText, type Workspace } from './workspace.js'
 import type { Locator, Page } from 'playwright'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { present } from '@aleph/shared'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const pad = (n: number) => String(n).padStart(2, '0')
 
 // This month's 10th and 12th, and the 5th of another month of the same year.
-const now = new Date()
+const now = new Date(NOW)
 const y = now.getFullYear()
 const m = now.getMonth() + 1
 const other = m === 12 ? 11 : m + 1
@@ -80,10 +81,26 @@ async function noDrag(page: Page): Promise<void> {
   await expect(page.locator('.is-drag-source, .outliner-dnd-indicator, .outliner-dnd-drop-on')).toHaveCount(0)
 }
 
-const bell = (row: Locator) => expect(row).toHaveAttribute('data-bell', '')
+/**
+ * Presses `key` and waits for the bell on `row`. The bell lasts 320 ms, so a
+ * stall longer than that between the key and the first look would miss it:
+ * the row is watched from before the key.
+ */
+async function rings(page: Page, row: Locator, key: string): Promise<void> {
+  await row.evaluate((el) => {
+    el.removeAttribute('data-rang')
+    new MutationObserver((_, watch) => {
+      if (!el.hasAttribute('data-bell')) return
+      el.setAttribute('data-rang', '')
+      watch.disconnect()
+    }).observe(el, { attributeFilter: ['data-bell'] })
+  })
+  await page.keyboard.press(key)
+  await expect(row).toHaveAttribute('data-rang', '')
+}
 
 test('on a month’s page a day takes no drag, and a day’s row still moves to another day', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await openMonth(page)
@@ -118,7 +135,7 @@ test('on a month’s page a day takes no drag, and a day’s row still moves to 
 })
 
 test('on a year’s page a month dragged into a day takes no drag, and nothing moves', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await openYear(page)
@@ -138,7 +155,7 @@ test('on a year’s page a month dragged into a day takes no drag, and nothing m
 })
 
 test('on a year’s page a row dragged to the nest line of a collapsed month shows the not-allowed line, and nothing moves', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await openYear(page)
@@ -164,7 +181,7 @@ test('on a year’s page a row dragged to the nest line of a collapsed month sho
 })
 
 test('Tab, Cmd+Shift+↓ and a paste on a selected day ring and change nothing; so do a paste and Enter on a month’s page', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await openMonth(page)
@@ -175,27 +192,23 @@ test('Tab, Cmd+Shift+↓ and a paste on a selected day ring and change nothing; 
     const before = await settled(ws)
 
     // Tab would put the 12th under the 10th.
-    await page.keyboard.press('Tab')
-    await bell(twelfth)
+    await rings(page, twelfth, 'Tab')
     expect(await settled(ws)).toBe(before)
 
     // Cmd+Shift+↑ would put the 12th before the 10th; ↓ on the 10th after the 12th.
-    await page.keyboard.press('ControlOrMeta+Shift+ArrowUp')
-    await bell(twelfth)
+    await rings(page, twelfth, 'ControlOrMeta+Shift+ArrowUp')
     expect(await settled(ws)).toBe(before)
     const tenth = dayRow(page, 10)
     await tenth.locator('.calendar-label').click({ modifiers: ['ControlOrMeta'] })
     await twelfth.locator('.calendar-label').click({ modifiers: ['ControlOrMeta'] })
     await expect(page.locator('.outline-item-row.is-selected')).toHaveCount(1)
     await expect(tenth).toHaveClass(/is-selected/u)
-    await page.keyboard.press('ControlOrMeta+Shift+ArrowDown')
-    await bell(tenth)
+    await rings(page, tenth, 'ControlOrMeta+Shift+ArrowDown')
     expect(await settled(ws)).toBe(before)
 
     // A paste after the selected day would land under the month.
     await ws.app.evaluate(({ clipboard }, t) => clipboard.writeText(t), 'pasted by hand')
-    await page.keyboard.press('ControlOrMeta+v')
-    await bell(tenth)
+    await rings(page, tenth, 'ControlOrMeta+v')
     expect(await settled(ws)).not.toContain('pasted by hand')
 
     // Nothing selected and nothing focused: the end of the month's page.
@@ -214,6 +227,37 @@ test('Tab, Cmd+Shift+↓ and a paste on a selected day ring and change nothing; 
     const after = await settled(ws)
     expect(after).not.toContain('pasted by hand')
     expect(after).toBe(before)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('a month takes no delete: its menu leaves Delete off, and Backspace or a cut on it selected ring and change nothing (#1871)', async () => {
+  const ws = await launch(ORG)
+  const { page } = ws
+  const deleteItem = page.locator('.block-context-menu-item', { hasText: 'Delete block' })
+  try {
+    // A day goes with its rows, as a page does: its menu offers Delete.
+    await openMonth(page)
+    await dayRow(page, 10).locator('.calendar-label').click({ button: 'right' })
+    await expect(deleteItem).toBeEnabled()
+    await page.keyboard.press('Escape')
+
+    await openYear(page)
+    const month = calendarRow(page, new RegExp(present(MONTHS[m - 1])))
+    await month.locator('.calendar-label').click({ button: 'right' })
+    await expect(deleteItem).toBeDisabled()
+    await page.keyboard.press('Escape')
+    await expect(deleteItem).toHaveCount(0)
+
+    await month.locator('.calendar-label').click({ modifiers: ['ControlOrMeta'] })
+    await expect(month).toHaveClass(/is-selected/u)
+    const before = await settled(ws)
+    await rings(page, month, 'Backspace')
+    expect(await settled(ws)).toBe(before)
+    await rings(page, month, 'ControlOrMeta+x')
+    expect(await settled(ws)).toBe(before)
+    await expect(month).toBeVisible()
   } finally {
     await ws.close()
   }

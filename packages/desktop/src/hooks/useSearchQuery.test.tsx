@@ -78,3 +78,54 @@ describe('useSearchQuery, when its read fails', () => {
     expect(result.current.q.query).toBeNull()
   })
 })
+
+// A node on screen twice at once, a pin in the sidebar that is also a row of
+// the page a launch reopens, reads its query once (backlog #1637).
+describe('useSearchQuery, for a node on screen twice', () => {
+  function twoRows() {
+    return renderHook(() => ({ pin: useSearchQuery('search-1'), row: useSearchQuery('search-1'), bump: useDataVersion().bump }), { wrapper })
+  }
+
+  it('reads the query once while the first read waits for its answer', async () => {
+    let answer: (q: SearchQuery) => void = () => {}
+    getQuery.mockResolvedValue(ONE).mockReturnValueOnce(
+      new Promise((resolve) => {
+        answer = resolve
+      }),
+    )
+    const { result } = twoRows()
+    await act(async () => {
+      answer(ONE)
+    })
+    await waitFor(() => {
+      expect(result.current.row.query).toEqual(ONE)
+    })
+    expect(result.current.pin.query).toEqual(ONE)
+    expect(getQuery).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads it again once the query changed, for both rows', async () => {
+    const TWO: SearchQuery = { filter: null, limit: 10 }
+    // The first read answers last, with the query from before the change.
+    let late: (q: SearchQuery) => void = () => {}
+    getQuery.mockResolvedValue(TWO).mockReturnValueOnce(
+      new Promise((resolve) => {
+        late = resolve
+      }),
+    )
+    const { result } = twoRows()
+    act(() => {
+      result.current.bump(['search:search-1'])
+    })
+    await waitFor(() => {
+      expect(result.current.row.query).toEqual(TWO)
+    })
+    expect(result.current.pin.query).toEqual(TWO)
+    expect(getQuery).toHaveBeenCalledTimes(2)
+    await act(async () => {
+      late(ONE)
+    })
+    expect(result.current.row.query).toEqual(TWO)
+    expect(result.current.pin.query).toEqual(TWO)
+  })
+})

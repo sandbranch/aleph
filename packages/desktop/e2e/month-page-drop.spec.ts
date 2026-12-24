@@ -4,22 +4,20 @@
 // refuses a drop under Calendar itself in the continuous calendar (VZ2).
 
 import { expect, test } from '@playwright/test'
-import { launchWith, workspaceText } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { launchOn, workspaceText } from './workspace.js'
 import { present } from '@aleph/shared'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EB6).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const pad = (n: number) => String(n).padStart(2, '0')
 
 // Two days of one month, whatever today is: the 10th and the 12th.
-const now = new Date()
+const now = new Date(NOW)
 const y = now.getFullYear()
 const m = now.getMonth() + 1
 const day = (d: number) => `${y}-${pad(m)}-${pad(d)} ${String(DAYS[new Date(y, m - 1, d).getDay()])}`
@@ -38,7 +36,7 @@ ${drawer('00000000-0000-0000-0000-000000000003')}*** ${y}
 `
 
 test('on a month’s page a row dragged between two days stays in its day', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     // The month's page, from today's crumbs.

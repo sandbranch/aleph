@@ -4,6 +4,8 @@
 // (`2026-09-25 Friday`, calendar-names.ts), so every surface that shows a
 // day, in the renderer or the main process, names it through this.
 
+import { nowDate } from './clock.js'
+
 export const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 export const MONTH_NAMES = [
   'January', 'February', 'March', 'April', 'May', 'June',
@@ -23,5 +25,5 @@ export function formatDayLabel(dayNum: number, monthName: string, year: number, 
   const date = new Date(year, monthIndex, dayNum)
   const weekday = DAY_NAMES[date.getDay()]
   const name = `${String(weekday)}, ${dayNum} ${monthName}`
-  return withYear === 'other-years' && year !== new Date().getFullYear() ? `${name} ${year}` : name
+  return withYear === 'other-years' && year !== nowDate().getFullYear() ? `${name} ${year}` : name
 }

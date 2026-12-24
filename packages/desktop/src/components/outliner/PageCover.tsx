@@ -6,6 +6,7 @@ import { useCoverActions } from '../../hooks/useCoverActions.js'
 import { useCoverPosition } from '../../hooks/useCoverPosition.js'
 import { useDismiss } from '../../hooks/useDismiss.js'
 import { COVER_CENTRE, coverOverflow, draggedCoverY, keptCoverY } from '../../lib/cover-position.js'
+import { useHistoryInView } from '../../contexts/HistoryContext.js'
 import { useInSidePane } from '../../contexts/SidePaneContext.js'
 import { useProvideActions } from '../../lib/action-registry.js'
 import { assetUrl } from '../../lib/render-links.js'
@@ -178,13 +179,19 @@ function CoverReposition({ y, onMove, onSave, onCancel }: { y: number; onMove: (
   )
 }
 
+/** Whether the page's cover is the user's to change; a past version in view takes no change (#1904): no tools, no drag, no drop. */
+function useCoverEditable(blockId: string, kind: string | null | undefined): boolean {
+  const inPast = useHistoryInView()
+  return !ANCHOR_BLOCK_IDS.has(blockId) && kind !== 'code' && !inPast
+}
+
 /** The cover at a page's top, when it has one; its place, the room above the page's first line, when it has none. */
 export function PageCover({ blockId }: { blockId: string }) {
   const { block } = useBlock(blockId)
   const actions = useCoverActions()
   const bleed = useMainBleed()
   const path = block?.cover?.path ?? null
-  const editable = !ANCHOR_BLOCK_IDS.has(blockId) && block?.kind !== 'code'
+  const editable = useCoverEditable(blockId, block?.kind)
   const position = useCoverPosition(blockId, path)
   // Reposition's place while it works, for the picture it began on: another picture ends it.
   const [moving, setMoving] = useState<{ path: string; y: number } | null>(null)

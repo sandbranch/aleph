@@ -5,17 +5,15 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { dayHeading, monthHeading } from '@aleph/shared'
-import { gotoSection, launchWith } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn } from './workspace.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EC7).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const OTAVIO = 'sr000000-0000-4000-a000-000000000001'
-const now = new Date()
+const now = new Date(NOW)
 
 const SOURCE = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -45,7 +43,7 @@ const titles = (page: Page) => page.locator('.hoist-title')
 const otavioLink = (page: Page) => page.locator(`${MAIN} .inline-link`, { hasText: 'Otavio Sampaio' }).first()
 
 test('the Notebook returns to its own view of a node a link opened from the Library', async () => {
-  const ws = await launchWith(TWO_PLACES)
+  const ws = await launch(TWO_PLACES)
   try {
     const { page } = ws
     await gotoSection(page, 'Notebook')
@@ -81,7 +79,7 @@ test('the Notebook returns to its own view of a node a link opened from the Libr
 // answer of 2026-10-28, which replaced the one of 2026-10-08 for such a
 // node); Back returns to today.
 test('a link to a tagged node opens it with no path, and Back returns to today', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     const { page } = ws
     await gotoSection(page, 'Calendar')

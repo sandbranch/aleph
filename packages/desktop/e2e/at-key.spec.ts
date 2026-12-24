@@ -7,100 +7,21 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { gotoSection, invokedCalls, launchWith, tapInvokes, workspaceFiles, type Workspace } from './workspace.js'
-import { madeAt } from '../test-support/org-headings.js'
-
-const STAMP = '[2026-10-26 Mon 09:00]'
-const { drawer } = madeAt(STAMP)
-
-const SOURCE = `* Root
-${drawer('00000000-0000-0000-0000-000000000001')}** Home
-${drawer('00000000-0000-0000-0000-000000000008')}*** Alpha
-*** Bravo
-**** b1
-**** b2
-*** Charlie
-*** Delta
-*** Echo
-*** TODO Foxtrot
-`
-
-/** Runs in the page: the open outline as indented lines, a task with its box. */
-function readOutline(): string[] {
-  const lines: string[] = []
-  for (const row of document.querySelectorAll<HTMLElement>('.outline-item-row[data-placement-id]')) {
-    if (getComputedStyle(row).visibility === 'hidden') continue
-    let depth = 0
-    for (let el = row.parentElement; el; el = el.parentElement) if (el.classList.contains('outline-item-children')) depth++
-    const editor = row.querySelector('.block-editor-input, .pill-widget')
-    const box = row.querySelector('.task-checkbox')
-    const mark = box === null ? '' : box.classList.contains('is-done') ? '[done] ' : '[todo] '
-    lines.push('  '.repeat(depth) + mark + (editor?.textContent ?? '').replace(/\u200B/g, ''))
-  }
-  return lines
-}
-
-/**
- * The outline in the first frame after `key`, read from a capture listener
- * that waits for the frame, then the outline once the answer has landed.
- * `read` reads it (`readOutline`, or `readTagged` with each row's tags).
- */
-async function firstFrameAndAfter(page: Page, key: string, read: () => string[] = readOutline): Promise<{ first: string[]; after: string[] }> {
-  await page.evaluate(`window.__readOutline = ${read.toString()}`)
-  await page.evaluate((key) => {
-    const w = window as unknown as { __first: string[] | null; __readOutline: () => string[] }
-    w.__first = null
-    const name = key.split('+').at(-1)
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== name) return
-      document.removeEventListener('keydown', onKey, true)
-      requestAnimationFrame(() => { w.__first = w.__readOutline() })
-    }
-    document.addEventListener('keydown', onKey, true)
-  }, key)
-  await page.keyboard.press(key)
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __first: string[] | null }).__first)).not.toBeNull()
-  const first = await page.evaluate(() => (window as unknown as { __first: string[] }).__first)
-  await page.waitForTimeout(600)
-  return { first, after: await page.evaluate(read) }
-}
-
-const exactly = (text: string) => new RegExp(`^${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\u200B?$`)
-const editorOf = (page: Page, text: string) =>
-  page
-    .locator('.outline-item-row[data-placement-id]')
-    .filter({ has: page.locator('.block-editor-input', { hasText: exactly(text) }) })
-    .first()
-    .locator('.block-editor-input')
-    .first()
-
-async function caretAtEnd(page: Page, text: string) {
-  await editorOf(page, text).click()
-  await page.evaluate(() => {
-    const inPage = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error('expected a value'); return v }
-    const el = document.activeElement as HTMLElement
-    const range = document.createRange()
-    range.selectNodeContents(el)
-    range.collapse(false)
-    const sel = inPage(window.getSelection())
-    sel.removeAllRanges()
-    sel.addRange(range)
-  })
-  // The caret settles: what the row's next gesture needs is read ahead.
-  await page.waitForTimeout(250)
-}
-
-async function withHome(fn: (page: Page, ws: Workspace) => Promise<void>) {
-  const ws = await launchWith(SOURCE)
-  try {
-    await gotoSection(ws.page, 'Notebook')
-    await editorOf(ws.page, 'Bravo').click()
-    await ws.page.keyboard.press('ControlOrMeta+ArrowDown')
-    await ws.page.waitForTimeout(300)
-    await fn(ws.page, ws)
-  } finally {
-    await ws.close()
-  }
-}
+import { exactly } from './rows.js'
+import {
+  STAMP,
+  backspaceEmptied,
+  caretAtEnd,
+  drawer,
+  editorOf,
+  firstFrameAndAfter,
+  focusMark,
+  pillOf,
+  readCaret,
+  readOutline,
+  withHome,
+  withPills,
+} from './at-key-frames.js'
 
 test.describe('a row gesture at its key', () => {
   test('Tab and Shift+Tab: the first frame shows the move, and nothing moves after', async () => {
@@ -188,9 +109,30 @@ test.describe('a row gesture at its key', () => {
       await caretAtEnd(page, 'Charlie')
       await page.keyboard.press('Enter')
       await page.waitForTimeout(400)
-      const gone = await firstFrameAndAfter(page, 'Backspace')
-      expect(gone.first.filter((l) => l.trim() === '')).toEqual([])
+      const gone = await firstFrameAndAfter(page, 'Backspace', readCaret)
+      expect(gone.first.filter((l) => l.replace(/ \[caret \d+ of \d+\]$/, '').trim() === '')).toEqual([])
+      // The caret at the end of the row above, in the same frame (#1927).
+      expect(gone.first.filter((l) => l.includes('[caret'))).toEqual(['Charlie [caret 7 of 7]'])
       expect(gone.after).toEqual(gone.first)
+    })
+  })
+
+  test('Backspace on the first row under the title, or on an empty row it keeps, lands the caret above in the same frame', async () => {
+    await withHome(async (page) => {
+      // Under a hoisted node, the title takes the caret at its end (#1941).
+      await caretAtEnd(page, 'Bravo')
+      await page.keyboard.press('ControlOrMeta+.')
+      await expect(page.locator('.hoist-title')).toHaveText(['Bravo'])
+      const gone = await backspaceEmptied(page, 'b1')
+      expect(gone.first.filter((l) => l.trim() === '')).toEqual([])
+      expect(gone.first.filter(focusMark)).toEqual(['title Bravo [caret 5 of 5]'])
+      expect(gone.after).toEqual(gone.first)
+      // Back on Home, a row with rows stays, and the caret leaves it at the key.
+      await page.keyboard.press('ControlOrMeta+Shift+.')
+      const kept = await backspaceEmptied(page, 'Bravo')
+      expect(kept.first.filter((l) => l.trim() === '')).toEqual([''])
+      expect(kept.first.filter(focusMark)).toEqual(['Alpha [caret 5 of 5]'])
+      expect(kept.after).toEqual(kept.first)
     })
   })
 
@@ -721,15 +663,6 @@ async function caretInside(page: Page, text: string, offset: number) {
   await page.waitForTimeout(250)
 }
 
-/** A field's row under Fields: a binding, drawn as its definition's pill. */
-const pillOf = (page: Page, text: string) =>
-  page
-    .locator('.app-main .outline-item-row[data-placement-id]')
-    .filter({ has: page.locator('.pill-widget', { hasText: exactly(text) }) })
-    .first()
-    .locator('.pill-widget')
-    .first()
-
 /** The caret after a field's pill, focused with no click (a click opens its node). */
 async function caretAfterPill(page: Page, text: string) {
   await pillOf(page, text).focus()
@@ -875,33 +808,37 @@ test.describe('a configuration row at its key', () => {
 
 // A row drawn as a pill rings too (backlog, Performance, 2026-11-20): its
 // bell rang from the row's editor, which a pill row doesn't draw, so every
-// refusal on one was silent. Pinned has two places in Home, so each row is
-// its pill (decision 9), and Tab on the first has no row to go under.
-const PINNED = 'pn000000-0000-4000-a000-000000000001'
-const PILLS = `* Root
-${drawer('00000000-0000-0000-0000-000000000001')}** Home
-${drawer('00000000-0000-0000-0000-000000000008')}*** [[id:${PINNED}][Pinned]]
-${drawer('pn000000-0000-4000-a000-000000000011')}*** Alpha
-*** [[id:${PINNED}][Pinned]]
-${drawer('pn000000-0000-4000-a000-000000000012')}** Library
-${drawer('00000000-0000-0000-0000-000000000002')}*** Pinned
-${drawer(PINNED)}`
-
+// refusal on one was silent. Tab on the first of Pinned's two pills has no
+// row to go under (`withPills`).
 test.describe('a pill row at its key', () => {
   test('Tab on a pill first in its list rings in the key frame, with no call made', async () => {
-    const ws = await launchWith(PILLS)
-    try {
-      await gotoSection(ws.page, 'Notebook')
-      await expect(pillOf(ws.page, 'Pinned')).toBeVisible()
-      await pillOf(ws.page, 'Pinned').focus()
-      await ws.page.waitForTimeout(250)
-      const before = await ws.page.evaluate(readOutline)
-      const { bell, calls } = await bellAtKey(ws.page, ws, 'Tab')
+    await withPills('Alpha', async (page, ws) => {
+      await pillOf(page, 'Pinned').focus()
+      await page.waitForTimeout(250)
+      const before = await page.evaluate(readOutline)
+      const { bell, calls } = await bellAtKey(page, ws, 'Tab')
       expect(bell).toBe(true)
       expect(calls).toEqual([])
-      expect(await ws.page.evaluate(readOutline)).toEqual(before)
-    } finally {
-      await ws.close()
-    }
+      expect(await page.evaluate(readOutline)).toEqual(before)
+    })
+  })
+
+  // Backspace on an emptied row under a pill gives the pill its focus at its right slot in the
+  // key's frame, the row gone or kept: it waited for the focus keeper, or a kept row kept it (#1941).
+  test('Backspace on an emptied row under a pill takes the row, the pill at its right slot in the same frame', async () => {
+    await withPills('Alpha', async (page) => {
+      const gone = await backspaceEmptied(page, 'Alpha')
+      expect(gone.first.filter(focusMark)).toEqual(['Pinned [pill caretRight]'])
+      expect(gone.after).toEqual(gone.first)
+    })
+  })
+
+  test('Backspace on an emptied row with a note under a pill keeps it, the pill at its right slot in the same frame', async () => {
+    await withPills('Alpha\na note under it', async (page) => {
+      const kept = await backspaceEmptied(page, 'Alpha')
+      expect(kept.first.filter((l) => l.trim() === '')).toEqual([''])
+      expect(kept.first.filter(focusMark)).toEqual(['Pinned [pill caretRight]'])
+      expect(kept.after).toEqual(kept.first)
+    })
   })
 })

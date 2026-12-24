@@ -9,16 +9,19 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { CLOCK_OFFSET_KEY, setClockOffset } from '@aleph/shared'
 import { rejectingThread, restartingThread } from './threads.js'
 
 interface Ask {
   id: number
   exit?: boolean
   hold?: boolean
+  offset?: boolean
 }
 interface Reply {
   id: number
   done: true
+  offset?: unknown
 }
 
 let scratch: string
@@ -36,10 +39,11 @@ function workerPath(): string {
   writeFileSync(
     path,
     [
-      "import { parentPort } from 'node:worker_threads'",
+      "import { parentPort, workerData } from 'node:worker_threads'",
       "parentPort.on('message', (ask) => {",
       '  if (ask.exit) process.exit(3)',
-      '  if (!ask.hold) parentPort.postMessage({ id: ask.id, done: true })',
+      `  if (ask.offset) parentPort.postMessage({ id: ask.id, done: true, offset: workerData?.${CLOCK_OFFSET_KEY} })`,
+      '  else if (!ask.hold) parentPort.postMessage({ id: ask.id, done: true })',
       '})',
     ].join('\n'),
   )
@@ -71,7 +75,7 @@ describe('a rejecting thread', () => {
 describe('a restarting thread', () => {
   it('answers the asks waiting at a stop null at once, and starts no thread after', async () => {
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
-    const thread = restartingThread<Ask, Reply>({ name: 'test', workerPath: workerPath(), workerData: null })
+    const thread = restartingThread<Ask, Reply>({ name: 'test', workerPath: workerPath(), workerData: {} })
     expect(await thread.ask((id) => ({ id }))).toEqual({ id: 1, done: true })
     const held = thread.ask((id) => ({ id, hold: true }))
     thread.stop()
@@ -80,5 +84,21 @@ describe('a restarting thread', () => {
     expect(await thread.ask((id) => ({ id }))).toBeNull()
     // A stop is no failure to log.
     expect(logged).not.toHaveBeenCalled()
+  })
+})
+
+describe('the clock of a thread', () => {
+  it("is handed the main process's offset in its data, by either family", async () => {
+    setClockOffset(-86_400_000)
+    const rejecting = rejectingThread<Ask, Reply>({ name: 'test', workerPath: workerPath(), closed: 'closed' })
+    const restarting = restartingThread<Ask, Reply>({ name: 'test', workerPath: workerPath(), workerData: { indexPath: 'unused' } })
+    try {
+      expect((await rejecting.ask((id) => ({ id, offset: true }))).offset).toBe(-86_400_000)
+      expect((await restarting.ask((id) => ({ id, offset: true })))?.offset).toBe(-86_400_000)
+    } finally {
+      setClockOffset(0)
+      rejecting.stop()
+      restarting.stop()
+    }
   })
 })

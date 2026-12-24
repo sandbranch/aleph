@@ -6,10 +6,9 @@
 // moment, Block created the block's own; an option is named by its link;
 // anything else is the text. A field set by a variable takes no default.
 
-import { present } from '@aleph/shared'
+import { present, now as clockNow } from '@aleph/shared'
 import { formatDateValue, picksNodes, readValuesMode, resolveSystemVariable, systemVariable, type PrimitiveType } from '@aleph/shared'
 import type { Ctx } from './context.js'
-import { nowMs } from './context.js'
 import { statement } from '../db/statements.js'
 import { addPropertyValue } from './block-properties.js'
 import { setDatePropertyValue } from './date-values.js'
@@ -89,7 +88,7 @@ function writeDefault(ctx: Ctx, r: ReturnType<typeof reads>, at: { blockId: stri
 
 /** Writes the defaults `tag` brings to `blockId`; the ids of the values written. */
 export function applyFieldDefaults(ctx: Ctx, blockId: string, tag: string): string[] {
-  const now = nowMs()
+  const now = clockNow()
   const r = reads(ctx)
   const written: string[] = []
   for (const propertyId of new Set(effectiveFieldIds(ctx.db, tag))) {
@@ -144,7 +143,7 @@ export function fillFieldDefault(ctx: Ctx, propertyId: string): string[] {
   ctx.db.transaction(() => {
     const fill = blocksToFill(ctx, propertyId)
     if (fill === null) return
-    const now = nowMs()
+    const now = clockNow()
     const r = reads(ctx)
     for (const blockId of fill.blocks) {
       const id = writeDefault(ctx, r, { blockId, propertyId }, fill.def, now)

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { now as clockNow } from '@aleph/shared/clock'
 
 // The opening card's clock (EA15d, docs/plans/ea15d-waiting-screens.md,
 // §4.1): how long the card has waited, from the first `opening` status this
@@ -35,13 +36,13 @@ export function useOpeningClock(line: string): OpeningClock {
   const [clock, setClock] = useState<{ line: string | null; ran: number; still: number }>({ line: null, ran: 0, still: 0 })
 
   useEffect(() => {
-    since.current = { line, at: Date.now() }
+    since.current = { line, at: clockNow() }
   }, [line])
 
   useEffect(() => {
-    const start = Date.now()
+    const start = clockNow()
     const timer = window.setInterval(() => {
-      const now = Date.now()
+      const now = clockNow()
       const from = since.current ?? { line: null, at: start }
       setClock({ line: from.line, ran: now - start, still: now - from.at })
     }, TICK_MS)

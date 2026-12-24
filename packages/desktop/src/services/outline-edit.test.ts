@@ -5,8 +5,9 @@
 // stand-in that can answer or refuse, and the landing a spy bridge.
 
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { LONG_WRITE_CANCELLED, type BlockWithPlacement, type OutlineEdit, type OutlineOp } from '@aleph/shared'
+import { LONG_WRITE_CANCELLED, type BlockWithPlacement, type OutlineEdit, type OutlineOp, type RelabelReceipt, type TextOp } from '@aleph/shared'
 import { setBumpBridge, type LandingBridge } from './data-version-bridge.js'
+import { recordingService } from '../../test-support/recording-service.js'
 import { historyStore } from './history/history-store.js'
 import { editAtKey, replayAtKey } from './outline-edit.js'
 
@@ -220,5 +221,95 @@ describe('an undo or a redo replayed at the key', () => {
     expect(bridge.settleEdit).toHaveBeenCalledWith(7, false)
     expect(refused).toHaveBeenCalledOnce()
     expect(mocks.bell).toHaveBeenCalledOnce()
+  })
+
+  // Backlog #1958: a row taken away with its rows comes back with them in the undo's commit.
+  it('lands the undo of a row taken away with its rows with the lists under it, which mount in its commit', async () => {
+    const under = new Map([['a', [row('a1')]]])
+    bridge.editRows.mockReturnValue(new Map([['p-a', row('a')]]))
+    editAtKey({ label: 'delete-block', edit: { ops: [{ kind: 'trash', blockId: 'a', placementId: 'p-a', parentId: 'parent' }] }, primaryBlockId: 'a', under })
+    await flush()
+    bridge.landEdit.mockClear()
+    await historyStore.undo()
+    expect(bridge.landEdit).toHaveBeenCalledOnce()
+    const [ops, lists, options] = bridge.landEdit.mock.calls[0] as [OutlineOp[], Map<string, BlockWithPlacement[]>, { keep?: string[] }]
+    expect(ops).toEqual([{ kind: 'restore', blockId: 'a', placementId: 'p-a', parentId: 'parent', position: 'a0' }])
+    expect([...lists]).toEqual([['a', [row('a1')]]])
+    expect(options.keep).toEqual(['a'])
+  })
+})
+
+// Backlog #1837: a text written at the key relabels in the main process, and
+// the edit's answer carries what its labels changed. The step keeps it, so its
+// undo puts back exactly that, the main process's way (`apply-command.ts`),
+// never at the key, which would relabel from the names alone. One whose labels
+// changed nothing undoes at the key with the labels kept, and its redo learns
+// what they changed. Each of the three texts made at the key.
+describe('the labels a text made at the key moved', () => {
+  const RECEIPT: RelabelReceipt = {
+    blockId: 'a',
+    content: 'Rate',
+    texts: [{ id: 'm', before: 'See [[id:a][Rate draft]]', after: 'See [[id:a][Rate]]' }],
+    values: [{ id: 'v', before: 'Rate', after: '' }],
+    trails: [],
+    names: null,
+  }
+  const texts: Array<[string, TextOp]> = [
+    ['a rename', { kind: 'text', blockId: 'a', content: 'Rate', before: 'Rate draft', at: AT }],
+    [
+      'a formula made by typing =',
+      { kind: 'text', blockId: 'a', content: 'Rate =1+2', before: 'Rate =1+2', at: AT, rowKind: { before: null, after: 'formula' } },
+    ],
+    [
+      'the Backspace that unmakes a formula',
+      { kind: 'text', blockId: 'a', content: 'Rate ', before: 'Rate =', at: AT, rowKind: { before: 'formula', after: null } },
+    ],
+  ]
+  /** What the step keeps of the text's labels. */
+  const kept = () => (record.mock.results[0]?.value as { commands: Array<{ labels?: RelabelReceipt[] }> }).commands[0]?.labels
+  /** The write an undo the main process's way makes: the text back, its kind with it, the labels kept. */
+  const undoneWrite = (op: TextOp) => {
+    if (op.rowKind === undefined) return { method: 'updateBlock', args: ['a', op.before, null, { keepLabels: true }] }
+    const rowKind = { before: op.rowKind.after, after: op.rowKind.before }
+    return {
+      method: 'applyOutlineEdit',
+      args: [{ ops: [{ ...op, content: op.before, before: op.content, at: expect.any(Number) as number, rowKind, keepLabels: true }] }],
+    }
+  }
+
+  it.each(texts)('%s: its step keeps what they changed, from the answer', async (_, op) => {
+    mocks.apply.mockResolvedValue({ receipts: [RECEIPT] })
+    editAtKey({ label: 'Edit', edit: { ops: [op] }, primaryBlockId: 'a' })
+    expect(kept()).toBeUndefined()
+    await flush()
+    expect(kept()).toEqual([RECEIPT])
+  })
+
+  it.each(texts)('%s that changed none: its undo at the key keeps them, and its redo learns what they changed', async (_, op) => {
+    mocks.apply.mockResolvedValue({ receipts: [null] })
+    editAtKey({ label: 'Edit', edit: { ops: [op] }, primaryBlockId: 'a' })
+    await flush()
+    expect(kept()).toEqual([])
+    mocks.apply.mockClear()
+    await historyStore.undo()
+    expect(sent()).toEqual([expect.objectContaining({ kind: 'text', content: op.before, before: op.content, keepLabels: true })])
+    mocks.apply.mockClear().mockResolvedValue({ receipts: [RECEIPT] })
+    await historyStore.redo()
+    expect(sent()).toEqual([{ ...op, at: expect.any(Number) as number }])
+    await flush()
+    expect(kept()).toEqual([RECEIPT])
+  })
+
+  it.each(texts)('%s whose labels moved: its undo goes the main process’s way, which writes with them kept and puts them back', async (_, op) => {
+    const main = recordingService((method) => (method === 'applyOutlineEdit' ? { receipts: [null] } : undefined))
+    historyStore.setRawService(main.service)
+    mocks.apply.mockResolvedValue({ receipts: [RECEIPT] })
+    editAtKey({ label: 'Edit', edit: { ops: [op] }, primaryBlockId: 'a' })
+    await flush()
+    mocks.apply.mockClear()
+    await historyStore.undo()
+    expect(mocks.apply).not.toHaveBeenCalled()
+    const writes = main.calls.filter((c) => ['updateBlock', 'applyOutlineEdit', 'restoreLabels'].includes(c.method))
+    expect(writes).toEqual([undoneWrite(op), { method: 'restoreLabels', args: [RECEIPT] }])
   })
 })

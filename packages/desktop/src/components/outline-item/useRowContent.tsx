@@ -12,6 +12,7 @@ import {
   noterPage,
   type NoterPlace,
   present,
+  now as clockNow,
 } from '@aleph/shared'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import {
@@ -30,19 +31,13 @@ import { typeHeldKeysInto } from '../../lib/held-keys.js'
 import { useNoteSlot } from '../../hooks/useBlockNote.js'
 import { BlockNote } from '../BlockNote.js'
 import { useCollapsedKeys } from '../../contexts/CollapseContext.js'
-import { previewsNow } from '../../lib/preview-sites.js'
-import {
-  ensureTrailingTextNode,
-  isWebPill,
-  measureSoleLinkRoom,
-  removeAtomFromEditor,
-  removeFileChipFromEditor,
-  serializeEditorDOM,
-} from '../../lib/editor-dom.js'
-import { useChipSelection } from '../../hooks/useChipSelection.js'
+import { forgetCardPage, previewsNow } from '../../lib/preview-sites.js'
+import { measureSoleLinkRoom, removeFileChipFromEditor, serializeEditorDOM } from '../../lib/editor-dom.js'
+import { useWebLinkPill } from '../../hooks/useWebLinkPill.js'
 import { beginChipRename, type ChipRenameResult } from '../../lib/chip-rename.js'
 import { useAttachFiles } from '../../hooks/useAttachFiles.js'
-import { KeepPage, soleWebLink } from '../WebEmbed.js'
+import { soleWebLink } from '../WebEmbed.js'
+import { KeepPagePanel } from '../WebLinkPillSlots.js'
 import { AttachmentPreviews } from '../AttachmentPreviews.js'
 import { ViewChip } from '../ViewChip.js'
 import { RowDetails } from '../RowDetails.js'
@@ -60,6 +55,7 @@ import { useTags } from '../../hooks/useTags.js'
 import { bulletTitle, usePlaceLine } from '../../lib/place-lines.js'
 import { originWords } from '@aleph/shared'
 import { blockTimesTitle } from '../../lib/block-times.js'
+import { useEditedAt } from '../../hooks/useEditedAt.js'
 import { usePillModeEditor } from '../../hooks/usePillModeEditor.js'
 import { RowTagChips } from './RowTagChips.js'
 import { propertiesCollapseKey } from '../../lib/property-keys.js'
@@ -128,7 +124,9 @@ export function useRowContent(
     liveReferenceCount,
     navigateToBlock,
     openPortal,
+    portalLinkId,
     toggleCollapsedKey,
+    togglePortal,
   } = fromStructure
   const { onDeleteRow, onEnterRow, rowContextRef } = fromGestures
   const { formulaAssist, handleKeyDownWithMention, isFormula, mentionQuery, tagQuery } = fromEditor
@@ -366,9 +364,11 @@ export function useRowContent(
   const linkCardOpen = useCallback((href: string) => !isCollapsedKey(linkCardKey(href)), [isCollapsedKey, linkCardKey, figuresShown])
   const toggleLinkCard = useCallback(
     (href: string) => {
+      // A card taken off its row leaves the phone's snapshot too: its page, kept for the phone, is forgotten (backlog #1772).
+      if (linkCardOpen(href)) forgetCardPage(href)
       toggleCollapsedKey(linkCardKey(href))
     },
-    [toggleCollapsedKey, linkCardKey],
+    [toggleCollapsedKey, linkCardKey, linkCardOpen],
   )
   // Previews added automatically (Settings › Previews, off until turned on,
   // and each site's switch): a link that lands in the row opens its card.
@@ -388,7 +388,7 @@ export function useRowContent(
     const now = new Set(rowLinks)
     const before = heldLinksRef.current
     heldLinksRef.current = now
-    if (before === null || Date.now() - pastedAt.current > 2000) return
+    if (before === null || clockNow() - pastedAt.current > 2000) return
     for (const href of now) if (!before.has(href)) openAutomatically(href)
   }, [rowLinks, openAutomatically])
   /** The addresses the row gained since it took the focus, as it is left. */
@@ -430,30 +430,32 @@ export function useRowContent(
   const removeLinkRef = useRef<(path: string) => void>(() => {})
   const activateChipRef = useRef<(chip: HTMLElement) => void>(() => {})
   // A web link's pill selects as a chip does, its toolbar showing while it
-  // is selected (docs/plans/web-link-pill.md).
-  const [linkPill, setLinkPill] = useState<HTMLElement | null>(null)
-  const { handleChipKeyDown, handleChipClipboard, selectChip, clearChipSelection } = useChipSelection({
+  // is selected (docs/plans/web-link-pill.md): the gesture is one hook, the
+  // page's title calls it too (docs/plans/web-link-pill-in-title.md). The
+  // row's file chips share its one selection.
+  const webPill = useWebLinkPill({
     divRef,
-    onRemove: (chip) => {
-      if (!isWebPill(chip)) {
+    blockId: item.block.id,
+    readOnly,
+    otherChips: {
+      onRemove: (chip) => {
         if (chip.dataset['filePath']) removeLinkRef.current(chip.dataset['filePath'])
-        return
-      }
-      const el = divRef.current
-      if (!el?.contains(chip)) return
-      removeAtomFromEditor(chip)
-      ensureTrailingTextNode(el)
-      el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'deleteContent' }))
+      },
+      onActivate: (chip) => {
+        activateChipRef.current(chip)
+      },
     },
-    onActivate: (chip) => {
-      activateChipRef.current(chip)
-    },
-    // A press shows the toolbar (below), an arrow against the pill selects
-    // it alone; any other selection, or none, takes the toolbar away.
-    onSelect: () => {
-      setLinkPill(null)
+    inPlace: {
+      shownPage: portalLinkId,
+      toggle: (id) => {
+        togglePortal(rowKey, id)
+      },
+      open: (id) => {
+        openPortal(rowKey, id)
+      },
     },
   })
+  const { handleChipKeyDown, handleChipClipboard, selectChip, clearChipSelection } = webPill
   // A chip's single click waits out the double-click window (the collapse
   // gesture's own grace), so a rename never flickers the figure. The wait
   // belongs to ONE chip: a click on another flushes it at once, so two
@@ -471,12 +473,6 @@ export function useRowContent(
   // and any other file opens in its OS app. A pending click on the same
   // chip clears without firing first, so click-then-Enter toggles once.
   activateChipRef.current = (chip: HTMLElement) => {
-    // Enter on a web link's pill opens Edit link (docs/plans/web-link-pill.md).
-    if (isWebPill(chip)) {
-      clearChipSelection()
-      setWebLabelAnchor(chip)
-      return
-    }
     const path = chip.dataset['filePath']
     if (!path || chip.dataset['renaming'] === 'true') return
     settleChipClick(path)
@@ -602,32 +598,8 @@ export function useRowContent(
         links={rowLinks.length > 0 ? { isOpen: linkCardOpen, onClose: toggleLinkCard, bare: bareSole } : undefined}
       />
     ) : undefined
-  // The address whose Keep page panel shows under the row, asked by a link's
-  // toolbar or the row's menu, and the editor Edit link opens (your Inbox
-  // of 2026-11-17, docs/plans/web-link-pill.md).
-  // Each ask opens the panel afresh, a second keep of the same address too.
-  const [keeping, setKeeping] = useState<{ url: string; title: string; ask: number } | null>(null)
-  const [webLabelAnchor, setWebLabelAnchor] = useState<HTMLElement | null>(null)
   // The row's text as of when it was last left: its one link, for the menu.
   const committedContent = editingFrom ?? liveBlockContent
-  // Keep page's panel, under the row; the page it makes shows through its
-  // link, in a portal under the row (docs/plans/keep-page.md).
-  const webEmbedSlot =
-    keeping === null ? undefined : (
-      <div className="web-embed" contentEditable={false}>
-        <KeepPage
-          key={keeping.ask}
-          url={keeping.url}
-          title={keeping.title}
-          onCancel={() => {
-            setKeeping(null)
-          }}
-          onKept={(pageId) => {
-            openPortal(rowKey, pageId)
-          }}
-        />
-      </div>
-    )
   // How its list shows (V1), on a line of its own right above the list, under
   // the row's Properties, while the list is open: on the row's line, at the
   // right, it read as the page's and pushed the row's tags down; above the
@@ -692,10 +664,10 @@ export function useRowContent(
       </>
     )
   const underRowSlot =
-    attachmentSlot !== undefined || noteSlot !== undefined || webEmbedSlot !== undefined ? (
+    attachmentSlot !== undefined || noteSlot !== undefined || webPill.keeping !== null ? (
       <>
         {attachmentSlot}
-        {webEmbedSlot}
+        {webPill.keeping !== null && <KeepPagePanel pill={webPill} />}
         {noteSlot}
       </>
     ) : undefined
@@ -808,7 +780,9 @@ export function useRowContent(
   // 2026-11-18): the Origin criterion finds such rows.
   const madeAtLine = usePlaceLine(item.facts?.madeAt)
   const originSaid = originWords(item.facts?.origin, item.facts?.changedBy) ?? undefined
-  const bulletTimesTitle = bulletTitle(blockTimesTitle(item.block.createdAt, item.block.updatedAt), madeAtLine, originSaid)
+  // The edited time comes from the store a change set naming only that time lands in, so a keystroke in a value renders this row alone (#1910).
+  const editedAt = useEditedAt(item.block.id, item.block.updatedAt)
+  const bulletTimesTitle = bulletTitle(blockTimesTitle(item.block.createdAt, editedAt), madeAtLine, originSaid)
   const removeShownTag = standsFor !== null ? linkTargetTags.removeTag : removeTag
 
   // The pill hook owns the editor's pill-mode state and all the keyboard
@@ -952,7 +926,6 @@ export function useRowContent(
     lightbox,
     linkCardKey,
     linkCardOpen,
-    linkPill,
     liveBlockContent,
     noteSlot,
     onReifyOnTypeRow,
@@ -970,10 +943,7 @@ export function useRowContent(
     rowLinks,
     selectChip,
     setEditorLiveContent,
-    setKeeping,
     setLightbox,
-    setLinkPill,
-    setWebLabelAnchor,
     settleChipClick,
     showCloneEditWarning,
     shownTags,
@@ -984,6 +954,9 @@ export function useRowContent(
     toggleLinkCard,
     underRowSlot,
     viewSlot,
-    webLabelAnchor,
+    webPill,
+    keepLink: webPill.keepLink,
+    pressWebPill: webPill.press,
+    setWebLabelAnchor: webPill.setWebLabelAnchor,
   }
 }

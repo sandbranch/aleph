@@ -1,4 +1,4 @@
-import { MONTH_NAMES, formatDayLabel, labelOf, type BlockWithPlacement, present } from '@aleph/shared'
+import { MONTH_NAMES, formatDayLabel, labelOf, type BlockWithPlacement, present, nowDate } from '@aleph/shared'
 import { formatBlockLabel } from './calendar.js'
 import { parseNaturalDate } from './natural-dates.js'
 import { firstActive } from './near-rows.js'
@@ -41,7 +41,7 @@ export function firstMentionRow(rows: readonly MentionRow[]): number {
  * (docs/plans/datetree-names.md): the date row links its day, made when it
  * has none yet.
  */
-export function mentionRows(results: readonly BlockWithPlacement[], query: string | null = null, now = new Date()): MentionRow[] {
+export function mentionRows(results: readonly BlockWithPlacement[], query: string | null = null, now = nowDate()): MentionRow[] {
   const rows: MentionRow[] = []
   for (const result of results) {
     const label = labelOf(result.block.content, result.block.kind, (text) => formatBlockLabel(text, result.ancestors)) || result.block.id.slice(0, 8)

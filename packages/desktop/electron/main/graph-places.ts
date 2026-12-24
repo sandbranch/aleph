@@ -25,7 +25,7 @@
 import type { Database } from 'better-sqlite3'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
-import { PLACE_GROUPS, placeGroup, present } from '@aleph/shared'
+import { PLACE_GROUPS, placeGroup, present, now as clockNow } from '@aleph/shared'
 import { hashText } from './org-file-state.js'
 import { takeLayoutGroup } from './services/graph-kept.js'
 import { layoutIsQuiet } from './services/graph-place-saves.js'
@@ -314,7 +314,7 @@ export class PlacesCopy {
    * files written where they differ. With another computer writing the
    * files, they wait for this one to take the role, ahead of the writer's.
    */
-  flush(now: () => number = Date.now): void {
+  flush(now: () => number = clockNow): void {
     if (this.closed || this.dirty.size === 0 || this.out !== null) return
     if (this.role !== undefined && !this.role.writes()) {
       for (const g of this.dirty) this.ahead.add(g)
@@ -339,7 +339,7 @@ export class PlacesCopy {
   }
 
   /** What waits, written now, the texts made here: the close, a switch. */
-  flushNow(now: number = Date.now()): void {
+  flushNow(now: number = clockNow()): void {
     if (this.closed || !this.db.open) return
     if (this.role !== undefined && !this.role.writes()) return
     if (this.owed) {
@@ -373,7 +373,7 @@ export class PlacesCopy {
    * checked, by their size and time: each taken as an open takes it, a
    * group ahead here left. Returns the groups taken; the windows hear them.
    */
-  check(now: number = Date.now()): number[] {
+  check(now: number = clockNow()): number[] {
     if (this.closed || !this.db.open) return []
     const moved: number[] = []
     for (const g of ALL_GROUPS) {

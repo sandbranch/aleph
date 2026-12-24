@@ -3,7 +3,7 @@
 // (`reifyPlacementToWrapper`), with the helpers it uses, so the window's
 // wrapper is the one the main process would make.
 
-import { CODE_KIND, labelOf, newBlockId, formatOrgLink, type BlockWithPlacement, type WrapperMade } from '@aleph/shared'
+import { CODE_KIND, labelOf, newBlockId, formatOrgLink, type BlockWithPlacement, type WrapperMade, now } from '@aleph/shared'
 import { flattenOrgLabel, parseSolePlacementHeading } from '@aleph/org'
 
 /**
@@ -16,6 +16,6 @@ import { flattenOrgLabel, parseSolePlacementHeading } from '@aleph/org'
 export function wrapperFor(clone: BlockWithPlacement): WrapperMade | 'as-is' {
   if (clone.block.kind !== CODE_KIND && clone.block.content !== '' && parseSolePlacementHeading(clone.block.content) !== null) return 'as-is'
   const label = labelOf(clone.block.content, clone.block.kind, flattenOrgLabel)
-  const at = Date.now()
+  const at = now()
   return { id: newBlockId(at), content: formatOrgLink(clone.block.id, label), at }
 }

@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { formatOrgLink, hostTimeZone } from '@aleph/shared'
-import { flattenOrgLabel, parseOrgLink, parsePlacementLine, parseSolePlacementHeading } from './links.js'
+import { contentToPlainText, escapeOrgLabel, formatOrgLink, hostTimeZone, linkPieces } from '@aleph/shared'
+import { unified } from 'unified'
+import uniorgParse from 'uniorg-parse'
+import { flattenOrgLabel, labelAsText, parseOrgLink, parsePlacementLine, parseSolePlacementHeading } from './links.js'
 import { parse } from './parse.js'
+import { parsePropertyValues } from './property-values.js'
 import { serialize } from './serialize.js'
 import { emptySerializeData } from './serialize-types.js'
 import { ROOT_BLOCK_ID } from './types.js'
@@ -166,5 +169,103 @@ describe('a formula in a sentence', () => {
     const read = parse(text, zone).filter(b => b.id?.startsWith('h') === true).map(b => b.content)
     expect(read).toEqual(HEADINGS)
     expect(write(read)).toBe(text)
+  })
+})
+
+// Backlog #1836: a label Aleph writes is plain text, and some plain text
+// forms Org's emphasis or code (`a *starred* word`, a formula's
+// `=IF(x="203";1;0)`). The writer breaks each marker Org would open with a
+// zero-width space, every reader drops it, and Org reads the label as text.
+describe('a link label whose characters form Org markup', () => {
+  const V = '0d000000-0000-4000-a000-0000000000b1'
+  const H = '0d000000-0000-4000-a000-0000000000b2'
+  const LABELS = [
+    'a *starred* word',
+    '=IF(x="203";1;0)',
+    'C++ vs +C+',
+    '*bold* at the start',
+    'at the end, /italic/',
+    '_under_ and +struck+ in the middle',
+    'run ~npm install~ now',
+    '=verbatim= and ==highlight==',
+    'a `tick` pair',
+    '**a** and */both/*',
+    '(*in parens*) and "/quoted/"',
+    '[*next to*] brackets',
+    'Q1 [*draft*]',
+    '*a*]]b',
+    '[[=x=]]',
+    '*a*\\b',
+    'a {=2 *3* 4} formula',
+  ]
+  // No marker here opens a span, so these are written as they are.
+  const PLAIN = ['/usr/bin notes', 'snake_case_name', 'x = y = z', '~/projects/ list', 'a*b*c', 'C++ and C#']
+
+  /** The emphasis and code Org reads in a heading's link label, through `uniorg-parse`. */
+  const MARKUP = new Set(['bold', 'italic', 'underline', 'strike-through', 'code', 'verbatim'])
+  interface OrgNode { type: string; children?: readonly unknown[] }
+  const orgReads = (heading: string, anywhere = false): string[] => {
+    const types: string[] = []
+    const walk = (node: OrgNode, inLink: boolean) => {
+      if (inLink && MARKUP.has(node.type)) types.push(node.type)
+      for (const child of node.children ?? []) walk(child as OrgNode, inLink || node.type === 'link')
+    }
+    walk(unified().use(uniorgParse).parse(`* ${heading}\n`), anywhere)
+    return types
+  }
+
+  it('reads back whole through a placement line, as plain text in Org', () => {
+    for (const label of [...LABELS, ...PLAIN]) {
+      const line = formatOrgLink(V, label)
+      expect(parsePlacementLine(line), label).toEqual({ uuid: V, label, isReference: false })
+      expect(parseSolePlacementHeading(formatOrgLink(V, label, 'ref'))?.label, label).toBe(label)
+      expect(orgReads(line), label).toEqual([])
+    }
+    for (const label of PLAIN) expect(formatOrgLink(V, label)).toBe(`[[id:${V}][${label}]]`)
+  })
+
+  it('reads back whole through a Properties outline’s value line', () => {
+    const zone = hostTimeZone()
+    const data = emptySerializeData(zone)
+    data.blocks.set(ROOT_BLOCK_ID, ['Root', 0])
+    data.blocks.set(H, ['A holder', 0])
+    data.children.set(ROOT_BLOCK_ID, [H])
+    data.propertyValues.set(H, [{ property: null, name: 'named', values: [...LABELS, ...PLAIN].map(l => [formatOrgLink(V, l), V] as const) }])
+    const holder = parse(serialize(data), zone).find(b => b.id === H)
+    const lines = (holder?.properties ?? []).map(([, line]) => line)
+    expect(lines.map(line => parsePropertyValues(line))).toEqual([...LABELS, ...PLAIN].map(l => [[l, V]]))
+    expect(lines.map(line => parseOrgLink(line)?.label)).toEqual([...LABELS, ...PLAIN])
+  })
+
+  it('reads back any plain label whole, whatever its markers and brackets', () => {
+    const ALPHABET = Array.from('ab *-/_+=~`()"[]{}\\.')
+    let seed = 1836
+    const next = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648
+    for (let n = 0; n < 3000; n++) {
+      const label = Array.from({ length: 1 + Math.floor(next() * 12) }, () => ALPHABET[Math.floor(next() * ALPHABET.length)]).join('')
+      if (label.trim() !== label) continue
+      expect(parsePlacementLine(formatOrgLink(V, label))?.label, JSON.stringify(label)).toBe(label)
+    }
+  })
+
+  // Backlog #1850: a link that turns into its label as a row's text (one
+  // naming its own row, or a node gone or deleted) reads as the label did,
+  // in the window and in Org, its markers as written.
+  it('turns into a row’s text that reads as the label, as plain text in Org', () => {
+    for (const label of [...LABELS, ...PLAIN]) {
+      const heading = `see ${labelAsText(escapeOrgLabel(label))} now`
+      expect(contentToPlainText(heading), label).toBe(`see ${label} now`)
+      const formula = label.includes('{=') ? [{ kind: 'formula', body: '2 *3* 4', em: [] }] : []
+      expect(linkPieces(heading).filter(p => p.kind !== 'text' || p.em.length > 0), label).toEqual(formula)
+      expect(orgReads(heading, true), label).toEqual([])
+    }
+    // Markup typed in Emacs, and a link inside the label, read as the label's words.
+    expect(labelAsText('a *bold* word')).toBe('a bold word')
+    expect(labelAsText(`with [[id:${V}][*Ana*]] today`)).toBe('with Ana today')
+  })
+
+  it('still reads markup typed in Emacs as its text, with no markers (C2, E1)', () => {
+    expect(parsePlacementLine(`[[id:${V}][a *bold* word and =code=]]`)?.label).toBe('a bold word and code')
+    expect(orgReads(`[[id:${V}][a *bold* word and =code=]]`)).toEqual(['bold', 'verbatim'])
   })
 })

@@ -100,6 +100,13 @@ describe("the Calendar's rows", () => {
   it("no other role has a fixed place: a Date value's block is a row like any other", () => {
     for (const role of ROLES) expect(defaultsFor(role).placeFixed, role.role).toBeUndefined()
   })
+
+  it('a year and a month take no delete, and a day does (#1871); no other role is the frame', () => {
+    expect(defaultsFor({ role: 'calendar', depth: 'year' }).frame).toBe(true)
+    expect(defaultsFor({ role: 'calendar', depth: 'month' }).frame).toBe(true)
+    expect(defaultsFor({ role: 'calendar', depth: 'day' }).frame).toBeUndefined()
+    for (const role of ROLES) expect(defaultsFor(role).frame, role.role).toBeUndefined()
+  })
 })
 
 describe('the decorations of the rows that are no ordinary row', () => {

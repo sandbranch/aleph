@@ -21,7 +21,6 @@ export function touchedBy(commands: readonly Command[]): Touched {
       case 'updateBlock':
       case 'createBlock':
       case 'trashBlock':
-      case 'restoreFromTrash':
       case 'addTag':
       case 'removeTag':
       case 'setBlockKind':
@@ -38,6 +37,12 @@ export function touchedBy(commands: readonly Command[]): Touched {
         break
       case 'renameAsset':
         for (const id of c.blocks) blocks.add(id)
+        break
+      case 'restoreFromTrash':
+        // And the rows and holders whose links it put back.
+        blocks.add(c.blockId)
+        for (const m of c.relinked?.mentions ?? []) blocks.add(m.blockId)
+        for (const v of c.relinked?.values ?? []) blocks.add(v.holderId)
         break
       case 'createPlacement':
       case 'removePlacement':
@@ -97,7 +102,6 @@ export function touchedBy(commands: readonly Command[]): Touched {
         break
       case 'dissolveLibraryNode':
         blocks.add(c.receipt.blockId)
-        for (const copy of c.receipt.copies) placements.add(copy.placementId)
         break
       case 'pasteRows':
         for (const row of c.receipt.created) {

@@ -53,7 +53,7 @@ test('labels on screen never overlap, and more show as the camera zooms in', asy
 
     // The whole layout on screen, now that it has spread out.
     await page.locator('.graph-controls-action', { hasText: 'Zoom to fit' }).click()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(1200) // the fit glides (U4 item H)
     const canvas = present(await page.locator('.graph-canvas').boundingBox())
     await page.mouse.move(canvas.x + canvas.width * 0.6, canvas.y + canvas.height / 2)
     const share: number[] = []

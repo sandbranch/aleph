@@ -38,6 +38,7 @@ import { yearsOf } from './org-sync/year-files.js'
 import { renderTrash, type RenderedTrash } from './org-sync/trash-render.js'
 import { stageTextsSync, unstage } from './workspace-folder.js'
 import { unwrittenAfter } from './workspace-trash.js'
+import { deferLabels } from './services/labels.js'
 
 /** The files a group renders at most (decision 23). */
 export const SAVE_GROUP_FILES = 8
@@ -83,6 +84,8 @@ export function runSaveJob(job: SaveJob): SavedAway {
     // The serializer's reads may call the index's registered functions.
     registerIndexFunctions(db)
     registerQueryFunctions(db)
+    // A typing's labels wait in the main process, keyed by its connection: this one takes them as they stand (#1789).
+    for (const [id, from] of job.deferred) deferLabels(db, id, from)
     return db.transaction(() => renderAway(db, job))()
   } finally {
     try {

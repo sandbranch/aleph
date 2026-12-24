@@ -17,6 +17,8 @@ const file = () => join(folder, '.aleph', LABELS_NOTE_FILE)
 
 beforeEach(() => {
   folder = mkdtempSync(join(tmpdir(), 'aleph-labels-note-'))
+  // A workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(folder, 'home.org'), '')
 })
 
 afterEach(() => {

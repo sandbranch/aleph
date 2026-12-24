@@ -19,6 +19,10 @@ The routine, in short:
 - End-to-end specs run against a build you keep outside `release/`, and with `ELECTRON_RUN_AS_NODE` unset.
 - Before you push, run `pnpm private-scan` in `packages/desktop`. It needs a workspace of the maker's, so contributors can skip it.
 
+## The checks on a commit
+
+`pnpm install` sets up a commit hook with lefthook. On each commit it runs Aleph's checks on the files you staged: formatting, lint, types, unused code, import rules, duplicated code, a scan for secrets, and a ratchet that keeps the code-health numbers from rising. [docs/quality/gates.md](docs/quality/gates.md) describes each check and how to fix what it flags. Please don't skip the hook with `--no-verify`. If your change can only pass by raising a number the ratchet holds, say so in the pull request, and the maintainer decides.
+
 ## Send the change
 
 Keep a change to one concern. Fill in the pull request template: what changed, why, and which tests hold it. Write any text a person reads in plain, short sentences, and match the words the app already uses.
@@ -29,7 +33,7 @@ What you contribute is licensed under the licence of the part you change: GPL-3.
 
 ## Made with Claude Code
 
-Most of Aleph's code is written by Claude Code, working from [CLAUDE.md](CLAUDE.md): a brief of the architecture's rules, and the checks that hold them. Read it before a larger change. It is also the shortest tour of how the project fits together; [Architecture in a page](docs/architecture-in-a-page.md) is the shortest one after it.
+Most of Aleph's code is written by Claude Code, working from [CLAUDE.md](CLAUDE.md): a brief of the architecture's rules, and the checks that hold them. Read it before a larger change. [ARCHITECTURE.md](ARCHITECTURE.md) is a shorter tour of how the project fits together, written for a first read of the code.
 
 A pull request written with an AI assistant is welcome. Its author has read the change, run it, and can answer questions about it.
 

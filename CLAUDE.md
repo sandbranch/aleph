@@ -89,7 +89,8 @@ never skip the commit hooks: a gate in the way gets fixed.
 services and IPC; `electron/preload` is the renderer's one bridge; `src` is React;
 `e2e` the Playwright specs), `org` (the Org parser and serializer, the format
 contract), `api` (the published graph's instance server), `shared` (types, constants,
-utilities), `export` (Markdown and Word writers), `embeddings` (the embedders behind
+utilities), `identity` (keys, device statements and the recovery sheet's words),
+`export` (Markdown and Word writers), `embeddings` (the embedders behind
 the semantic index), `mobile` (the iPhone companion app, Swift), `emacs` (a workspace
 read in Emacs, Elisp). New capabilities are new packages; nothing is bolted onto existing ones.
 
@@ -121,17 +122,17 @@ agree: `docs/engine.md`, Where the truth lives.
 ## Two layers, kept apart
 
 The **private graph** is the org files and their index: no server, no auth. The
-**published graph** is instance-hosted, through tRPC, with a key pair. The UI never
-conflates them: local operations go through the local data service, remote ones
-through tRPC, and components and hooks never know which layer they talk to.
+**published graph** is instance-hosted, through the instance's API, with a key pair. The
+UI never conflates them: local operations go through the local data service, remote ones
+through the instance's API, and components and hooks never know which layer they talk to.
 
 ## Architectural rules
 
 Non-negotiable, even for speed or convenience.
 
 1. **Components never touch data.** Local data goes through the local data service,
-   remote through tRPC. Business logic lives in `desktop/electron/main/services/` or
-   `api/services/`, never in components, hooks or routers.
+   remote through the instance's API. Business logic lives in `api/services/` or
+   `desktop/electron/main/services/`, never in components, hooks or routers.
 2. **One responsibility per file.** Routers route; services hold the logic, local or
    remote; `desktop/src/services/` is the renderer's data service and undo history;
    components render and call hooks; hooks fetch and hold state.
@@ -171,10 +172,10 @@ feature you remove: types, routes, services, hooks, components, migration refere
 
 **Critical paths that must have tests:** block promotion and demotion, version
 creation and pruning, orphan detachment on trash, embed edit propagation,
-publishing and unpublishing, block signing and verification, handle resolution, the
-org files' sync into the index, related blocks' ranking, and every tRPC procedure
-that writes. `scripts/quality/critical-paths.test.ts` names the test files of each
-built path and fails when code for an unbuilt one appears in `packages/api`.
+publishing and unpublishing, block signing and verification, handle resolution,
+device approval and removal, identity recovery, the org files' sync into the index,
+related blocks' ranking, and every route of the instance's API that writes. `scripts/quality/critical-paths.test.ts` names the test
+files of each built path and fails when code for an unbuilt one appears in `packages/api`.
 
 ## Tests and builds
 

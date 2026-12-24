@@ -6,7 +6,9 @@
   "type": "module",
   "main": "./src/index.ts",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./code-detect": "./src/code-detect.ts",
+    "./clock": "./src/clock.ts"
   },
   "scripts": {
     "build": "tsc --noEmit",
@@ -16,7 +18,8 @@
     "oracle": "tsx scripts/formula-oracle.ts"
   },
   "dependencies": {
-    "fractional-indexing": "^3.2.0"
+    "fractional-indexing": "^3.2.0",
+    "highlight.js": "^11"
   },
   "devDependencies": {
     "@vitest/coverage-v8": "4.1.12",

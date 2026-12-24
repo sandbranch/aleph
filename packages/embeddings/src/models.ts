@@ -10,7 +10,7 @@ export type Pooling = 'mean' | 'cls'
 export interface ModelSpec {
   /** Stored with the vectors: the model and the build of it. */
   id: string
-  /** Hugging Face hub repository the files come from. */
+  /** The repository the ONNX file comes from: on the Hugging Face hub, or on GitHub for a file Aleph makes (`macedotavares/aleph-models`). */
   repo: string
   /** The ONNX file, relative to the repository. */
   onnxFile: string
@@ -46,10 +46,16 @@ export const MODELS = {
     prefixes: { query: '', document: '' },
     licence: 'MIT',
   },
+  // Its weights quantized alone, activations float (8-bit matrices, a 4-bit
+  // embedding table): the hub's int8 file gives every text nearly the same
+  // vector on x64 CPUs without VNNI (macedotavares/aleph#3). Made from the
+  // hub's onnx/model.onnx by packages/desktop/scripts/quantize-model.py;
+  // fetch-model.mjs gets it from a release of the repository below, and the
+  // tokenizer from the hub's.
   granite97m: {
-    id: 'granite-embedding-97m-multilingual-r2@int8',
-    repo: 'onnx-community/granite-embedding-97m-multilingual-r2-ONNX',
-    onnxFile: 'onnx/model_quantized.onnx',
+    id: 'granite-embedding-97m-multilingual-r2@w8e4',
+    repo: 'macedotavares/aleph-models',
+    onnxFile: 'onnx/model_w8e4.onnx',
     pooling: 'cls',
     dimensions: 384,
     maxTokens: 32768,

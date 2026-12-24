@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from 'react'
-import { calendarLabel, MONTH_NAMES, readMonthHeading, type CalendarPath } from '@aleph/shared'
+import { calendarLabel, MONTH_NAMES, nowDate, readMonthHeading, type CalendarPath } from '@aleph/shared'
 import { useBlock } from '../../hooks/useBlock.js'
 import { useAddFirstChild } from '../../hooks/useAddFirstChild.js'
 import { useCalendarDayNav } from '../../hooks/useCalendarDayNav.js'
@@ -83,7 +83,7 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
   // day's buttons need only the depth, and the words land when the blocks
   // do. Left out until then, it mounted a commit after the rows the hoist
   // had primed and pushed them down 86 px (measured 2026-09-29).
-  const now = new Date()
+  const now = nowDate()
   const isViewingToday =
     calendarDepth === 3 &&
     !!currentDate &&
@@ -180,7 +180,7 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
           <Button
             className="calendar-nav-btn calendar-nav-today"
             onClick={() => {
-              if (inPast) void goToPastDay(isoOf(new Date()))
+              if (inPast) void goToPastDay(isoOf(nowDate()))
               else void navigateToToday()
             }}
             disabled={isViewingToday || (inPast && !pastToday)}

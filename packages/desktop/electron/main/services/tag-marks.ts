@@ -7,7 +7,8 @@
 
 import { TAGS_BLOCK_ID } from '@aleph/org'
 import type { NamedTag } from '@aleph/shared'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 type MarkTable = 'tag_clippings'
 
@@ -38,7 +39,7 @@ export function setMarkedTag(ctx: Ctx, table: MarkTable, tagId: string | null): 
   const had = ctx.db.prepare(`SELECT tag_id FROM ${table}`).pluck().all() as string[]
   const after = tagId === null ? [] : [tagId]
   if (had.length === after.length && had.every(id => after.includes(id))) return
-  const now = nowMs()
+  const now = clockNow()
   ctx.db.transaction(() => {
     ctx.db.prepare(`DELETE FROM ${table}`).run()
     if (tagId !== null) ctx.db.prepare(`INSERT INTO ${table} (tag_id) VALUES (?)`).run(tagId)

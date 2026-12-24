@@ -3,6 +3,7 @@ import { useDataVersion } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
 import { flushTextEdit } from '../services/history/index.js'
 import { serializeEditorDOM, unlinkSelection } from '../lib/editor-dom.js'
+import { splitUrlSegments } from '../lib/render-links.js'
 import { ringRowBell } from '../lib/row-bell.js'
 
 /**
@@ -16,7 +17,8 @@ export function useRemoveLink(): (pill: HTMLElement) => Promise<void> {
   const { bump } = useDataVersion()
   return useCallback(
     async (pill: HTMLElement) => {
-      const editor = pill.closest<HTMLElement>('.block-editor-input[data-block-id]')
+      // A row's editor or a page's title, the pair show-outside-text.ts uses.
+      const editor = pill.closest<HTMLElement>('.block-editor-input[data-block-id], .hoist-title[data-block-id]')
       const blockId = editor?.dataset['blockId']
       if (editor === null || blockId === undefined) return
       // Typing still being coalesced is its own undo step, not part of this.
@@ -41,9 +43,12 @@ export function useRemoveLink(): (pill: HTMLElement) => Promise<void> {
 
 /**
  * Whether `pill` is a web link with a label, which Remove link turns to text.
- * An address written bare is a link again as soon as it is text, so it has
- * none.
+ * An address is a link again as soon as it is text, so an address written
+ * bare has none, and neither has a link whose label is itself an address: the
+ * press seemed to do nothing (#1517).
  */
 export function removableLink(pill: HTMLElement | null): pill is HTMLElement {
-  return pill?.classList.contains('web-link') === true
+  if (pill?.classList.contains('web-link') !== true) return false
+  const segments = splitUrlSegments(pill.textContent.trim())
+  return !(segments.length === 1 && segments[0]?.kind === 'url')
 }

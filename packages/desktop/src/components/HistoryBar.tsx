@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react'
-import { DAY_NAMES, MONTH_NAMES, type NodeVersion } from '@aleph/shared'
+import { DAY_NAMES, MONTH_NAMES, type NodeVersion, nowDate } from '@aleph/shared'
 import { useHistory } from '../contexts/HistoryContext.js'
 import { ContextMenu } from './ContextMenu.js'
 import { Button } from './buttons/Button.js'
@@ -13,7 +13,7 @@ import { versionLine } from '../lib/version-line.js'
 
 function dayOf(ms: number): string {
   const d = new Date(ms)
-  const today = new Date()
+  const today = nowDate()
   const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1)
   const same = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate()
   if (same(d, today)) return 'Today'

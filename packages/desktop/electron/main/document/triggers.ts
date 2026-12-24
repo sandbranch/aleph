@@ -15,6 +15,8 @@
 //
 // The kinds:
 //   block    a block's record: its row, tags, fields, hidden fields, places
+//   edited   a block whose edited time moved: the translator sets its record's
+//            time alone when nothing else named the block (#1931)
 //   calendar a block placed in the calendar or taken out: its subtree's records
 //   value    a field row whose values changed: the translator names its holder
 //   list     a parent's child list, '' for the roots
@@ -47,6 +49,12 @@ interface Watch {
   when?: string
   /** A row's condition, at every event. */
   only?: (r: Row) => string
+  /**
+   * A column whose change alone is named apart, in `kind`, by `id`: an update
+   * names what every row names only when `when` holds, the column left out of
+   * it, and names `kind` only when `when` doesn't hold (#1931).
+   */
+  apart?: { column: string; kind: string; id: string }
 }
 
 const changed = (...cols: string[]) => cols.map((c) => `old."${c}" IS NOT new."${c}"`).join(' OR ')
@@ -66,7 +74,12 @@ const WATCHED: readonly Watch[] = [
     names: (r) => [{ kind: 'block', id: `${r}.id` }],
     // `type` is the index's own, read from the text; a template copy's tag
     // the document keeps by its id.
-    when: `${changed('id', 'content', 'kind', 'note', 'task_state', 'closed_at', 'planning', 'code_header', 'aliases', 'template_source_id', 'last_repeat', 'clip_place', 'clip_document', 'origin', 'changed_by', 'made_at', 'geo', 'radius', 'place_quiet', 'role', 'icon', 'cover', 'created_at', 'updated_at')} OR (old.template_tag IS NOT new.template_tag AND ${NOT_RELABELLING})`,
+    when: `${changed('id', 'content', 'kind', 'note', 'task_state', 'closed_at', 'planning', 'code_header', 'aliases', 'template_source_id', 'last_repeat', 'clip_place', 'clip_document', 'origin', 'changed_by', 'made_at', 'geo', 'radius', 'place_quiet', 'role', 'icon', 'cover', 'created_at')} OR (old.template_tag IS NOT new.template_tag AND ${NOT_RELABELLING})`,
+    // A write of the edited time alone, as a field's value written makes on its holder, names the block in `edited` alone.
+    // An edit that changes another column too names it in `block` alone: each change is named once, by the narrowest
+    // kind, since these rows size the translator's slices and the wait in `whenCaughtUp`. `change-sets.ts` names
+    // `edited` whenever the time moves, for the windows, which read both: the document departs from it on purpose (#1931).
+    apart: { column: 'updated_at', kind: 'edited', id: 'new.id' },
   },
   // A tag a Calendar level gives is no part of its node's record: each device makes it from the setting (`services/calendar-tags.ts`).
   {
@@ -186,6 +199,23 @@ function record({ kind, id, when }: Name, only?: string): string {
   )
 }
 
+/** `name` held to `cond` besides its own condition: with a column apart, what every row names holds to another column changing. */
+const heldTo = (name: Name, cond: string): Name => ({ ...name, when: name.when === undefined ? cond : `(${name.when}) AND (${cond})` })
+
+/** A watch's trigger on one event: its condition, and the names its body records. */
+function triggerOf(db: Database, watch: Watch, event: Event): { when: string; body: string } {
+  const rows: Row[] = event === 'insert' ? ['new'] : event === 'delete' ? ['old'] : ['old', 'new']
+  const update = event === 'update'
+  const own = update ? (watch.when ?? whenChanged(db, watch.table)) : ''
+  const apart = update ? watch.apart : undefined
+  const names = rows.flatMap((r) => watch.names(r).map((name) => record(apart === undefined ? name : heldTo(name, own), watch.only?.(r))))
+  if (apart === undefined) return { when: update ? `WHEN ${own}` : '', body: names.join(' ') }
+  const moved = changed(apart.column)
+  // Named apart only when nothing else changed: a block read whole writes its time with the rest.
+  names.push(record({ kind: apart.kind, id: apart.id, when: `(${moved}) AND NOT (${own})` }))
+  return { when: `WHEN (${own}) OR ${moved}`, body: names.join(' ') }
+}
+
 const triggerName = (table: string, event: Event) => `document_${table}_${event}`
 
 /** The ids recorded since the last drain, by kind. */
@@ -211,9 +241,7 @@ export class DocumentTriggers {
     db.exec(`CREATE TABLE IF NOT EXISTS ${TABLE} (kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID`)
     for (const watch of WATCHED) {
       for (const event of EVENTS) {
-        const rows: Row[] = event === 'insert' ? ['new'] : event === 'delete' ? ['old'] : ['old', 'new']
-        const body = rows.flatMap((r) => watch.names(r).map((name) => record(name, watch.only?.(r)))).join(' ')
-        const when = event === 'update' ? `WHEN ${watch.when ?? whenChanged(db, watch.table)}` : ''
+        const { when, body } = triggerOf(db, watch, event)
         db.exec(
           `CREATE TEMP TRIGGER IF NOT EXISTS ${triggerName(watch.table, event)} AFTER ${event.toUpperCase()} ON main.${watch.table} ${when} BEGIN ${body} END`,
         )

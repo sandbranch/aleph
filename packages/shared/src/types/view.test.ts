@@ -12,6 +12,7 @@ import {
   parseCardPicture,
   parseViewLayout,
   restingView,
+  viewChangeTravels,
   viewLayout,
 } from './view.js'
 
@@ -94,5 +95,34 @@ describe("a card's picture (docs/plans/page-icons-and-covers.md)", () => {
     expect(isNoView({ ...NO_VIEW, cardPicture: COVER_PICTURE })).toBe(true)
     expect(cardPictureOf(null)).toEqual(COVER_PICTURE)
     expect(cardPictureOf({ cardPicture: { source: 'none', propertyId: null, fit: false } }).source).toBe('none')
+  })
+})
+
+describe('a change of view, and the rows it moves (motion rule 2, D125)', () => {
+  const budget = { filter: { kind: 'all' as const, children: [{ kind: 'text' as const, text: 'budget' }] } }
+  const byText = { by: 'text' as const, propertyId: null, desc: false }
+
+  it('lets the rows travel when it orders or groups them anew', () => {
+    expect(viewChangeTravels(NO_VIEW, { ...NO_VIEW, sort: byText })).toBe(true)
+    expect(viewChangeTravels({ ...NO_VIEW, sort: byText }, { ...NO_VIEW, sort: { ...byText, desc: true } })).toBe(true)
+    expect(viewChangeTravels(null, { ...NO_VIEW, groupPropertyId: 'a field' })).toBe(true)
+    // Clear on a sorted list: back to your order.
+    expect(viewChangeTravels({ ...NO_VIEW, sort: byText }, NO_VIEW)).toBe(true)
+  })
+
+  it('puts them in place when it changes which rows show, even with a new order', () => {
+    expect(viewChangeTravels(NO_VIEW, { ...NO_VIEW, where: budget })).toBe(false)
+    expect(viewChangeTravels({ ...NO_VIEW, where: budget }, NO_VIEW)).toBe(false)
+    expect(viewChangeTravels(NO_VIEW, { ...NO_VIEW, hideDone: true })).toBe(false)
+    // Clear on a sorted, filtered list brings rows back: in place.
+    expect(viewChangeTravels({ ...NO_VIEW, sort: byText, where: budget }, NO_VIEW)).toBe(false)
+    // A filter with no criterion yet is none: nothing changed.
+    expect(viewChangeTravels(NO_VIEW, { ...NO_VIEW, where: { filter: { kind: 'all', children: [] } } })).toBe(false)
+  })
+
+  it('puts them in place for a setting that moves no row', () => {
+    expect(viewChangeTravels(NO_VIEW, { ...NO_VIEW, showFields: ['a field'] })).toBe(false)
+    expect(viewChangeTravels(NO_VIEW, { ...NO_VIEW, layout: 'cards' })).toBe(false)
+    expect(viewChangeTravels(NO_VIEW, NO_VIEW)).toBe(false)
   })
 })

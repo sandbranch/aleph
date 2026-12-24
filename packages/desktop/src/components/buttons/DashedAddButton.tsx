@@ -15,12 +15,28 @@ interface DashedAddButtonProps {
   disabled?: boolean | undefined
   title?: string | undefined
   className?: string | undefined
+  /**
+   * A control of its own at the chip's right end: an empty property's mark
+   * (backlog #1784). A button can't hold another, so the outline holds a
+   * pair side by side: the chip's own button, then the control.
+   */
+  end?: ReactNode
 }
 
 export const DashedAddButton = forwardRef<HTMLButtonElement, DashedAddButtonProps>(function DashedAddButton(
-  { children, onClick, disabled, title, className },
+  { children, onClick, disabled, title, className, end },
   ref,
 ) {
+  if (end !== undefined) {
+    return (
+      <span className={`dashed-add-button-pair${className ? ' ' + className : ''}`}>
+        <button ref={ref} type="button" className="dashed-add-button" onClick={onClick} disabled={disabled} title={title}>
+          {children}
+        </button>
+        {end}
+      </span>
+    )
+  }
   return (
     <button
       ref={ref}

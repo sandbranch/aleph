@@ -327,10 +327,8 @@ for (const theme of ['light', 'dark'] as const) {
       const found = page.locator('.global-search-item', { hasText: 'Trip plans' }).first()
       await expect(found.locator('.node-icon')).toHaveText('🧭')
       await park()
-      // The line "Search by meaning is getting ready" can land above the
-      // results while they are read and push them a line down: the "T" was
-      // read where the result stood and the icon where it went, 24.5 px apart
-      // (2026-12-22). A read counts only when the result stood still through it.
+      // The panel is still coming in as its first results draw, so a read
+      // counts only when the result stood still through it.
       await expect(async () => {
         const before = await found.boundingBox()
         const textBox = await found.evaluate((el) => {

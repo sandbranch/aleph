@@ -282,11 +282,11 @@ describe('a tag or a field changed', () => {
 
 describe('other writes', () => {
   it('a row restored from the Trash records a step, none for a tag that joined another', async () => {
-    answers('restoreBlock', { joinedInto: null })
+    answers('restoreFromTrash', { joinedInto: null, relinked: null, from: null })
     await service.restoreFromTrash('b')
     expect(last()).toEqual([{ kind: 'restoreFromTrash', blockId: 'b' }, 'b'])
     ran.length = 0
-    answers('restoreBlock', { joinedInto: 'other' })
+    answers('restoreFromTrash', { joinedInto: 'other', relinked: null, from: null })
     await service.restoreFromTrash('b')
     expect(ran).toEqual([])
   })
@@ -307,8 +307,10 @@ describe('other writes', () => {
   it('a block’s kind, a code header, a search query and a view record what they were', async () => {
     answers('getBlock', { kind: 'code', codeHeader: 'python' })
     answers('setBlockKind')
+    // What the kind's labels changed, for its undo to put back (backlog #1730).
+    answers('takeRelabelReceipt', 'labels')
     await service.setBlockKind('b', null)
-    expect(last()).toEqual([{ kind: 'setBlockKind', blockId: 'b', before: 'code', after: null, beforeHeader: 'python' }, 'b'])
+    expect(last()).toEqual([{ kind: 'setBlockKind', blockId: 'b', before: 'code', after: null, labels: ['labels'], beforeHeader: 'python' }, 'b'])
     answers('setCodeHeader')
     await service.setCodeHeader('b', 'sh')
     expect(last()?.[0]).toEqual({ kind: 'setCodeHeader', blockId: 'b', before: 'python', after: 'sh' })

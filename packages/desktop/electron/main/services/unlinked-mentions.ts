@@ -103,9 +103,13 @@ export interface UnlinkedEntry {
   readonly at: number
 }
 
-/** Unlinked mentions' order: the newest edit first, then the place's id. */
+/**
+ * Unlinked mentions' order: the newest edit first, then the newer node (an id
+ * is a UUIDv7, which holds its making's time), as the phone orders them
+ * (backlog #1820); a node's own places by their ids.
+ */
 export function compareUnlinked(a: UnlinkedEntry, b: UnlinkedEntry): number {
-  return b.at - a.at || (a.place < b.place ? -1 : a.place > b.place ? 1 : 0)
+  return b.at - a.at || (a.block > b.block ? -1 : a.block < b.block ? 1 : 0) || (a.place < b.place ? -1 : a.place > b.place ? 1 : 0)
 }
 
 /**
@@ -145,7 +149,7 @@ export function readUnlinked(ctx: Ctx, blockId: string, rule: UnlinkedRule, amon
              JOIN placements p ON p.block_id = b.id
              WHERE b.rowid IN (SELECT rowid FROM search_words WHERE search_words MATCH ?)
              AND ${UNLINKED_LISTED_SQL}
-             ORDER BY b.updated_at DESC, p.id`,
+             ORDER BY b.updated_at DESC, b.id DESC, p.id`,
           rule.query,
           blockId,
         )
@@ -159,7 +163,7 @@ export function readUnlinked(ctx: Ctx, blockId: string, rule: UnlinkedRule, amon
                JOIN placements p ON p.block_id = b.id
                WHERE EXISTS (SELECT 1 FROM search_words WHERE search_words MATCH ? AND rowid = b.rowid)
                AND ${UNLINKED_LISTED_SQL}
-               ORDER BY b.updated_at DESC, p.id`,
+               ORDER BY b.updated_at DESC, b.id DESC, p.id`,
             JSON.stringify([...new Set(among)]),
             rule.query,
             blockId,

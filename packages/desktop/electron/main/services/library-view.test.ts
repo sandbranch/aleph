@@ -4,7 +4,7 @@
 // drawer's words, and every open brings it into the index from there.
 
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DEFAULT_LIBRARY_SETTINGS, LIBRARY_RESTING_VIEW, formatViewWhere, readLibrarySettings, type SearchQuery } from '@aleph/shared'
@@ -31,7 +31,11 @@ function withWorkspace(fn: (ctx: Ctx, folder: string) => void): void {
     const db = openDatabase(join(dir, 'index'))
     try {
       loadWorkspace(db, SOURCE)
-      fn({ db, requestOrgSync: () => {}, folder: join(dir, 'folder') }, join(dir, 'folder'))
+      // A workspace is a folder holding home.org, and no write makes it (#1694).
+      const folder = join(dir, 'folder')
+      mkdirSync(folder)
+      writeFileSync(join(folder, 'home.org'), SOURCE)
+      fn({ db, requestOrgSync: () => {}, folder }, folder)
     } finally {
       db.close()
     }

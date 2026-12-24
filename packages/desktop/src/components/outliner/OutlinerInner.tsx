@@ -25,6 +25,7 @@ import { InheritedFieldRows } from '../InheritedFieldRows.js'
 import { useOrphansOnly } from '../LibraryFilter.js'
 import { OutlineItem } from '../OutlineItem.js'
 import { RowWindow } from './RowWindow.js'
+import { useWritingMode } from '../../contexts/WritingModeContext.js'
 import type { OnHoist } from './types.js'
 
 interface OutlinerInnerProps {
@@ -50,6 +51,7 @@ function ResultLayout({ resultKey, children }: { resultKey: string; children: Re
 
 function OutlinerInnerBody({ hoistedBlockId, hoistStack, onHoist, listsCalendar }: OutlinerInnerProps) {
   const orphansOnly = useOrphansOnly(hoistedBlockId)
+  const writing = useWritingMode().on
   const {
     hoistedBlock,
     isSearchKind,
@@ -75,8 +77,11 @@ function OutlinerInnerBody({ hoistedBlockId, hoistStack, onHoist, listsCalendar 
     listsCalendar,
     orphansOnly,
   })
-  const { handleAppendChild, handleAttachFiles, typeFirstChild, lastPosition } = usePageAdd({
+  const { handleAppendChild, handleAttachFiles, typeFirstChild, lastPosition, readAhead } = usePageAdd({
     hoistedBlockId,
+    hoistedBlock,
+    hoistStack,
+    tagContext,
     partial,
     pageItems,
     heldRef,
@@ -242,6 +247,8 @@ function OutlinerInnerBody({ hoistedBlockId, hoistStack, onHoist, listsCalendar 
           />
           {showAddRow &&
             !tabbed &&
+            // Writing mode leaves the add row out once there is a row to type in (docs/plans/writing-mode.md).
+            !(writing && items.length > 0) &&
             !isTagPage &&
             // With no rows, the + is where the caret goes from the title: an
             // arrow stop that takes the first keystroke.
@@ -254,11 +261,12 @@ function OutlinerInnerBody({ hoistedBlockId, hoistStack, onHoist, listsCalendar 
                 {...(fieldsPage ? { focusKey: addStopKey } : {})}
                 onAttachFiles={handleAttachFiles}
                 makesRow
+                onNear={readAhead}
               />
             ) : fieldsPage ? (
               <AddBlockRow onAdd={handleAppendChild} onType={typeFirstChild} focusKey={addStopKey} onAttachFiles={handleAttachFiles} makesRow />
             ) : (
-              <AddBlockRow onAdd={handleAppendChild} onAttachFiles={handleAttachFiles} makesRow />
+              <AddBlockRow onAdd={handleAppendChild} onAttachFiles={handleAttachFiles} makesRow onNear={readAhead} />
             ))}
         </DocumentLayoutContext.Provider>
       </ListFilterContext.Provider>

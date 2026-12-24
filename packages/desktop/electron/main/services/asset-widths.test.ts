@@ -4,7 +4,7 @@
 // way the trash list does, and the folder keeps a copy of it (V2).
 
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase } from '../db/index.js'
@@ -23,6 +23,8 @@ const SOURCE =
 /** `fn` on a loaded index, its folder standing in for the workspace's. */
 function withCtx<T>(fn: (ctx: Ctx, dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), 'aleph-asset-widths-'))
+  // The workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(dir, 'home.org'), '')
   try {
     const db = openDatabase(dir)
     try {

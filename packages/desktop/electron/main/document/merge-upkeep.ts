@@ -27,6 +27,17 @@
 // - The Library's filing (O7), a rule over a row's tags and places: one
 //   device took a clone's second place away, unfiling it, as the other gave
 //   it a third; the merge left it in two places and out of the Library.
+// - A row stands somewhere (O7): one device took a row away for good, as an
+//   undo takes a paste's rows, while the other made a row under it, and the
+//   merge left the new row in no list, which the files can't write. It goes
+//   in the Library, as a row that outlived its last place does (#1875).
+// - A language and lines belong to a code block (C3), as a kind change
+//   keeps them: a row made code in python, on lines, on one device as the
+//   other made it a formula kept the formula with the language and the
+//   lines, which the files can't write (#1848, #1874). The labels that follow
+//   the row's name follow the line its text goes on, as they follow a kind
+//   change (`relabelSince`, #1923): the take relabelled from the code's first
+//   line, which a mention then kept as a label of its own.
 //
 // What a follow-up only adds where something is missing finds the rest done
 // by the gesture itself. The load's other passes stay out: they mend what an
@@ -41,10 +52,12 @@ import { statement } from '../db/statements.js'
 import { ensureTagContainers } from '../org-sync/load.js'
 import { syncTagTemplate } from '../services/tag-blocks.js'
 import type { Ctx } from '../services/context.js'
+import { settleNotCode } from '../services/code-blocks.js'
+import { relabelSince } from '../services/labels.js'
 import { blocksAtOrBelow, lineageOf } from '../services/tag-lineage.js'
 import { joinTag } from '../services/tag-join.js'
 import { reconcileTaskFieldsAtLoad } from '../services/tag-tasks.js'
-import { reconcileLibraryFilingOf, reconcileSubtree } from '../services/library-filing.js'
+import { fileUnplacedRows, reconcileLibraryFilingOf, reconcileSubtree } from '../services/library-filing.js'
 import { cascadeTrashTemplateCopies } from '../services/trash.js'
 import { settleTrashHeld } from '../services/trash-held.js'
 
@@ -77,6 +90,14 @@ const READ_IDS = 500
 
 function* inParts<T>(all: readonly T[], size = STEP_IDS): Generator<T[], void, void> {
   for (let i = 0; i < all.length; i += size) yield all.slice(i, i + size)
+}
+
+/** `settle` over `ids` a step's part at a time, with a pause after each. */
+function* inSteps(ids: readonly string[], settle: (part: string[]) => void): Generator<void, void, void> {
+  for (const part of inParts(ids)) {
+    settle(part)
+    yield
+  }
 }
 
 /** The follow-ups over what a take wrote, in one transaction. */
@@ -119,6 +140,13 @@ export function* settleMergeSteps(ctx: Ctx, now: number, touched: MergeTouched):
   const { blocks, made, tagged, filled, placed, extended, trashed } = kept
   const bound = [...new Set(touched.bound)]
   if (blocks.length + made.length + tagged.length + filled.length + placed.length + extended.length + trashed.length + bound.length === 0) return
+
+  // A language and lines on a code block alone, first: the Templates below
+  // copy a row with its text. The labels that follow a row's name follow the
+  // line its text goes on, as a kind change makes them follow (#1923).
+  yield* inSteps(blocks, (part) => {
+    for (const was of settleNotCode(db, part)) relabelSince(db, was.id, was, now)
+  })
 
   const parentOf = statement(db, 'SELECT parent_id FROM placements WHERE block_id = ? ORDER BY rowid LIMIT 1', { pluck: true })
   const kindOf = statement(db, 'SELECT kind FROM blocks WHERE id = ?', { pluck: true })
@@ -247,8 +275,13 @@ export function* settleMergeSteps(ctx: Ctx, now: number, touched: MergeTouched):
   }
 
   // The Library's filing, over the rows whose tags or places the take
-  // changed, and what stands under a row in or out of the trash.
-  for (const part of inParts([...new Set([...blocks, ...made, ...placed])], STEP_IDS / 4)) {
+  // changed, and what stands under a row in or out of the trash; first a row
+  // the take left standing nowhere.
+  const filing = [...new Set([...blocks, ...made, ...placed])]
+  yield* inSteps(filing, (part) => {
+    fileUnplacedRows(db, part)
+  })
+  for (const part of inParts(filing, STEP_IDS / 4)) {
     reconcileLibraryFilingOf(ctx, part)
     yield
   }

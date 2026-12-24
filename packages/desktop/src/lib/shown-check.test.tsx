@@ -67,6 +67,32 @@ describe("the window's check", () => {
     expect(report).not.toHaveBeenCalled()
   })
 
+  // A write that moves only a block's edited time raises no topic of its row (#1910): what shows the time reads it
+  // from lib/edited-times.ts and checks its own label.
+  it('counts two reads that differ only in `updatedAt` as the same', async () => {
+    const { shownCheck, useShownCheck } = await import('./shown-check.js')
+    function Shows() {
+      useShownCheck('the block', () => Promise.resolve({ id: 'a', content: 'x', updatedAt: 9000 }), { id: 'a', content: 'x', updatedAt: 1000 })
+      return null
+    }
+    render(<Shows />)
+    shownCheck.landed([1])
+    await wait(10)
+    expect(report).not.toHaveBeenCalled()
+  })
+
+  it('still reports a difference in another key, `updatedAt` alike or not', async () => {
+    const { shownCheck, useShownCheck } = await import('./shown-check.js')
+    function Shows() {
+      useShownCheck('the block', () => Promise.resolve({ id: 'a', content: 'y', updatedAt: 9000 }), { id: 'a', content: 'x', updatedAt: 1000 })
+      return null
+    }
+    render(<Shows />)
+    shownCheck.landed([1])
+    await wait(2)
+    expect(report).toHaveBeenCalledOnce()
+  })
+
   it('is off without the switch', async () => {
     ;(window as unknown as { aleph: unknown }).aleph = { reportChangeMiss: report }
     const { shownCheck, useShownCheck } = await import('./shown-check.js')

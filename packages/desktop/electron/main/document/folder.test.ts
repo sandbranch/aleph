@@ -27,6 +27,8 @@ let folder: DocumentFolder
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'aleph-document-folder-'))
+  // A workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(root, 'home.org'), '')
   folder = new DocumentFolder(root, 'device-a')
   vi.mocked(isOnlineOnly).mockImplementation(isMadeDataless)
 })

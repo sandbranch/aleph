@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import type { WorkspaceDevices } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
+import { now } from '@aleph/shared/clock'
 
 /** How often the list is read again: the beat each running computer writes its file at (EA13b). */
 const EVERY_MS = 30_000
@@ -18,7 +19,7 @@ export function useWorkspaceDevices(): { list: WorkspaceDevices; now: number } |
     const again = () => {
       localDataService.listDevices().then(
         list => {
-          if (alive) setRead(list === null ? null : { list, now: Date.now() })
+          if (alive) setRead(list === null ? null : { list, now: now() })
         },
         () => {},
       )

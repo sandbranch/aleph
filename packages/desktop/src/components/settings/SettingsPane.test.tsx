@@ -12,7 +12,7 @@
 
 import { afterEach, beforeAll, describe, expect, it, beforeEach, vi } from 'vitest'
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import { DEFAULT_APPEARANCE, DEFAULT_WORKSPACE_SETTINGS, readAppearanceSettings, type WorkspaceSettings } from '@aleph/shared'
+import { DEFAULT_APPEARANCE, DEFAULT_WORKSPACE_SETTINGS, readAppearanceSettings, type IdentityView, type WorkspaceSettings } from '@aleph/shared'
 import { followWorkspaceSettings, loadWorkspaceSettings } from '../../lib/workspace-settings.js'
 import { SettingsPane } from './SettingsPane.js'
 
@@ -216,5 +216,23 @@ describe('SettingsPane', () => {
     expect(screen.getByRole('slider', { name: 'Accent hue' })).toHaveAttribute('aria-valuetext', '14°')
     expect(screen.getByRole('slider', { name: 'Chrome depth' })).toHaveAttribute('aria-valuenow', '0')
     expect(screen.getByRole('button', { name: 'Revert' })).toBeDisabled()
+  })
+
+  it('shows Identity in the rail only while identity is on (docs/plans/n1-identity.md, 4.6)', async () => {
+    const { identityCalls } = await import('../../hooks/useIdentity.js')
+    const answer = (view: IdentityView) => {
+      vi.stubGlobal('aleph', { ...window.aleph, identityState: () => Promise.resolve(view) })
+      return act(async () => {
+        await identityCalls.refresh()
+      })
+    }
+    renderPane()
+    expect(screen.queryByRole('button', { name: 'Identity' })).toBeNull()
+    await answer({ available: true, status: 'unavailable', keyStore: 'system' })
+    fireEvent.click(screen.getByRole('button', { name: 'Identity' }))
+    expect(screen.getByRole('heading', { name: 'Identity' })).toBeTruthy()
+    expect(screen.getByText('The system’s key store isn’t answering.')).toBeTruthy()
+    await answer({ available: false })
+    expect(screen.queryByRole('button', { name: 'Identity' })).toBeNull()
   })
 })

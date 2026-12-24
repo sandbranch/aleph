@@ -1,4 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react'
+import { pushOverlay } from '../lib/overlay-stack.js'
 
 type Trigger = RefObject<Element | null> | Element | null | undefined
 
@@ -26,7 +27,8 @@ let openCount = 0
 
 /**
  * The one closing rule for popovers (design-system D49): a press anywhere
- * outside the popover closes it, and so does Escape; one popover is open at
+ * outside the popover closes it, and so does Escape (through the overlay
+ * stack, `lib/overlay-stack.ts`); one popover is open at
  * a time. A popover that holds typed text keeps or saves it in `onDismiss`.
  *
  * Presses are heard in the capture phase, before rows and triggers that stop
@@ -53,7 +55,10 @@ export function useDismiss(
     openDismiss = dismiss
     openCount += 1
     document.documentElement.dataset.popoverOpen = ''
+    // Escape goes to the topmost overlay alone, this popover among them.
+    const leave = pushOverlay(() => { (escapeRef.current ?? dismissRef.current)() })
     return () => {
+      leave()
       if (openDismiss === dismiss) openDismiss = null
       openCount -= 1
       if (openCount === 0) delete document.documentElement.dataset.popoverOpen
@@ -73,12 +78,6 @@ export function useDismiss(
       }
       dismissRef.current()
     }
-    function onKeyDown(e: KeyboardEvent) {
-      if (e.key !== 'Escape' || e.isComposing) return
-      e.preventDefault()
-      e.stopPropagation()
-      ;(escapeRef.current ?? dismissRef.current)()
-    }
     // The menu's own list scrolling isn't the page moving under it (a code
     // block's languages, TASKS.md 2026-10-06).
     function onScroll(e: Event) {
@@ -88,14 +87,12 @@ export function useDismiss(
     const onResize = () => { dismissRef.current() }
 
     document.addEventListener('mousedown', onMouseDown, true)
-    document.addEventListener('keydown', onKeyDown, true)
     if (closeOnScroll) {
       window.addEventListener('scroll', onScroll, true)
       window.addEventListener('resize', onResize)
     }
     return () => {
       document.removeEventListener('mousedown', onMouseDown, true)
-      document.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('scroll', onScroll, true)
       window.removeEventListener('resize', onResize)
     }

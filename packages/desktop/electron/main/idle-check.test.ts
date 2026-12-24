@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
+import { splitWrittenMark } from '@aleph/org'
 import { writeFolderText } from './org-sync/test-support.js'
 import { blobId, readOrgFileRecords } from './org-file-state.js'
 import { updateBlock } from './services/block-edits.js'
@@ -67,7 +68,7 @@ function astray(s: WorkspaceSession, path: string): void {
 }
 
 const recorded = (s: WorkspaceSession, path: string) => readOrgFileRecords(present(s.getCtx()).db).get(path)?.blob
-const onDisk = (path: string) => blobId(readFileSync(join(folder(), path), 'utf8'))
+const onDisk = (path: string) => blobId(splitWrittenMark(readFileSync(join(folder(), path), 'utf8')).body)
 
 describe('the idle check by file', () => {
   it('renders the files the saves wrote, and no other; one apart takes the full render, which puts every file right', async () => {
@@ -224,7 +225,7 @@ describe('the idle check through the jobs process (EA15b part 8d)', () => {
     await landed()
     expect(jobs.ran.filter(j => j.kind === 'check')).toHaveLength(1)
     // Home's file gains a heading in another app while the job's answer is on its way.
-    const home = () => readFileSync(join(folder(), 'home.org'), 'utf8')
+    const home = () => splitWrittenMark(readFileSync(join(folder(), 'home.org'), 'utf8')).body
     appendFileSync(join(folder(), 'home.org'), '* Added outside\n')
     jobs.release()
     await landed()

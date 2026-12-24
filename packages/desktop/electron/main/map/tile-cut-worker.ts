@@ -2,6 +2,8 @@
 // from the built-in ones above them, off the main process's own thread. Keeps
 // the last few parents indexed, since a view asks many children of one.
 
+// The app's clock, set before any module below reads the time (./clock-start.ts).
+import '../clock-start.js'
 import { parentPort } from 'node:worker_threads'
 import { gunzipSync } from 'node:zlib'
 import { TileCutter } from './tile-cut.js'

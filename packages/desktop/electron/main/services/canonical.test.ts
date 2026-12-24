@@ -12,7 +12,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
-import { LIBRARY_BLOCK_ID } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, formatOrgLink, linkPieces } from '@aleph/shared'
 import { openDatabase } from '../db/index.js'
 import type { Ctx } from './context.js'
 import {
@@ -44,6 +44,9 @@ function insertPlacement(
     'INSERT INTO placements (id, block_id, parent_id, position, created_at, is_reference) VALUES (?, ?, ?, ?, 0, 0)',
   ).run(id, blockId, parentId, position)
 }
+
+/** Labels whose characters would form Org's markup as a row's text (backlog #1836). */
+const MARKED_LABELS = ['a *starred* word', 'C++ vs +C+', '=IF(x="203";1;0)', 'a `tick` pair', 'Q1 [*draft*]', '[[=x=]]']
 
 function link(id: string, label: string): string {
   return `[[id:${id}][${label}]]`
@@ -140,6 +143,15 @@ describe('canonicalizeContentLinks', () => {
   it('degrades a link back to the block itself into its label', () => {
     insertBlock('r', 'tomas')
     expect(canonicalizeContentLinks(db, link('r', 'tomas'), 'r')).toBe('tomas')
+  })
+
+  // Backlog #1850: the text reads as the label did, its markers as written.
+  it('degrades a link back to the block itself into text that reads as its label, whatever its markers', () => {
+    insertBlock('r', 'a row')
+    for (const label of MARKED_LABELS) {
+      const text = canonicalizeContentLinks(db, `see ${formatOrgLink('r', label)} now`, 'r')
+      expect(linkPieces(text), label).toEqual([{ kind: 'text', text: `see ${label} now`, em: [] }])
+    }
   })
 
   it('degrades a link to a wrapper OF the block itself', () => {

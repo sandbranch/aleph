@@ -13,7 +13,7 @@
 // draws the rows' buttons and leaves their text as it was.
 
 import { Fragment, memo, useCallback, useMemo, useSyncExternalStore } from 'react'
-import { formulaOptionsOfNumbers } from '@aleph/shared'
+import { formatPropertyName, formulaOptionsOfNumbers } from '@aleph/shared'
 import { PopupRow, PortaledAutocomplete } from './AutocompletePopups.js'
 import { SuggestionRow } from './SuggestionRow.js'
 import { EmptyState } from './EmptyState.js'
@@ -23,7 +23,6 @@ import type { FormulaAssistPicker } from '../lib/formula-assist.js'
 import { getVisibleOffsetRect } from '../lib/editor-dom.js'
 import { POPUP_GAP, type PlacedBox } from '../lib/floating.js'
 import { NEAR_LABEL } from '../lib/near-rows.js'
-import { formatPropertyName } from '../lib/property-display.js'
 import { pickerRowValue } from '../lib/formula-picker-values.js'
 import { useWorkspaceSetting } from '../lib/workspace-settings.js'
 

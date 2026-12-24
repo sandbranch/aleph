@@ -36,6 +36,7 @@ import {
   type FormulaValue,
   type SnapshotFormula,
   type SnapshotList,
+  typedPieces,
 } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { CELL_NUMBER, CELL_VALUE } from './formula-cells.js'
@@ -49,7 +50,15 @@ export function snapshotFormula(content: string, value: FormulaResult, options: 
   const out: SnapshotFormula = name === null ? {} : { name }
   if (shown.error !== undefined) out.error = { token: shown.error.code, words: shown.error.words }
   else out.value = shown.text
+  // The nodes its text links to, which list it under Mentioned in (backlog #1838).
+  const links = formulaLinks(content)
+  if (links.length > 0) out.links = links
   return out
+}
+
+/** The nodes a formula's text links to, in the order it names them, each once (backlog #1838). */
+export function formulaLinks(text: string): string[] {
+  return [...new Set(typedPieces(text).flatMap((p) => (p.kind === 'link' ? [p.id] : [])))]
 }
 
 /**

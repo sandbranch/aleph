@@ -6,7 +6,7 @@ import { useTagColors } from '../hooks/useTagColors.js'
 import { useTagExtends, useWriteFresh } from '../hooks/useTagExtends.js'
 import { useTagTask } from '../hooks/useTagTask.js'
 import { localDataService } from '../services/local-data-service.js'
-import { ownTagColor, ownTagHueStrength, ownTagInk, tagTintVar } from '../lib/tag-tint.js'
+import { ownTagColor, ownTagHueStrength, ownTagInk, tagInkVar, tagTintVar } from '../lib/tag-tint.js'
 import { useEffectiveTheme, useTheme } from '../hooks/useTheme.js'
 import { CollapsibleBody } from './CollapsibleBody.js'
 import { ColorStrip } from './settings/ColorStrip.js'
@@ -39,7 +39,7 @@ function colorLabel(color: TagColorValue): string {
 /** A colour as a tag's chip draws it: an A in its text colour over its wash (D118). */
 function Swatch({ color }: { color: TagColorValue }) {
   return (
-    <span className="tag-swatch" style={{ '--tag-tint': tagTintVar(color) } as CSSProperties} aria-hidden="true">
+    <span className="tag-swatch" style={{ '--tag-tint': tagTintVar(color), '--tag-ink': tagInkVar(color) } as CSSProperties} aria-hidden="true">
       A
     </span>
   )

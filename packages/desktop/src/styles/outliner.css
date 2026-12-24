@@ -641,7 +641,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
    follows it, faint, its words on hover. */
 .built-error {
   margin-inline-start: var(--space-2);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   white-space: nowrap;
   user-select: none;
 }
@@ -663,7 +663,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   font-variant-numeric: tabular-nums;
 }
 .formula-rest[data-formula-state='pending'] > .formula-value {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 .formula-error {
   margin-inline-end: var(--space-2);
@@ -675,7 +675,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 /* While editing: the result faint after the formula (FX2, FX5 2.24). */
 .formula-result {
   margin-inline-start: var(--space-2);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   user-select: none;
 }
@@ -736,7 +736,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   content: attr(data-formula-value);
   display: inline-block;
   margin-inline-start: var(--space-1);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -752,7 +752,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   cursor: text;
 }
 .inline-formula:not(.is-open):not([data-formula-value]) {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 .inline-formula[data-formula-value]:not(.is-open) > * {
   display: none;
@@ -767,7 +767,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   text-underline-offset: var(--link-pad, 1px);
 }
 .inline-formula[data-formula-state='pending']:not(.is-open)::after {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   text-decoration-line: none;
 }
 .inline-formula[data-formula-state='error']:not(.is-open)::after {
@@ -880,7 +880,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 .block-editor-input[data-placeholder]:empty::before,
 .hoist-title[data-placeholder]:empty::before {
   content: attr(data-placeholder);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   pointer-events: none;
 }
 
@@ -928,7 +928,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 }
 
 .block-note::placeholder {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* Under a row, its space below is padding, and its box reaches 1px into the
@@ -1220,7 +1220,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
      bar left by that padding so the first LABEL sits on the title's edge. */
   margin-left: -4px;
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .crumb-segment {
@@ -1289,7 +1289,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 .crumbs--compact {
   padding: 0;
   margin-left: 0;
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
 }
 
 .crumbs--compact .crumb-more {
@@ -1299,7 +1299,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 
 .crumbs--compact .crumb {
   padding: 1px 3px;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   border-radius: 2px;
   max-width: 120px;
   overflow: hidden;
@@ -1392,12 +1392,12 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
    typography but is muted and offers no hover affordance. */
 .crumb--static {
   cursor: default;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .crumb--static:hover {
   background: none;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* In a past version, a place the version doesn't hold yet: named as it is
@@ -1422,7 +1422,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   border: 1px solid var(--accent);
   border-radius: var(--radius-md);
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* The date and what made the version stand as one pair inside the buttons'
@@ -1455,7 +1455,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 
 .history-bar-detail,
 .history-bar-note {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .history-bar-spacer {
@@ -1475,7 +1475,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 }
 
 .history-menu-detail {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* What the version in view changed (D62): the rows it added or changed rest
@@ -1588,7 +1588,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   outline: none;
 }
 .hoist-title--file .hoist-title-ext {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   user-select: none;
 }
 .file-node-body {
@@ -1668,7 +1668,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 
 .hoist-title-also-word,
 .hoist-title-also-sep {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .hoist-title-also:hover .hoist-title-also-name {
@@ -1737,18 +1737,18 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   font-variant-numeric: tabular-nums;
   transition: border-color var(--motion-quick) var(--ease-out),
               background var(--motion-quick) var(--ease-out),
-              color var(--motion-quick) var(--ease-out);
+              color var(--motion-quick) var(--ease-out),
+              opacity var(--motion-quick) var(--ease-out);
   font-weight: var(--weight-medium);
-  color: var(--ink-faint);
   background: transparent;
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
   user-select: none;
   cursor: pointer;
 }
 .block-reference-count:hover {
   border-color: var(--rule);
   background: var(--surface);
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 /* Open: the inline references panel under this row shows. The pressed
    look every toggle wears (D146), the edge given up as a ghost button's is. */
@@ -2176,7 +2176,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   pointer-events: none;
   flex-shrink: 0;
   /* A word, in the settings rows' muted ink — never a chip. */
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
 }
 
@@ -2185,7 +2185,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
    from what can be added (P4), and reads as unavailable. */
 .field-candidate.is-bound {
   cursor: default;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .field-candidate.is-bound:hover {
@@ -2258,7 +2258,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 }
 
 .mention-autocomplete-ignore-key {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .mention-autocomplete-header .mention-autocomplete-create {
@@ -2316,7 +2316,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
 }
 
 .inline-link[data-trashed="true"] {
-  color: var(--color-text-subdued);
+  color: var(--ink-muted);
   text-decoration: line-through;
   text-decoration-color: var(--color-text-subdued);
   cursor: default !important;
@@ -2396,7 +2396,7 @@ code.inline-code {
 .trash-entry-when {
   flex: none;
   margin-left: auto;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
   white-space: nowrap;
 }
@@ -2460,7 +2460,7 @@ code.inline-code {
 }
 
 .btn.connect-question-to--empty {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* A result's line: its disclosure, then its buttons at the right, Keep and
@@ -2515,7 +2515,7 @@ code.inline-code {
   flex: none;
   font-family: var(--font-ui);
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* The row's actions under a `/` (K1): the @ menu's rows, the key on the right. */
@@ -2661,7 +2661,7 @@ code.inline-code {
   border: 0;
   border-radius: var(--radius-xs);
   background: transparent;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font: inherit;
   font-size: var(--type-caption-size);
   cursor: pointer;
@@ -2670,7 +2670,7 @@ code.inline-code {
 .code-block-language:hover,
 .code-block-language[aria-expanded='true'] {
   background: var(--surface-hover);
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 
 /* The copy button is a small ghost `<Button>`; it keeps the faint ink. */
@@ -2684,7 +2684,7 @@ code.inline-code {
 
 .code-block-language-auto {
   margin-left: var(--space-2);
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
 }
 
 
@@ -3096,8 +3096,20 @@ span.file-chip-thumb {
 }
 
 .attachment-figure--video:not([data-sized]) {
-  width: 480px;
+  width: auto;
+  max-width: min(480px, 100%);
+}
+
+/* A video stops at a height as a picture does (backlog #1796): the same
+   token, so a portrait video is a narrow poster in its row, as a portrait
+   photo is, and a click plays it. Its own proportions decide the width, and
+   the floor is the picture's, which keeps the hover menu inside the figure. */
+.attachment-figure--video:not([data-sized]) > video {
+  width: auto;
+  height: auto;
+  min-width: 96px;
   max-width: 100%;
+  max-height: var(--attachment-preview-max-height);
 }
 
 .attachment-image-menu {
@@ -3181,11 +3193,15 @@ span.file-chip-thumb {
   -webkit-user-drag: none;
 }
 
-.attachment-lightbox-image.is-animating {
-  transition:
-    width var(--motion-base) var(--ease-out),
-    height var(--motion-base) var(--ease-out),
-    transform var(--motion-base) var(--ease-out);
+/* A zoom step changes the picture's scale, which lands at once under reduced
+   motion (motion rule 7, backlog #1953). */
+@media (prefers-reduced-motion: no-preference) {
+  .attachment-lightbox-image.is-animating {
+    transition:
+      width var(--motion-base) var(--ease-out),
+      height var(--motion-base) var(--ease-out),
+      transform var(--motion-base) var(--ease-out);
+  }
 }
 
 .attachment-lightbox-image.is-zoom-in {
@@ -3783,11 +3799,16 @@ span.file-chip-thumb {
   text-wrap: balance;
 }
 
-/* A path is one box: it takes a line of its own before it breaks, and breaks
-   only when it is longer than the column. */
-.workspace-setup-sub code {
+/* A path is one box, with the mark that follows it: it takes a line of its
+   own before it breaks, and breaks only when it is longer than the column. */
+.workspace-setup-path {
   display: inline-block;
   max-width: 100%;
+}
+
+.workspace-setup-sub code {
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
   font-family: var(--font-code);
   font-size: var(--type-caption-size);
   background: var(--surface-hover);
@@ -3923,7 +3944,7 @@ span.file-chip-thumb {
 .workspace-setup-busy {
   margin-top: 16px;
   font-size: var(--type-body-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   text-align: center;
 }
 
@@ -3943,7 +3964,7 @@ span.file-chip-thumb {
   cursor: pointer;
   text-align: left;
   font: inherit;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   /* Matches the rows below it — it draws the same hover chip in the same
      column, and two radii there read as a mistake. */
   border-radius: var(--radius-md);
@@ -4112,7 +4133,7 @@ span.file-chip-thumb {
 }
 
 .global-search-empty-content {
-  color: var(--color-text-faint);
+  color: var(--ink-muted);
 }
 
 /* Cmd+F's two groups (S3, design-system D35): the label reads as the sidebar's
@@ -4122,7 +4143,7 @@ span.file-chip-thumb {
   font-size: var(--type-caption-size);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-caps);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .global-search-group-label:first-child {
@@ -4137,10 +4158,13 @@ span.file-chip-thumb {
   padding: 8px 8px 2px;
 }
 
-.global-search-group-note {
-  padding: 0 10px 6px;
+/* That search by meaning is still getting ready, under everything else in the
+   box: it comes and goes on its own, and the results never move for it. */
+.global-search-status {
+  padding: 8px 16px;
+  border-top: 1px solid var(--rule);
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* The keys, when a row was being edited as the box opened. */
@@ -4152,7 +4176,7 @@ span.file-chip-thumb {
   padding: 8px 16px;
   border-top: 1px solid var(--rule);
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .global-search-footer kbd {
@@ -4202,7 +4226,7 @@ span.file-chip-thumb {
    after the name typed toward, in the faint ink. */
 .suggestion-row-aside {
   margin-left: 8px;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .suggestion-row-meta {
@@ -4221,7 +4245,7 @@ span.file-chip-thumb {
 
 .suggestion-row-crumbs {
   font-size: var(--type-caption-size);
-  color: var(--color-text-faint);
+  color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -4336,7 +4360,7 @@ span.file-chip-thumb {
 
 .outliner-property-key {
   font-size: var(--type-caption-size);
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
   min-width: 72px;
   flex-shrink: 0;
   user-select: none;
@@ -4377,7 +4401,7 @@ span.file-chip-thumb {
   font-size: var(--type-caption-size);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--type-body-tracking);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   padding: 0 0 8px 48px;
   margin-top: 16px;
 }
@@ -4400,7 +4424,7 @@ span.file-chip-thumb {
   border: none;
   padding: 2px 4px;
   cursor: pointer;
-  color: var(--color-text-faint);
+  color: var(--ink-muted);
   font-size: var(--type-body-size);
   border-radius: var(--radius-sm);
 }
@@ -4490,7 +4514,7 @@ span.file-chip-thumb {
   font-size: var(--type-caption-size);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--type-body-tracking);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   padding: 8px 0 8px 20px;
   margin: 8px 0;
   border-top: 1px solid var(--color-surface-2);
@@ -4510,7 +4534,7 @@ span.file-chip-thumb {
 
 .tag-property-key {
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   min-width: 80px;
   flex-shrink: 0;
 }
@@ -4568,7 +4592,7 @@ span.file-chip-thumb {
 
 .property-field-key {
   font-size: var(--type-caption-size);
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
   min-width: 72px;
   user-select: none;
 }
@@ -4584,10 +4608,11 @@ span.file-chip-thumb {
   padding-bottom: var(--row-text-pad);
 }
 
-/* What the row's hover changes switches instantly, like the highlight beside
-   it (design-system.md, rule 3): the + and its label. */
+/* What the row's hover reveals beside the bullet fades over `quick` with the
+   bullet (design-system.md, rule 2): the + and its label. */
 .outline-item-add-row .outline-item-add-toggle {
   color: var(--rule-strong);
+  transition: color var(--motion-quick) var(--ease-out);
 }
 
 .outline-item-add-row:hover .outline-item-add-toggle {
@@ -4601,11 +4626,12 @@ span.file-chip-thumb {
   /* The editor's top padding; the row supplies the bottom one. */
   padding-top: var(--row-text-pad);
   line-height: var(--type-body-leading);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
+  transition: color var(--motion-quick) var(--ease-out);
 }
 
 .outline-item-add-row:hover .outline-item-add-label {
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 
 /* An empty value cell's help text (its property's note): the label's faint
@@ -4769,7 +4795,8 @@ span.file-chip-thumb {
   /* Sits above .main-titlebar so its right edge "pushes" the button row
      during the open/close animation rather than letting it ride on top. */
   z-index: 22;
-  transition: transform var(--motion-travel) var(--ease-spring);
+  /* The opacity is writing mode's: the chrome comes back over `base`. */
+  transition: transform var(--motion-travel) var(--ease-spring), opacity var(--motion-base) var(--ease-out);
 }
 
 /* The veil, on a layer of its own beneath the sidebar's content (D116). A
@@ -4876,7 +4903,7 @@ span.file-chip-thumb {
   background: transparent;
   user-select: none;
   -webkit-user-select: none;
-  transition: left var(--motion-travel) var(--ease-spring);
+  transition: left var(--motion-travel) var(--ease-spring), opacity var(--motion-base) var(--ease-out);
   /* New stacking context so ::before's z-index: -1 stays inside this box. */
   isolation: isolate;
 }
@@ -5036,7 +5063,7 @@ span.file-chip-thumb {
   font-size: var(--type-caption-size);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-caps);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   padding: 8px 10px 6px;
 }
 
@@ -5222,8 +5249,14 @@ span.file-chip-thumb {
 }
 
 .sidebar-lists .sidebar-section-body {
+  /* A row's focus ring stands 4px outside it, and the mask cuts at this box's
+     edges: the box reaches 4px over the head's foot and 4px past its last row,
+     and the rows stay where they were (#1883). */
+  --ring-room: 4px;
+  margin-block: calc(-1 * var(--ring-room));
+  padding-block: var(--ring-room);
   view-timeline: --sidebar-rows block;
-  view-timeline-inset: var(--sidebar-head-height) 0;
+  view-timeline-inset: calc(var(--sidebar-head-height) - var(--ring-room)) 0;
   /* The fade grows with the cut, so rows at rest under their head draw whole. */
   mask-image: linear-gradient(to bottom, transparent var(--rows-cut), #000 calc(var(--rows-cut) + min(var(--rows-cut), var(--space-6))));
   animation: sidebar-rows-cut linear both;
@@ -5314,6 +5347,19 @@ span.file-chip-thumb {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+/* The name's box reaches back over the node's icon, so the focus ring goes
+   round both, and a press on the icon opens the node as one on its name does.
+   The room is the icon's box and its gap (`.node-icon--row`). */
+.sidebar-outline .node-icon--row + .block-title-cell .sidebar-row-name {
+  --name-lead-room: calc(var(--doc-heading-size, var(--type-body-size)) * 1.25 + 4px);
+  margin-left: calc(-1 * var(--name-lead-room));
+  padding-left: var(--name-lead-room);
+}
+
+.sidebar-outline .node-icon--row {
+  pointer-events: none;
 }
 
 .sidebar-row-name:hover {
@@ -5579,7 +5625,7 @@ span.file-chip-thumb {
 .calendar-date-picker-weekday {
   text-align: center;
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   line-height: var(--type-caption-leading);
 }
 
@@ -5642,7 +5688,7 @@ span.file-chip-thumb {
 /* A day a past version doesn't hold: greyed out, not picked (D62). */
 .calendar-date-picker-grid .calendar-date-picker-cell.is-absent,
 .calendar-date-picker-grid .calendar-date-picker-cell.is-absent:hover {
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
   background: none;
   cursor: default;
 }
@@ -5685,7 +5731,7 @@ span.file-chip-thumb {
 }
 
 .date-value-picker-guess.is-none {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* A Date value's start and end, under the month grid. */
@@ -5726,7 +5772,7 @@ span.file-chip-thumb {
 
 .date-value-picker-label {
   width: 30px;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .date-value-picker-row.is-active .date-value-picker-label,
@@ -5743,7 +5789,7 @@ span.file-chip-thumb {
 .btn.date-value-picker-remove,
 .btn.date-value-picker-add-end,
 .btn.date-value-picker-live {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .btn.date-value-picker-add-end,
@@ -5858,7 +5904,8 @@ span.file-chip-thumb {
    affordance in the app (search-panel clause adders, property-tray
    re-adders, etc.). One look across surfaces; consumers just nest
    text/icons. See DashedAddButton.tsx. */
-.dashed-add-button {
+.dashed-add-button,
+.dashed-add-button-pair {
   background: transparent;
   border: 1px dashed var(--color-border-strong);
   color: var(--color-text-muted);
@@ -5871,7 +5918,8 @@ span.file-chip-thumb {
   line-height: var(--type-caption-leading);
 }
 
-.dashed-add-button:hover:not(:disabled) {
+.dashed-add-button:hover:not(:disabled),
+.dashed-add-button-pair:has(> .dashed-add-button:hover:not(:disabled)) {
   border-color: var(--color-accent-border-focus);
   color: var(--color-accent);
   background: var(--color-accent-bg-faint);
@@ -5880,6 +5928,48 @@ span.file-chip-thumb {
 .dashed-add-button:disabled {
   opacity: 0.5;
   cursor: default;
+}
+
+/* A chip with a control at its right end (an empty property's mark, backlog
+   #1784): one outline holding two buttons, since a button can't hold
+   another. The chip's own button keeps its left padding and lights the
+   whole outline on hover; the control is a small round button 1px inside
+   the outline's end, its glyph at the chip's icon size, with a hover of
+   its own. The outline is as tall as a chip alone. */
+.dashed-add-button-pair {
+  display: inline-flex;
+  align-items: center;
+  padding: 0 1px 0 0;
+  cursor: default;
+}
+
+.dashed-add-button-pair > .dashed-add-button,
+.dashed-add-button-pair > .dashed-add-button:hover:not(:disabled) {
+  padding: 2px 2px 2px 10px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  color: inherit;
+}
+
+.field-offer-mark--chip {
+  font-size: var(--icon-xs);
+}
+
+/* At the end of an empty value's row, a glyph on a line of text. The row
+   keeps the width before it, so its hover wash ends where the mark starts. */
+.field-offer-mark--row {
+  font-size: var(--icon-sm);
+}
+
+.outline-item-add-ends {
+  display: flex;
+  align-items: center;
+}
+
+.outline-item-add-ends > .outline-item-add-row {
+  flex: 1;
+  min-width: 0;
 }
 
 .property-table-row {
@@ -6064,7 +6154,7 @@ span.file-chip-thumb {
 }
 
 .date-property-empty {
-  color: var(--color-text-subdued);
+  color: var(--ink-muted);
   user-select: none;
 }
 
@@ -6073,7 +6163,7 @@ span.file-chip-thumb {
   border: none;
   padding: 0 2px;
   cursor: pointer;
-  color: var(--color-text-faint);
+  color: var(--ink-muted);
   font-size: var(--type-body-size);
   line-height: var(--leading-none);
   border-radius: var(--radius-sm);
@@ -6150,7 +6240,7 @@ span.file-chip-thumb {
      used to carry lives here now. */
   text-transform: uppercase;
   letter-spacing: var(--tracking-caps);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   /* On the rule's edge, with the page title (2026-10-07): a section's title
      sits where titles do, and the disclosure headings under it keep the
      bullet column, 6px in. */
@@ -6185,10 +6275,20 @@ span.file-chip-thumb {
   color: var(--color-text-faint);
   /* Points right when closed and down when open, turning as it opens. */
   transition: transform var(--motion-quick) var(--ease-out);
+  /* The glyph's ink is centred in its box, then it turns about the box's
+     centre. Fluent's 12px chevron draws between x 4.51 and 8.99 (its tips'
+     round caps) and y 2.15 to 9.85: centred up and down (6) but at 6.75
+     across, 0.75 right of the box's centre. Turned about the box's centre,
+     that 0.75 became 0.75 of drop, so the open chevron stood 0.75px lower
+     than the closed one, and 1px below its label's capitals where the
+     closed one stood 0.25px below them (#1839). Shifted 0.75px (1/16 em
+     of the 12px box) left first, its ink is at the box's centre in both
+     states, and its centre is also what the bullets' axis wants. */
+  transform: rotate(0deg) translateX(-0.0625em);
 }
 
 .disclosure-toggle.is-expanded .disclosure-toggle-icon {
-  transform: rotate(90deg);
+  transform: rotate(90deg) translateX(-0.0625em);
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -6202,7 +6302,7 @@ span.file-chip-thumb {
   font-weight: var(--weight-semibold);
   /* Mixed case ("Mentioned in"), so the font's own spacing. */
   letter-spacing: normal;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .disclosure-toggle-count {
@@ -6435,7 +6535,7 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
 }
 
 .search-clause-prefix {
-  color: var(--color-text-subdued);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
 }
 
@@ -6485,7 +6585,7 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
 .search-clause-missing {
   display: block;
   line-height: var(--control-height);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
 }
 
@@ -6575,12 +6675,13 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
      `position: fixed` plus left/top. `z-index` records which layer this
      popup belongs to; the inline style wins over it and over the floor. */
   z-index: 1000;
-  /* One size, whatever the list holds (#1619): the popover shrank and grew
-     with its results as you typed, and moved the field with it. It is held
-     to the room the window has (`float` reads the cap and lowers it). */
+  /* As tall as its rows, up to 320 px (#1938), and no shorter once it has
+     been taller (#1619): the popover shrank and grew with its results as you
+     typed, and moved the field with it. `PickerPopover` holds the tallest
+     height as the surface's `min-height`. The cap is held to the room the
+     window has (`float` reads it and lowers it). */
   width: 380px;
   max-width: calc(100vw - 2 * var(--space-6));
-  height: 320px;
   max-height: 320px;
   padding: var(--space-4);
   /* The field stands above the list and only the list scrolls, as a menu's
@@ -6588,6 +6689,13 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+
+.picker-popover.is-loading {
+  /* Not seen until its first list is in, so it opens at the height its rows
+     give it and its pop (the design system's, D29) plays at that height. */
+  animation: none;
+  opacity: 0;
 }
 
 .picker-body {
@@ -6638,7 +6746,7 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
 }
 
 .picker-item.is-muted {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* An entry with a note on its right: its label, then the count. */
@@ -6663,7 +6771,7 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
 
 /* A count or other note on the right of an entry, in words, never a chip. */
 .picker-item-meta {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6782,7 +6890,7 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
 
 .other-names-caption {
   flex-shrink: 0;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .other-names-row {
@@ -7155,7 +7263,7 @@ body[data-clause-dragging] .search-clause-drag-handle:hover {
   font-family: var(--font-ui);
   font-size: var(--type-caption-size);
   font-weight: var(--weight-regular, 400);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
   text-decoration: none;
   user-select: none;
@@ -7413,7 +7521,7 @@ button.day-heading-label:hover {
   gap: var(--space-3);
   padding-top: var(--space-7);
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .day-stream-end {
@@ -7423,7 +7531,7 @@ button.day-heading-label:hover {
 .day-stream-ahead {
   padding-top: var(--space-7);
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .day-stream-ahead + .outline-item.is-day-heading,
@@ -7563,7 +7671,7 @@ button.day-heading-label:hover {
 
 .view-panel-label {
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* Show: the fields shown, each a chip with its ×, then the select that adds one. */
@@ -7632,7 +7740,7 @@ button.day-heading-label:hover {
   font-variant-numeric: tabular-nums;
 }
 .property-field-computed-value[data-formula-state='pending'] {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 .property-field-computed-value[data-formula-state='error'] {
   color: var(--danger);
@@ -7735,7 +7843,7 @@ button.day-heading-label:hover {
 
 .web-embed-card-site {
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .web-embed-card-image {
@@ -7859,6 +7967,14 @@ button.day-heading-label:hover {
 .titlebar-tabs,
 .titlebar-tab-new {
   -webkit-app-region: no-drag;
+}
+
+/* The window bar's + and a page's + Add tab ride in a slot the strip's layout
+   moves on the row spring (TabBar.tsx): the slot's transform is motion's, the
+   button's its own. */
+.titlebar-tabs-end {
+  display: flex;
+  flex: none;
 }
 
 /* Quick capture's window (W2, docs/plans/tabs-and-windows.md; design-system
@@ -7999,6 +8115,8 @@ button.day-heading-label:hover {
   background: var(--color-bg);
   border-left: 1px solid var(--color-border-soft);
   z-index: 19;
+  /* Writing mode's: the pane comes back over `base`. */
+  transition: opacity var(--motion-base) var(--ease-out);
 }
 
 .side-pane-bar {
@@ -8145,7 +8263,7 @@ button.day-heading-label:hover {
    spinner, where the list will be. */
 .related-indexing {
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* Settings › Workspace (docs/plans/workspace-settings.md): the emoji's
@@ -8156,6 +8274,14 @@ button.day-heading-label:hover {
    types into a field kept out of sight. */
 .settings-workspace-name {
   width: 180px;
+}
+
+/* The line under the name's row when a rename left the folder as it was
+   (#1694): the row's own text in a block of its own. It appears in place,
+   with no motion, as the page's other notice lines do. */
+.workspace-rename-notice {
+  display: block;
+  margin-top: var(--space-2);
 }
 
 /* The emoji's remove button sits inside its box, at its right, as a search
@@ -8256,7 +8382,7 @@ button.day-heading-label:hover {
 
 .web-embed-keep-line.is-waiting,
 .web-embed-keep-line.is-waiting .web-embed-keep-part-name {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .web-embed-keep-line.is-working .web-embed-keep-state {
@@ -8363,7 +8489,7 @@ button.day-heading-label:hover {
 }
 
 .emoji-panel-tab {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .emoji-panel-tab.is-current,
@@ -8445,7 +8571,7 @@ button.day-heading-label:hover {
 }
 
 .emoji-panel-hint {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .emoji-panel-tone {
@@ -8628,7 +8754,7 @@ button.day-heading-label:hover {
 }
 
 .row-details-field dt {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   flex: 0 0 auto;
 }
 
@@ -8758,7 +8884,7 @@ button.day-heading-label:hover {
 .btn.node-tabs-add {
   flex: 0 0 auto;
   gap: var(--space-3);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-body-size);
 }
 

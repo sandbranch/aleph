@@ -23,10 +23,11 @@ import {
   type PropertyDefinitionPatch,
   type FieldSetBy,
   type DateShow,
+  now as clockNow,
 } from '@aleph/shared'
 import { tagSettingsByField } from './tag-field-settings.js'
 import { PROPERTIES_BLOCK_ID, OPTIONS_KIND } from '@aleph/org'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { positionAfterLast } from './positions.js'
 import { sourceOf } from './node-sources.js'
 import { statement } from '../db/statements.js'
@@ -103,7 +104,7 @@ function assertFieldNameFree(db: Database, name: string, except: string | null):
 export function createPropertyDefinition(ctx: Ctx, name: string, propType: string, multi: boolean): PropertyDefinition {
   const { db } = ctx
   assertFieldNameFree(db, name, null)
-  const now = nowMs()
+  const now = clockNow()
   const defId = newBlockId(now)
   insertDefinitionBlock(db, defId, name, now)
   db.prepare('INSERT INTO property_definitions (id, type, multi, created_at, updated_at) VALUES (?, ?, ?, ?, ?)').run(defId, propType, multi ? 1 : 0, now, now)
@@ -135,7 +136,7 @@ export function fieldSetBy(raw: unknown, type: PrimitiveType): FieldSetBy | null
  */
 export function updatePropertyDefinition(ctx: Ctx, id: string, patch: PropertyDefinitionPatch): PropertyDefinition {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const before = getPropertyDefinition(ctx, id)
   const name = patch.name ?? before.name
   if (name !== before.name) {
@@ -274,7 +275,7 @@ export function getOptionsContainer(ctx: Ctx, defId: string): string | null {
 }
 
 export function deletePropertyDefinition(ctx: Ctx, id: string): void {
-  const now = nowMs()
+  const now = clockNow()
   // Trash the block (cascades to property_definitions and tag_properties via FK)
   ctx.db.prepare('INSERT OR REPLACE INTO trash (block_id, trashed_at) VALUES (?, ?)').run(id, now)
   ctx.requestOrgSync()

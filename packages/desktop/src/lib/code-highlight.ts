@@ -10,28 +10,10 @@
 // The tokens come from highlight.js's public output, its HTML, read back
 // into offsets: the text it holds is the code, character for character.
 
-import hljs from 'highlight.js/lib/core'
-import bash from 'highlight.js/lib/languages/bash'
-import c from 'highlight.js/lib/languages/c'
-import cpp from 'highlight.js/lib/languages/cpp'
-import css from 'highlight.js/lib/languages/css'
-import go from 'highlight.js/lib/languages/go'
-import java from 'highlight.js/lib/languages/java'
-import javascript from 'highlight.js/lib/languages/javascript'
-import json from 'highlight.js/lib/languages/json'
-import lisp from 'highlight.js/lib/languages/lisp'
-import markdown from 'highlight.js/lib/languages/markdown'
-import python from 'highlight.js/lib/languages/python'
-import rust from 'highlight.js/lib/languages/rust'
-import sql from 'highlight.js/lib/languages/sql'
-import typescript from 'highlight.js/lib/languages/typescript'
-import xml from 'highlight.js/lib/languages/xml'
-import yaml from 'highlight.js/lib/languages/yaml'
 import { CODE_LANGUAGES, present } from '@aleph/shared'
+import { codeHljs as hljs } from '@aleph/shared/code-detect'
 
-const GRAMMARS = { bash, c, cpp, css, go, java, javascript, json, lisp, markdown, python, rust, sql, typescript, xml, yaml }
-for (const [id, grammar] of Object.entries(GRAMMARS)) hljs.registerLanguage(id, grammar)
-const IDS = CODE_LANGUAGES.map(l => l.id)
+const IDS = CODE_LANGUAGES.map((l) => l.id)
 
 /** The eight colours highlight.js's scopes fold into, each a `--code-*` token. */
 type CodeColor = 'keyword' | 'string' | 'number' | 'comment' | 'title' | 'type' | 'attr' | 'meta'
@@ -134,30 +116,6 @@ function readOutput(html: string): CodeToken[] {
 export function codeTokens(code: string, id: string | null): CodeToken[] {
   if (id === null || !IDS.includes(id) || code === '') return []
   return readOutput(hljs.highlight(code, { language: id, ignoreIllegals: true }).value)
-}
-
-/**
- * highlight.js's guess counts when it scores this much, and this much more
- * than the runner-up, unless the runner-up is kin (JavaScript and
- * TypeScript, C and C++), whose grammars score the same code alike.
- * Measured on short snippets: a guess below these reads prose as CSS.
- */
-const DETECT_FLOOR = 3
-const DETECT_LEAD = 1
-const KIN = [['javascript', 'typescript'], ['c', 'cpp']]
-/** Detection reads this much of the code: enough to tell, and quick on a long block. */
-const DETECT_SPAN = 2000
-
-/** The bundled language `code` reads as, or null when nothing reads it with confidence. */
-export function detectLanguage(code: string): string | null {
-  const sample = code.slice(0, DETECT_SPAN)
-  if (sample.replace(/\s/gu, '').length < 8) return null
-  const found = hljs.highlightAuto(sample, IDS)
-  if (found.language === undefined || found.relevance < DETECT_FLOOR) return null
-  const second = found.secondBest
-  const kin = second?.language !== undefined && KIN.some(k => k.includes(present(found.language)) && k.includes(present(second.language)))
-  if (second !== undefined && !kin && found.relevance - second.relevance < DETECT_LEAD) return null
-  return found.language
 }
 
 // ── Painting ───────────────────────────────────────────────────────────────

@@ -35,7 +35,13 @@ export type WorkspaceOp =
   | { op: 'query'; id: string; query: SearchQuery }
   | { op: 'tag' | 'untag'; id: string; tag: string }
   | { op: 'field'; id: string; field: string; value?: string; ref?: string }
-  | { op: 'unfield'; id: string; field: string }
+  /**
+   * Every value of the field on the row goes. A node the field alone held
+   * goes to the Trash when it holds something, as a value you remove does.
+   * An undo's (`undo`) takes the values off and leaves their nodes as they
+   * are, for the step's own `take-away` and `bring-back` after it (backlog #1852).
+   */
+  | { op: 'unfield'; id: string; field: string; undo?: boolean }
   | { op: 'tick'; id: string; on?: string }
   | { op: 'untick'; id: string }
   /** A task's state as it was: open, done, or no task. */
@@ -44,8 +50,18 @@ export type WorkspaceOp =
   | { op: 'trash'; id: string }
   /** A row a step made, taken away for good (an undo of `add`). */
   | { op: 'take-away'; id: string }
-  /** A row taken away or trashed, back where it was (a redo of `add`, an undo of `trash`). */
+  /**
+   * A row taken away or trashed, back where it was (a redo of `add`, an undo
+   * of `trash`, of `clone`). A node a removed value took to the Trash comes
+   * back with no place, for the value the step gives it next (backlog #1852).
+   */
   | { op: 'bring-back'; id: string }
+  /**
+   * A row whose whole text is one link, made a place of the node it links
+   * to as its blur makes it, and left a row holding the link where the blur
+   * leaves it one (the redo of an edit that made it one, backlog #1914).
+   */
+  | { op: 'clone'; id: string }
   /** A new property: a field in a tag's Fields, or with no tag one a node takes by name (set_property, backlog #3). */
   | { op: 'define'; tag?: string; field: string; type?: string; multi?: boolean; options?: string[] }
   | { op: 'definition'; field: string; multi?: boolean; partOf?: boolean }
@@ -77,4 +93,40 @@ export interface ConnectionsState {
   apiUrl: string
   /** The lines to paste into an MCP app's settings. */
   mcpConfig: string
+  /**
+   * Aleph in Claude Desktop's own settings file (docs/plans/claude-desktop-setup.md),
+   * read from the file at each ask. Null where Claude Desktop's settings folder
+   * isn't on this computer, or on a system Aleph doesn't look on yet.
+   */
+  claudeDesktop: ClaudeDesktop | null
+}
+
+/** Where this Aleph stands in Claude Desktop's settings file. */
+export type ClaudeDesktopState =
+  /** The file holds no entry for this Aleph. */
+  | { kind: 'not-set-up' }
+  /** The entry is right, and Claude hasn't called since Aleph opened. */
+  | { kind: 'set-up' }
+  /** The entry is right and was written since Claude last called: Claude has to be quit and opened again. */
+  | { kind: 'waiting' }
+  /** The entry is right, and Claude has called since it was written; `at` is the last call's time, in ms. */
+  | { kind: 'connected'; at: number }
+  /** The entry is this Aleph's, with another app path, socket or token. */
+  | { kind: 'out-of-date' }
+  /** Aleph wrote an entry, and it is gone. */
+  | { kind: 'taken-out' }
+  /**
+   * The file can't be read, so Aleph writes nothing: it isn't JSON, it isn't
+   * settings as Claude writes them (a list where the servers go), or the
+   * system refuses it.
+   */
+  | { kind: 'unreadable'; problem: 'not-json' | 'not-settings' | 'refused' }
+
+export interface ClaudeDesktop {
+  state: ClaudeDesktopState
+  /**
+   * The write this state answers failed, and why: the system refused it, or
+   * the file kept changing while Aleph wrote. Null in every other answer.
+   */
+  failed: 'refused' | 'busy' | null
 }

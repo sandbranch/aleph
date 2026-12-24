@@ -15,15 +15,18 @@ import { hostTimeZone, present } from '@aleph/shared'
 import { DB_FILENAME, openDatabase } from './db/index.js'
 import { registerIndexFunctions } from './db/links.js'
 import { registerQueryFunctions } from './db/query-functions.js'
-import { hashText } from './org-file-state.js'
+import { hashText, markIndexDirty } from './org-file-state.js'
 import { loadWorkspace } from './org-sync/load.js'
 import { renderWorkspace } from './org-sync/sync.js'
 import { renderTrash } from './org-sync/trash-render.js'
-import { trashBlock } from './services/trash.js'
+import { trashBlock, trashBlocks } from './services/trash.js'
+import { updateBlock } from './services/block-edits.js'
 import { readTrashWindows } from './services/trash-view.js'
 import { readRecords } from './workspace-files.js'
 import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js'
 import { TRASH_FILE, TrashFile, joinTrash, readTrashFile, trashFileStands, trashToLoad, writeTrashFile } from './workspace-trash.js'
+import { keptTrashPath } from './trash-kept.js'
+import { countedAsync } from '../../test-support/counted.js'
 import { readEverything, refuseReads } from '../../test-support/unreadable-files.js'
 import { waitUntil as until, watchArmed } from '../../test-support/session-waits.js'
 import { askCloudForFile, downloadByReading, isOnlineOnly } from './platform.js'
@@ -63,6 +66,8 @@ let session: WorkspaceSession | null = null
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'aleph-workspace-trash-'))
+  // The workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(root, 'home.org'), '')
   vi.mocked(isOnlineOnly).mockImplementation(isMadeDataless)
 })
 
@@ -295,6 +300,104 @@ describe('in a session', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     s.flush()
     expect(readFileSync(trashIn(), 'utf8')).toContain('A, renamed unheard')
+  })
+
+  describe('across a launch (#1988)', () => {
+    /** A row of the trash's render, one per heading it walks. */
+    const WALK = 'SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position ASC'
+    const ROWS = 300
+    const row = (n: number) => `dd000000-0000-4000-a000-${String(n).padStart(12, '0')}`
+    /** A workspace whose trash holds `ROWS` rows, each with a row under it, after a close. */
+    function trashedAndClosed(): string {
+      mkdirSync(ws(), { recursive: true })
+      let text = ORG
+      for (let n = 1; n <= ROWS; n++) text += h(3, `Errand ${n}`, row(n)) + h(4, `Note on errand ${n}`, row(100_000 + n))
+      writeFolderText(ws(), text)
+      const s = start()
+      const ctx = present(s.getCtx())
+      trashBlocks(ctx, Array.from({ length: ROWS }, (_, i) => row(i + 1)))
+      s.flush()
+      const dir = present(ctx.indexDir)
+      s.close()
+      session = null
+      return dir
+    }
+    const walks = (sources: string[]) => sources.filter(sql => sql.startsWith(WALK)).length
+    const whole = (db: Database) => renderTrash(db, renderWorkspace(db).written).text
+
+    it('the first save after a relaunch renders no trash heading it doesn’t touch, and the file stays a whole render', async () => {
+      const dir = trashedAndClosed()
+      expect(existsSync(keptTrashPath(dir))).toBe(true)
+      const again = start()
+      const ctx = present(again.getCtx())
+      // Taken as the open reads it: a session that stops now leaves none behind.
+      expect(existsSync(keptTrashPath(dir))).toBe(false)
+      const before = readFileSync(trashIn(), 'utf8')
+      const { sources } = await countedAsync(ctx.db, async () => {
+        updateBlock(ctx, A, 'A, written again', null)
+        await until(() => readFolderText(ws()).includes('A, written again'))
+      })
+      expect(walks(sources)).toBe(0)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(before)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
+
+    it('a write to what the kept render reads renders the trash again, as a whole render', async () => {
+      trashedAndClosed()
+      const again = start()
+      const ctx = present(again.getCtx())
+      // Home is every entry's place: its label is in each `:TRASHED_FROM:`.
+      updateBlock(ctx, HOME, 'Home, renamed', null)
+      await until(() => readFileSync(trashIn(), 'utf8').includes('[Home, renamed]]'))
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+      // And kept again at the close, for the launch after.
+      again.close()
+      session = null
+      const third = start()
+      const db = present(third.getCtx()).db
+      const { sources } = await countedAsync(db, async () => {
+        updateBlock(present(third.getCtx()), A, 'A, written again', null)
+        await until(() => readFolderText(ws()).includes('A, written again'))
+      })
+      expect(walks(sources)).toBe(0)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(db))
+    })
+
+    it('a write to the row before an entry’s place, after a relaunch, renders the trash again', async () => {
+      trashedAndClosed()
+      const again = start()
+      const ctx = present(again.getCtx())
+      // B is the row before the first errand under Home: its `:TRASHED_FROM:` names it.
+      const { sources } = await countedAsync(ctx.db, async () => {
+        updateBlock(ctx, B, 'B, written again', null)
+        await until(() => readFolderText(ws()).includes('B, written again'))
+      })
+      expect(walks(sources)).toBeGreaterThanOrEqual(ROWS)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
+
+    it('drops a kept render whose index moved since the close, as a crash leaves it', async () => {
+      const dir = trashedAndClosed()
+      // An edit to a trashed row the files lack, as a session that stopped
+      // within a second of it leaves the index.
+      const other = new Sqlite(join(dir, DB_FILENAME))
+      registerIndexFunctions(other)
+      registerQueryFunctions(other)
+      other.prepare("UPDATE blocks SET content = 'Errand 1, renamed unsaved' WHERE id = ?").run(row(1))
+      markIndexDirty(other)
+      other.close()
+      const again = start()
+      const ctx = present(again.getCtx())
+      expect(existsSync(keptTrashPath(dir))).toBe(false)
+      const { sources } = await countedAsync(ctx.db, async () => {
+        updateBlock(ctx, A, 'A, written again', null)
+        await until(() => readFolderText(ws()).includes('A, written again'))
+      })
+      // The render the close kept is not this index's: the save renders the trash whole.
+      expect(walks(sources)).toBeGreaterThanOrEqual(ROWS)
+      expect(readFileSync(trashIn(), 'utf8')).toContain('Errand 1, renamed unsaved')
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
   })
 
   it('a relaunch with the trash file under iCloud’s placeholder keeps its record and writes nothing beside it (#1400)', async () => {

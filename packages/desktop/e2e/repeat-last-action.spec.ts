@@ -8,15 +8,15 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
-import { gotoSection, launchWith, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
 import { rowWithText } from './rows.js'
 import { withoutPropertyDrawers } from '../test-support/org-text.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// Bring back on… picks tomorrow on the runner's clock, which the app shares.
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const DUNE = 'bb144000-0000-4000-a000-000000000001'
 const EMMA = 'bb144000-0000-4000-a000-000000000002'
@@ -66,7 +66,7 @@ async function addTagFromMenu(page: Page, row: string, tag: string) {
 }
 
 test('a tag repeats on the row with the caret and on a selection, one undo each, and typing keeps it', async () => {
-  const ws = await launchWith(SHELF)
+  const ws = await launch(SHELF)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -113,7 +113,7 @@ test('a tag repeats on the row with the caret and on a selection, one undo each,
 })
 
 test('a repeat that would change nothing rings the bell and writes nothing', async () => {
-  const ws = await launchWith(SHELF)
+  const ws = await launch(SHELF)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -140,7 +140,7 @@ test('a repeat that would change nothing rings the bell and writes nothing', asy
 })
 
 test('a tag taken off repeats on the next row, and the palette names what it repeats', async () => {
-  const ws = await launchWith(SHELF.replace('*** Dune', '*** Dune  :reading:').replace('*** Emma', '*** Emma  :reading:'))
+  const ws = await launch(SHELF.replace('*** Dune', '*** Dune  :reading:').replace('*** Emma', '*** Emma  :reading:'))
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -162,7 +162,7 @@ test('a tag taken off repeats on the next row, and the palette names what it rep
 })
 
 test('Move to… repeats on a row and on a selection, one undo each', async () => {
-  const ws = await launchWith(SHELF)
+  const ws = await launch(SHELF)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -196,9 +196,9 @@ test('Move to… repeats on a row and on a selection, one undo each', async () =
 })
 
 test('Bring back on… repeats on another row, and on the row already there rings the bell', async () => {
-  const ws = await launchWith(SHELF)
+  const ws = await launch(SHELF)
   const { page } = ws
-  const now = new Date()
+  const now = new Date(NOW)
   const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
   const pad = (n: number) => String(n).padStart(2, '0')
   const monthFile = () => {
@@ -240,7 +240,7 @@ test('Bring back on… repeats on another row, and on the row already there ring
 })
 
 test('Repeat answers to the keys Settings › Shortcuts gives it, and Cmd+Y stays redo', async () => {
-  const ws = await launchWith(SHELF)
+  const ws = await launch(SHELF)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')

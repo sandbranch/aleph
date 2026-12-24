@@ -2,7 +2,7 @@
 // docs/plans/formula-name-pills.md, design-system D166), in the packaged app.
 // The file keeps `[[id:…][Isto]]`; the window shows one pill on a reference
 // chip's ground, the node's name in the pill's ink and, while the formula is
-// edited, its value faint inside it. A link to a page holds its name alone,
+// edited, its value in the muted ink inside it. A link to a page holds its name alone,
 // and so does a formula's page title. The pill's value stands on the row's
 // digits, its ground is --accent-wash and the row keeps its height, in both
 // themes. Hover draws the link's line under the name alone; a press opens the
@@ -191,7 +191,7 @@ test('a link to a named value in a formula row is one pill holding its name and 
     const values = ['20', '30', '40']
     for (const [i, value] of values.entries()) await expect(links.nth(i)).toHaveAttribute('data-formula-value', value)
     const wash = await resolved(page, '--accent-wash')
-    const faint = await resolved(page, '--ink-faint')
+    const quiet = await resolved(page, '--ink-muted')
     for (const [i, [name, value]] of (
       [
         ['Isto', '20'],
@@ -204,7 +204,7 @@ test('a link to a named value in a formula row is one pill holding its name and 
       expect(look.line, name).toBe('none')
       expect(look.after, name).toBe(`"${value}"`)
       expect(look.afterDisplay, name).toBe('inline-block')
-      expect(look.afterInk, name).toBe(faint)
+      expect(look.afterInk, name).toBe(quiet)
       expect(look.text, name).toBe(name)
     }
     expect((await editorOf(page, TOTAL).textContent())?.replace(/\u200B/gu, '')).toBe('total=Isto*Aquilo/Aqueloutro')

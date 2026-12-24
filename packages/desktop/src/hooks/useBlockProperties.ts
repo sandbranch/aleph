@@ -5,7 +5,8 @@ import {
   recordRemovePropertyValue,
   recordReorderPropertyValues,
 } from '../services/history/index.js'
-import { useTopicVersion, useTravelLanding } from '../contexts/DataVersion.js'
+import { useTopicVersion } from '../contexts/DataVersion.js'
+import { useTravelLanding } from '../contexts/RowTravel.js'
 import { useHoldReveal } from '../contexts/RevealGate.js'
 import { bridgeBump } from '../services/data-version-bridge.js'
 import { historyScope } from '../lib/history-scope.js'

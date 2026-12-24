@@ -5,7 +5,8 @@
 // filed there and leaves when it is down to one, and an orphan carries a
 // chip and can be listed alone.
 
-import { basename } from 'node:path'
+import { readFileSync } from 'node:fs'
+import { basename, join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { gotoSection, launchWith, workspaceText } from './workspace.js'
 import { lineStartKey, lineEndKey } from './line-keys.js'
@@ -147,8 +148,20 @@ test('the Library takes no rows by hand: no +, and Enter does nothing', async ()
 // Library page drags as anywhere else.
 const SHELF_WITH_ROWS = SHELF.replace('*** Lonely\n', '*** Lonely\n**** First thought\n**** Second thought\n')
 
+/**
+ * Press `title`'s bullet and move to `to`. A row just shown by an expand is
+ * revealed over a quarter second, its children's body growing in height and
+ * clipping the rest, with the rows below sliding down under it: a press aimed
+ * in those frames lands on the row below (backlog #1813). So the press waits
+ * until the bullet's centre is the row's own.
+ */
 async function pressAndMoveTo(page: Page, title: string, to: { x?: number; y: number }): Promise<void> {
-  const bullet = await rowOf(page, title).locator('.outline-item-bullet').first().boundingBox()
+  const row = rowOf(page, title)
+  await expect.poll(() => row.evaluate((el) => {
+    const b = el.querySelector('.outline-item-bullet')?.getBoundingClientRect()
+    return b !== undefined && el.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))
+  })).toBe(true)
+  const bullet = await row.locator('.outline-item-bullet').first().boundingBox()
   if (!bullet) throw new Error(`no bullet for ${title}`)
   const x = bullet.x + bullet.width / 2
   await page.mouse.move(x, bullet.y + bullet.height / 2)
@@ -301,7 +314,8 @@ test('Move to… Notebook takes an orphan out of the Library, and undo puts it b
     await page.waitForTimeout(1500)
 
     await expect(page.locator('.block-editor-input', { hasText: /^Lonely$/ })).toHaveCount(0)
-    expect(org(ws.dir)).toMatch(/\*\*\* Ideas\n\*\*\* Lonely\n\*\* Library/)
+    // The save lands after the window shows the move: on a busy Mac, past the 1.5 s above (backlog #1813).
+    await expect.poll(() => org(ws.dir)).toMatch(/\*\*\* Ideas\n\*\*\* Lonely\n\*\* Library/)
 
     await page.keyboard.press('ControlOrMeta+z')
     await page.waitForTimeout(1500)
@@ -313,9 +327,9 @@ test('Move to… Notebook takes an orphan out of the Library, and undo puts it b
   }
 })
 
-// Keep it where it is, the page before, after and after undo:
-// keep-plain-copies.spec.ts.
-test('deleting a Library node that is used warns with the count and what each button does', async () => {
+// Backlog #1585: the dialog offers Cancel and Delete everywhere alone (the
+// answer of 2026-12-23: Keep it where it is went).
+test('deleting a Library node that is used warns with the count and what Delete everywhere does, with Cancel beside it alone', async () => {
   const ws = await launchWith(SHELF)
   const { page } = ws
   try {
@@ -324,15 +338,17 @@ test('deleting a Library node that is used warns with the count and what each bu
     await menuItem(page, 'Delete block').click()
     const dialog = page.locator('.confirm-dialog')
     await expect(dialog.locator('.confirm-title')).toHaveText('Delete “Dune”?')
-    // The counts and what each button does, a whole sentence each.
+    // The counts and what Delete everywhere does, a whole sentence each.
     await expect(dialog.locator('.confirm-body')).toContainText('It appears in 2 places outside the Library.')
-    await expect(dialog.locator('.confirm-body')).toContainText('Keep it where it is takes off its tags and its Library entry, and keeps everything else.')
-    await expect(dialog.locator('.confirm-body')).toContainText('It stays in its first place. Each other place gets a copy, with copies of the nodes under it.')
+    await expect(dialog.locator('.confirm-body')).toContainText(
+      'Delete everywhere moves it to the Trash, with whatever only it holds, and takes it out of every place.',
+    )
     await expect(dialog.locator('.confirm-body')).toContainText('Undo puts everything back.')
-    // Delete everywhere is the main button, the one Enter presses; Keep it
-    // where it is sits beside it (the answers, 2026-11-14 and 2026-12-12).
+    await expect(dialog.locator('.confirm-body')).not.toContainText('Keep it where it is')
+    // Delete everywhere is the main button, the one Enter presses, and Cancel
+    // is the only other (the answers of 2026-11-14 and 2026-12-23).
     await expect(dialog.getByRole('button', { name: 'Delete everywhere' })).toBeFocused()
-    await expect(dialog.getByRole('button', { name: 'Keep it where it is' })).toBeVisible()
+    await expect(dialog.getByRole('button')).toHaveText(['Cancel', 'Delete everywhere'])
   } finally {
     await ws.close()
   }
@@ -359,6 +375,52 @@ test('Delete everywhere takes a used Library node out of every place, and undo p
   }
 })
 
+// A field's value that shows a label of its own keeps it when its node is
+// deleted everywhere, in the window, in the file and after a rebuild
+// (backlog #1809): the plain node the value is left with holds the label.
+// The file wrote the deleted node's name before, which Emacs showed, and
+// the window kept the label only through the shared document.
+const BOOK = 'ab000000-0000-4000-a000-000000000021'
+const IDEAS = 'ab000000-0000-4000-a000-000000000022'
+const SHELF_WITH_A_FIELD = SHELF.replace('*** Ideas\n', `*** Ideas\n${drawer(IDEAS, `:book: [[id:${DUNE}][The desert novel]]\n`)}`).concat(
+  `** Properties\n${drawer('00000000-0000-0000-0000-000000000005')}*** book\n${drawer(BOOK, ':TYPE: free\n')}`,
+)
+
+/** What the window shows for each value of `blockId`'s fields: its own label, or its node's text. */
+async function shownValues(page: Page, blockId: string): Promise<string[]> {
+  return page.evaluate(async (id) => {
+    const { aleph } = window as Window & { aleph: { invoke: <T>(c: string, a: unknown) => Promise<T> } }
+    const fields = await aleph.invoke<Array<{ values: Array<{ value: string; refBlockId: string | null }> }>>('get_block_properties', { blockId: id })
+    const shown: string[] = []
+    for (const v of fields.flatMap((f) => f.values)) {
+      if (v.value !== '' || v.refBlockId === null) shown.push(v.value)
+      else shown.push((await aleph.invoke<{ content: string }>('get_block', { id: v.refBlockId })).content)
+    }
+    return shown
+  }, blockId)
+}
+
+test('Delete everywhere leaves a value that showed its own label showing it, after a rebuild too', async () => {
+  const ws = await launchWith(SHELF_WITH_A_FIELD)
+  try {
+    let page = ws.page
+    await expect.poll(() => shownValues(page, IDEAS)).toEqual(['The desert novel'])
+    await gotoSection(page, 'Library')
+    await rowOf(page, 'Dune').click({ button: 'right' })
+    await menuItem(page, 'Delete block').click()
+    await page.locator('.confirm-dialog').getByRole('button', { name: 'Delete everywhere' }).click()
+    await expect.poll(() => org(ws.dir)).not.toContain(DUNE)
+    await expect.poll(() => shownValues(page, IDEAS)).toEqual(['The desert novel'])
+    // The file, the record: the value's plain node is written in full under the field, holding the label it showed.
+    await expect.poll(() => org(ws.dir)).toMatch(/\*\*\*\*\* \[\[id:[^\]]+\]\[book\]\]\n\*\*\*\*\*\* The desert novel\n/)
+    // A reopen builds the index from the folder.
+    page = await ws.reopen()
+    await expect.poll(() => shownValues(page, IDEAS)).toEqual(['The desert novel'])
+  } finally {
+    await ws.close()
+  }
+})
+
 // The Trash says where an entry was deleted from, which is where Restore
 // puts it back (the answer, 2026-11-15).
 test('Delete everywhere leaves the node in the Trash under the page it stood on, and Restore puts it back on each', async () => {
@@ -377,6 +439,103 @@ test('Delete everywhere leaves the node in the Trash under the page it stood on,
     await entry.locator('.trash-entry-line').hover()
     await entry.getByRole('button', { name: 'Restore' }).click()
     await expect.poll(() => org(ws.dir)).toBe(before)
+  } finally {
+    await ws.close()
+  }
+})
+
+// The Trash's Restore puts back what a Delete everywhere made plain
+// (docs/plans/restore-puts-links-back.md, backlog #50): each mention that
+// still reads what the delete left and each value whose plain node is
+// unchanged, from the trash file too, and says how many in a toast.
+const READ_ROW = 'ab000000-0000-4000-a000-000000000031'
+const LEND_ROW = 'ab000000-0000-4000-a000-000000000032'
+const A_SHELF = 'ab000000-0000-4000-a000-000000000033'
+const USED = SHELF.replace(
+  '*** Ideas\n',
+  `*** Read [[id:${DUNE}][Dune]] next\n${drawer(READ_ROW)}*** Lend [[id:${DUNE}][Dune]] to Ana\n${drawer(LEND_ROW)}*** A shelf\n${drawer(A_SHELF, `:book: [[id:${DUNE}][Dune]]\n`)}*** Ideas\n`,
+).concat(`** Properties\n${drawer('00000000-0000-0000-0000-000000000005')}*** book\n${drawer(BOOK, ':TYPE: free\n')}`)
+
+/** The book field's value line naming Dune, as the file writes a field under its row: the field's heading, then the value. */
+const bookNamesDune = (label: string) => new RegExp(`\\[\\[id:${BOOK}\\]\\[book\\]\\]\\n\\*+ \\[\\[id:${DUNE}\\]\\[${label}\\]\\]\\n`)
+
+const trashFile = (dir: string): string => {
+  try {
+    return readFileSync(join(dir, '.aleph', 'trash.org'), 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+async function deleteDuneEverywhere(page: Page, dir: string): Promise<void> {
+  await gotoSection(page, 'Library')
+  await rowOf(page, 'Dune').click({ button: 'right' })
+  await menuItem(page, 'Delete block').click()
+  await page.locator('.confirm-dialog').getByRole('button', { name: 'Delete everywhere' }).click()
+  await expect.poll(() => org(dir)).not.toContain(DUNE)
+}
+
+async function restoreDune(page: Page): Promise<void> {
+  await gotoSection(page, 'Trash')
+  const entry = page.locator('.trash-entry', { has: page.locator('.block-editor-input', { hasText: /^Dune$/ }) })
+  await entry.locator('.trash-entry-line').hover()
+  await entry.getByRole('button', { name: 'Restore' }).click()
+}
+
+test('Restore puts back the links Delete everywhere left, leaves a row changed since, says how many, and one undo takes them out again', async () => {
+  const ws = await launchWith(USED)
+  const { page } = ws
+  try {
+    await deleteDuneEverywhere(page, ws.dir)
+    await expect.poll(() => trashFile(ws.dir)).toContain(':TRASHED_MENTION:')
+    await gotoSection(page, 'Notebook')
+    await rowOf(page, 'Lend Dune to Ana').locator('.block-editor-input').click()
+    await page.keyboard.press(lineEndKey)
+    await page.keyboard.type(' soon')
+    await expect.poll(() => org(ws.dir)).toContain('Lend Dune to Ana soon')
+    await restoreDune(page)
+    await expect(page.locator('.toast')).toHaveText('2 of 3 links put back. 1 changed since and stays as text.')
+    await expect.poll(() => workspaceText(ws.dir)).toContain(`Read [[id:${DUNE}][Dune]] next`)
+    const text = workspaceText(ws.dir)
+    expect(text).toContain('Lend Dune to Ana soon')
+    expect(text).toMatch(bookNamesDune('Dune'))
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect.poll(() => org(ws.dir)).not.toContain(DUNE)
+    expect(org(ws.dir)).toContain('Read Dune next')
+  } finally {
+    await ws.close()
+  }
+})
+
+test('with the app’s data gone, Restore still puts back every link from the trash file', async () => {
+  const ws = await launchWith(USED)
+  try {
+    await deleteDuneEverywhere(ws.page, ws.dir)
+    await expect.poll(() => trashFile(ws.dir)).toContain(':TRASHED_VALUE:')
+    const page = await ws.reopen()
+    await restoreDune(page)
+    await expect(page.locator('.toast')).toHaveText('3 links put back')
+    await expect.poll(() => workspaceText(ws.dir)).toContain(`Read [[id:${DUNE}][Dune]] next`)
+    const text = workspaceText(ws.dir)
+    expect(text).toContain(`Lend [[id:${DUNE}][Dune]] to Ana`)
+    expect(text).toMatch(bookNamesDune('Dune'))
+  } finally {
+    await ws.close()
+  }
+})
+
+// A value that showed its own label gets it back with its link (#1809 left
+// the label on the plain node; the trash record keeps it for the Restore).
+test('Restore gives a value that showed its own label its link and its label back, in the file too', async () => {
+  const ws = await launchWith(SHELF_WITH_A_FIELD)
+  const { page } = ws
+  try {
+    await deleteDuneEverywhere(page, ws.dir)
+    await expect.poll(() => trashFile(ws.dir)).toMatch(/:TRASHED_VALUE: \[\[id:[^\]]+\]\] \[\[id:[^\]]+\]\[The desert novel\]\]/)
+    await restoreDune(page)
+    await expect(page.locator('.toast')).toHaveText('1 link put back')
+    await expect.poll(() => workspaceText(ws.dir)).toMatch(bookNamesDune('The desert novel'))
+    await expect.poll(() => shownValues(page, IDEAS)).toEqual(['The desert novel'])
   } finally {
     await ws.close()
   }
@@ -438,9 +597,8 @@ test('a tagged row a mention names stays in the Library, and the toast says why 
 // step wrote, and leaving it writes nothing back over it (01a1fc2e-e39b).
 const ALPHA = 'ab000000-0000-4000-a000-000000000021'
 const SEEING = 'ab000000-0000-4000-a000-000000000022'
-// Alpha stands in two places in Home, so the Library files it and Keep it
-// where it is is offered; that button keeps the mention's link
-// (keep-plain-copies.spec.ts), so these cases run Delete everywhere.
+// Alpha stands in two places in Home, so the Library files it, and its
+// delete asks first.
 const MENTIONED = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** see [[id:${ALPHA}][Alpha]] here

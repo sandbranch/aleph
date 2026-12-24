@@ -4,17 +4,15 @@
 // writes nothing.
 
 import { expect, test } from '@playwright/test'
-import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, type Workspace, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
 import { elementInk, textInk } from './ink.js'
 import { propertyTexts, valueLines } from '../test-support/org-text.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { madeAt } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const STAMP = '[2026-10-09 Fri 09:00]'
 const { heading } = madeAt(STAMP)
@@ -63,7 +61,7 @@ const drawerOf = (ws: Workspace, blockId: string) => {
 const valuesOf = (ws: Workspace, blockId: string) => valueLines(workspaceText(ws.dir), blockId)
 
 test("a tag typed on a row writes its fields' defaults, and a Created field shows the block's time", async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -109,7 +107,7 @@ test("a system field's value has a bullet where the other values' bullets are, a
     doing,
     doing + heading(3, 'Tagged row  :tarefa:', TAGGED, ':nota: por ver\n'),
   )
-  const ws = await launchWith(source)
+  const ws = await launch(source)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -178,7 +176,7 @@ test("a system field's value has a bullet where the other values' bullets are, a
 })
 
 test("a number field's Default is typed in place, drawn as the other settings' values, and reaches a block tagged after", async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Properties')
@@ -232,7 +230,7 @@ const settingRow = (page: import('@playwright/test').Page, label: string) =>
   page.locator('.settings-row').filter({ has: page.locator('.settings-row-label', { hasText: new RegExp(`^${label}$`) }) }).first()
 
 test('a Date set by a system variable shows it live and writes nothing; a Date default copies one (docs/plans/system-variables.md)', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Properties')
@@ -288,7 +286,7 @@ test('a default set on a field in use offers to fill its empty fields, and one u
   const tagged = SOURCE
     .replace('*** Write the report\n', '*** Write the report  :tarefa:\n')
     .replace('*** Already doing\n', '*** Already doing  :tarefa:\n')
-  const ws = await launchWith(tagged)
+  const ws = await launch(tagged)
   const { page } = ws
   try {
     await gotoSection(page, 'Properties')
@@ -333,7 +331,7 @@ test('a default set on a field in use offers to fill its empty fields, and one u
 // TASKS.md, Properties & tags (filed 2026-10-19): undoing "Set by" put
 // nothing back.
 test('an undo takes a field’s Set by back', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Properties')
@@ -371,7 +369,7 @@ test('a Date set by Task done shows the tick, and goes empty on an untick', asyn
     `***** [[ref:${DONE_AT}][feito]]\n` +
     heading(2, 'Properties', '00000000-0000-0000-0000-000000000005') +
     heading(3, 'feito', DONE_AT, ':TYPE: date\n:MULTI: false\n:SET_BY: done\n')
-  const ws = await launchWith(source)
+  const ws = await launch(source)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -379,7 +377,7 @@ test('a Date set by Task done shows the tick, and goes empty on an untick', asyn
     await row.locator('.outline-item-bullet').first().click()
     const cell = page.locator(`.property-field-system[data-field-property-id="${DONE_AT}"]`)
     await row.locator('.task-checkbox').first().click()
-    const d = new Date()
+    const d = new Date(NOW)
     const month = d.toLocaleString('en-GB', { month: 'long' })
     await expect(cell).toContainText(`${d.getDate()} ${month}`)
     await expect.poll(() => valuesOf(ws, SHIP)).not.toContain('feito:')
@@ -417,7 +415,7 @@ test('a tag typed on a fresh row puts its required field in the table and leaves
     heading(3, 'detalhe', DETAIL, ':TYPE: free\n:MULTI: false\n') +
     heading(3, 'urgente', URGENT, ':TYPE: boolean\n:MULTI: false\n') +
     heading(3, 'feito', DONE_AT, ':TYPE: date\n:MULTI: false\n:SET_BY: done\n')
-  const ws = await launchWith(source)
+  const ws = await launch(source)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -441,7 +439,7 @@ test('a tag typed on a fresh row puts its required field in the table and leaves
     // The tick gives Task done its value, and its row joins the table.
     const row = page.locator(`.outline-item-row[data-row-block-id="${ORDER}"]`).first()
     await row.locator('.task-checkbox').first().click()
-    const d = new Date()
+    const d = new Date(NOW)
     await expect(cell).toContainText(`${d.getDate()} ${d.toLocaleString('en-GB', { month: 'long' })}`)
     await expect(table).toHaveText([/^cliente$/i, /^feito$/i])
   } finally {
@@ -475,7 +473,7 @@ const FROM_PARENT =
   heading(3, 'projecto', PROJECTO, ':TYPE: free\n:MULTI: false\n:FROM_PARENT: t\n')
 
 test('a task tagged under a meeting takes its projecto, and undo takes it away with the tag', async () => {
-  const ws = await launchWith(FROM_PARENT)
+  const ws = await launch(FROM_PARENT)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -498,7 +496,7 @@ test('a task tagged under a meeting takes its projecto, and undo takes it away w
 // Its bullet keeps the disc throughout: its tag's field shows, empty or
 // filled (#1521, 2026-12-10; from 2026-11-16 the disc landed with the fill).
 test('a task Tabbed under a meeting takes its projecto; undo takes it away, redo brings it back', async () => {
-  const ws = await launchWith(FROM_PARENT)
+  const ws = await launch(FROM_PARENT)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -527,7 +525,7 @@ test('a task Tabbed under a meeting takes its projecto; undo takes it away, redo
 })
 
 test('a field’s settings offer Fill from the parent, written in its drawer only when on', async () => {
-  const ws = await launchWith(FROM_PARENT)
+  const ws = await launch(FROM_PARENT)
   const { page } = ws
   try {
     await gotoSection(page, 'Properties')

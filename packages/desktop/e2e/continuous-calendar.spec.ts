@@ -7,17 +7,14 @@
 
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { expect, test } from '@playwright/test'
-import { launchWith, workspaceText } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { expect, test, type Page } from '@playwright/test'
+import { launchOn, workspaceText } from './workspace.js'
 import { present } from '@aleph/shared'
 import { drawer, STAMP } from '../test-support/org-headings.js'
-import { DAYS, MONTHS, continuous, dated, datetree, dayAtLine, dayName, headings, pad, press } from './calendar-days.js'
+import { DAYS, MONTHS, continuous, dated, datetree, dayAtLine, dayName, headings, pad, press, CALENDAR_NOW as NOW } from './calendar-days.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
+// The app's clock starts on the day the calendar helpers name (docs/plans/app-clock.md).
+const launch = launchOn(NOW)
 
 const ORG = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -41,7 +38,7 @@ const settingsFile = (dir: string): unknown => {
 }
 
 test('the setting turns the Calendar into one list of days, newest first, today at the line', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     // Paged, as before: today's own page.
@@ -83,7 +80,7 @@ test('the setting turns the Calendar into one list of days, newest first, today 
 })
 
 test('writing under a day with nothing in it makes the day, as its datetree heading', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -111,7 +108,7 @@ test('writing under a day with nothing in it makes the day, as its datetree head
 })
 
 test('Previous day, Next day and Today move the day at the line, and the trail names the day', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -159,7 +156,7 @@ test('Previous day, Next day and Today move the day at the line, and the trail n
 })
 
 test('ahead, every day for a week, then the days that exist under how far ahead they are', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -182,7 +179,7 @@ test('ahead, every day for a week, then the days that exist under how far ahead 
 })
 
 test('a date picked past the week takes its place among the days ahead, in the list', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -192,12 +189,12 @@ test('a date picked past the week takes its place among the days ahead, in the l
     await expect(picker).toBeVisible()
     for (let i = 0; i < 3; i++) await picker.getByRole('button', { name: 'Next month' }).click()
     await picker.locator('.calendar-date-picker-cell', { hasText: /^1$/ }).first().click()
-    const target = new Date()
+    const target = new Date(NOW)
     target.setDate(1)
     target.setMonth(target.getMonth() + 3)
     await expect(page.locator('.day-stream')).toBeVisible()
     // A day of next year names its year (the answer, 2026-10-28).
-    const year = target.getFullYear() === new Date().getFullYear() ? '' : ` ${target.getFullYear()}`
+    const year = target.getFullYear() === new Date(NOW).getFullYear() ? '' : ` ${target.getFullYear()}`
     await expect.poll(() => dayAtLine(page)).toBe(`${String(DAYS[target.getDay()])}, 1 ${String(MONTHS[target.getMonth()])}${year}`)
     await expect(page.locator('.day-stream-ahead', { hasText: /months/ })).toHaveCount(1)
   } finally {
@@ -210,7 +207,7 @@ test('every way to a day opens it in the list: a link, a crumb, its name, a link
   const FIVE = 'dd000000-0000-4000-a000-000000000005'
   const y = dated(-1)
   const f = dated(-5)
-  const ws = await launchWith(ORG
+  const ws = await launch(ORG
     .replace(`***** ${y.y}-${pad(y.m)}-${pad(y.d)} ${y.weekday}\n`, `***** ${y.y}-${pad(y.m)}-${pad(y.d)} ${y.weekday}\n${drawer(YESTERDAY)}`)
     .replace(`***** ${f.y}-${pad(f.m)}-${pad(f.d)} ${f.weekday}\n`, `***** ${f.y}-${pad(f.m)}-${pad(f.d)} ${f.weekday}\n${drawer(FIVE)}`)
     .replace('*** a home row\n', `*** a home row\n*** see [[id:${YESTERDAY}][${dayName(-1)}]]\n`)
@@ -260,7 +257,7 @@ test('every way to a day opens it in the list: a link, a crumb, its name, a link
 })
 
 test('Next day from the week’s last day shows the day after it', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -276,7 +273,7 @@ test('Next day from the week’s last day shows the day after it', async () => {
 })
 
 test('a row opened from a day walks the calendar path, and Back lands on the day', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -297,7 +294,7 @@ test('a row opened from a day walks the calendar path, and Back lands on the day
 })
 
 test('↓ walks from a day’s last row into the day below', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -313,8 +310,59 @@ test('↓ walks from a day’s last row into the day below', async () => {
   }
 })
 
+/**
+ * Notes where today's heading is in every frame, as it is painted: an
+ * intersection observer's first answer holds the boxes of the frame being
+ * drawn, where a read between frames meets places no frame shows.
+ */
+async function watchToday(page: Page): Promise<void> {
+  await page.addInitScript((today) => {
+    const tops: number[] = []
+    Object.assign(window, { todayTops: () => tops.splice(0) })
+    const tick = () => {
+      const label = [...document.querySelectorAll('.day-stream .day-heading-label')].find((el) => el.textContent.includes(today))
+      if (label !== undefined) {
+        const seen = new IntersectionObserver((entries) => {
+          seen.disconnect()
+          for (const entry of entries) if (entry.boundingClientRect.height > 0) tops.push(Math.round(entry.boundingClientRect.top))
+        })
+        seen.observe(label)
+      }
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
+  }, dayName(0))
+}
+/** The places noted since the last read. */
+const todayTops = (page: Page) => page.evaluate<number[]>('todayTops()')
+
+// The list and its window both followed a day growing above the view, and the
+// trail's line was read before the trail held: the days showed up to a few
+// rows off for a frame, and a press in it took the row above (backlog #36).
+test('the list opens with today in its place, and no frame shows it anywhere else', async () => {
+  const ws = await launch(ORG)
+  const { page } = ws
+  try {
+    await watchToday(page)
+    await continuous(page)
+    for (let opening = 0; opening < 6; opening++) {
+      await expect(page.locator('.day-stream .block-editor-input', { hasText: 'today two' })).toBeVisible()
+      await page.waitForTimeout(500)
+      const tops = await todayTops(page)
+      expect(tops.length).toBeGreaterThan(5)
+      expect([...new Set(tops)], `opening ${opening}`).toHaveLength(1)
+      await page.locator('.sidebar-item-label', { hasText: 'Notebook' }).first().click()
+      await expect(page.locator('.day-stream')).toHaveCount(0)
+      await todayTops(page)
+      await page.locator('.sidebar-item-label', { hasText: 'Calendar' }).first().click()
+    }
+  } finally {
+    await ws.close()
+  }
+})
+
 test('a row dragged into another day moves there; between two days it stays', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -323,9 +371,10 @@ test('a row dragged into another day moves there; between two days it stays', as
       page.locator('.outline-item.is-day-heading', { has: page.locator('.day-heading-label', { hasText: dayName(offset) }) }).locator('.block-editor-input')
 
     // At the rows' own depth, after yesterday's row: it moves into yesterday.
+    // The hover waits for the bullet to hold still, and lands on it.
+    await rowOf('today two').locator('.outline-item-bullet').first().hover()
     let bullet = present(await rowOf('today two').locator('.outline-item-bullet').first().boundingBox())
     let target = present(await rowOf('yesterday one').boundingBox())
-    await page.mouse.move(bullet.x + bullet.width / 2, bullet.y + bullet.height / 2)
     await page.mouse.down()
     await page.mouse.move(bullet.x + bullet.width / 2, target.y + target.height - 2, { steps: 10 })
     await expect(page.locator('.outliner-dnd-indicator:not(.is-invalid)')).toHaveCount(1)
@@ -349,7 +398,7 @@ test('a row dragged into another day moves there; between two days it stays', as
 })
 
 test('turned on from a day’s page, the list opens on that day; the sidebar’s Calendar opens the list after', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     // Paged: a step to yesterday's page, which the section remembers.
@@ -380,7 +429,7 @@ test('the wheel climbs through days whose rows load as they mount, never pulled 
     offset: -i,
     rows: Array.from({ length: 4 }, (_, k) => `day ${i} row ${k}`),
   }))
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** a home row
 ** Calendar
@@ -392,7 +441,7 @@ ${drawer('00000000-0000-0000-0000-000000000003')}${datetree(days)}`)
     const box = present(await page.locator('.sticky-trail .calendar-nav-pick').boundingBox())
     await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
     const t = dated(-19)
-    if (t.m !== new Date().getMonth() + 1) await page.locator('.calendar-date-picker').getByRole('button', { name: 'Previous month' }).click()
+    if (t.m !== new Date(NOW).getMonth() + 1) await page.locator('.calendar-date-picker').getByRole('button', { name: 'Previous month' }).click()
     await page.locator('.calendar-date-picker-cell', { hasText: new RegExp(`^${t.d}$`) }).first().click()
     await expect.poll(() => dayAtLine(page)).toBe(dayName(-19))
     await page.waitForTimeout(800)
@@ -417,7 +466,7 @@ test('back from the Graph, the Calendar opens on today', async () => {
   // Your steps of 2026-10-16: Calendar, Today, Graph, Calendar opened at the
   // list's top, a year past the newest day. A switch out of the Graph runs
   // no fade, and the list placed itself before its window could answer.
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await continuous(page)
@@ -436,7 +485,7 @@ test('a day’s heading draws no guide and no thread to the active row; its rows
   // Your screenshot of 2026-10-16: the caret in a day's first row drew the
   // thread's start under the heading, which has no bullet for it to leave.
   const t = dated(0)
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** a home row
 ** Calendar
@@ -494,7 +543,7 @@ test('a day mounts at its full height from its first frame, scrolling either way
   // field, six back. Home mentions two days, for their References.
   present(days[3]).rows.push(`an open row\n${drawer('dd000000-0000-4000-a000-0000000000b1')}******* under it\n******* and again`)
   present(days[6]).rows.push(`a task  :task:\n:PROPERTIES:\n:ID: dd000000-0000-4000-a000-0000000000b2\n:CREATED: ${STAMP}\n:status: [[id:${VALUE}][doing]]\n:END:`)
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** see [[id:${dayId(12)}][that day]]
 *** and [[id:${dayId(25)}][another]]
@@ -582,7 +631,7 @@ ${drawer('00000000-0000-0000-0000-000000000005')}*** status
 // 2026-10-18; docs/plans/select-all-windowed.md): it covers the day the
 // caret is in, every row of it, and no other day; with no caret, nothing.
 test('Select All covers the caret’s day and no other; with no caret it selects nothing', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   const selectAll = () =>
     ws.app.evaluate(({ Menu }) => {

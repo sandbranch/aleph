@@ -7,6 +7,7 @@ import { POPUP_GAP, float } from '../lib/floating.js'
 import { localDataService } from '../services/local-data-service.js'
 import { Icon } from './Icon.js'
 import { Button } from './buttons/Button.js'
+import { nowDate } from '@aleph/shared/clock'
 
 interface CalendarDatePickerProps {
   // Anchor rectangle in viewport coords; the popover opens under its left
@@ -93,7 +94,7 @@ export function CalendarDatePicker({
   focusOnOpen = false,
   grid = true,
 }: CalendarDatePickerProps) {
-  const today = new Date()
+  const today = nowDate()
   const initial = selected ?? today
   const [viewYear, setViewYear] = useState(initial.getFullYear())
   const [viewMonth, setViewMonth] = useState(initial.getMonth())

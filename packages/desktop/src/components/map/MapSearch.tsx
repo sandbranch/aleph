@@ -1,9 +1,11 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { rankByWords, type MapPin, type MapWorldSearch, type WorldPlace } from '@aleph/shared'
 import { searchWorld } from '../../lib/ipc.js'
 import { TextInput } from '../buttons/TextInput.js'
 import { Button } from '../buttons/Button.js'
 import { EmptyState } from '../EmptyState.js'
+import { pointerMoved } from '../../lib/pointer-moved.js'
+import { leaveAsCopy } from '../../lib/overlay-motion.js'
 
 // The map's search (docs/plans/map-section.md, part 4): a field at the map's
 // top left. Your places come first, at once, matched by the rule every
@@ -12,7 +14,8 @@ import { EmptyState } from '../EmptyState.js'
 // later, after a pause in typing, each with its kind and town ("City ·
 // Japan"), and never push yours down; until you say yes, a line asks first,
 // since what you type would go to Photon. ↑ and ↓ walk the rows, Enter picks
-// one, Escape closes the list, then clears the field.
+// one, Escape closes the list, then clears the field. The list pops at
+// `base` and leaves at `quick`, in place.
 
 /** How long typing pauses before the world is asked: about the 0.3 s the plan names. */
 const WORLD_PAUSE_MS = 300
@@ -43,11 +46,27 @@ function ResultRow({ active, onHover, onPick, children }: { active: boolean; onH
       aria-selected={active}
       className="map-search-row"
       data-active={active ? 'true' : 'false'}
-      onPointerMove={onHover}
+      onPointerMove={(e) => { if (pointerMoved(e)) onHover() }}
       onClick={onPick}
     >
       {children}
     </button>
+  )
+}
+
+/** The list under the field, an overlay: mounted while it shows, so its unmount plays its leave. */
+function ResultsList({ children }: { children: ReactNode }) {
+  const list = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const el = list.current
+    return () => {
+      if (el !== null) leaveAsCopy(el)
+    }
+  }, [])
+  return (
+    <div ref={list} id="map-search-results" className="map-search-results overlay-surface" role="listbox" aria-label="Places">
+      {children}
+    </div>
   )
 }
 
@@ -158,7 +177,7 @@ export function MapSearch({
         onKeyDown={onKeyDown}
       />
       {open && q !== '' && (
-        <div id="map-search-results" className="map-search-results overlay-surface" role="listbox" aria-label="Places">
+        <ResultsList>
           {yours.length === 0 && <EmptyState size="list" className="map-search-none">None of your places</EmptyState>}
           {yours.map((pin, i) => (
             <ResultRow key={pin.id} active={i === at} onHover={() => { setActive(i) }} onPick={() => { pick({ kind: 'yours', pin }) }}>
@@ -203,7 +222,7 @@ export function MapSearch({
               )}
             </div>
           )}
-        </div>
+        </ResultsList>
       )}
     </div>
   )

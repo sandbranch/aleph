@@ -14,9 +14,10 @@
 import type { PromotedAdhocKey, PropertyDefinition } from '@aleph/shared'
 import { resolveDrawerKey, slugifyPropertyName } from '@aleph/org'
 import { createPropertyDefinition, findOrCreatePropertyDefinition } from './property-definitions.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { statement } from '../db/statements.js'
 import { moveFieldValues } from './tag-fields.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 export function promoteAdhocKey(ctx: Ctx, rawKey: string): PromotedAdhocKey {
   const { db } = ctx
@@ -27,7 +28,7 @@ export function promoteAdhocKey(ctx: Ctx, rawKey: string): PromotedAdhocKey {
     .all(key) as Array<{ id: string; block_id: string }>
   if (rows.length === 0) throw AppError.invalidInput(`No ad-hoc key "${key}".`)
 
-  const now = nowMs()
+  const now = clockNow()
   const existed =
     db
       .prepare(
@@ -77,7 +78,7 @@ export function promoteAdhocKey(ctx: Ctx, rawKey: string): PromotedAdhocKey {
 /** Put back exactly what `promoteAdhocKey` changed. */
 export function unpromoteAdhocKey(ctx: Ctx, receipt: PromotedAdhocKey): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const unlink = db.prepare('UPDATE block_properties SET property_id = NULL, updated_at = ? WHERE id = ?')
   for (const id of receipt.relinkedRowIds) unlink.run(now, id)
   const moveValue = db.prepare('UPDATE block_property_values SET property_id = ?, position = ? WHERE id = ?')
@@ -115,7 +116,7 @@ export function rebindKeysTo(ctx: Ctx, definitionId: string): void {
     .filter((r) => resolveDrawerKey(r.key, ids, slugToIds) === definitionId)
     .sort((a, b) => Number(b.key === name) - Number(a.key === name))
   if (rows.length === 0) return
-  const now = nowMs()
+  const now = clockNow()
   const tagged = statement(
     db,
     'SELECT EXISTS(SELECT 1 FROM block_tags bt JOIN tag_properties tp ON tp.tag = bt.tag WHERE bt.block_id = ? AND tp.property_id = ?)',

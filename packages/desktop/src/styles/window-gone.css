@@ -1,0 +1,42 @@
+/* The plain page a window stops on when its page process keeps ending
+   (backlog #1822, window-gone.html). Its colours follow the window's theme
+   through the tokens' system switch, which the main process's theme drives. */
+
+.window-gone {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  background: var(--surface);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  /* The window has no title bar: the page moves it, as the app's bar does. */
+  -webkit-app-region: drag;
+}
+
+.window-gone-card {
+  max-width: 420px;
+  padding: var(--space-8);
+  text-align: center;
+}
+
+.window-gone-title {
+  margin: 0 0 var(--space-5);
+  font-size: var(--type-heading-size);
+  font-weight: var(--weight-semibold);
+  line-height: var(--type-heading-leading);
+  letter-spacing: var(--type-heading-tracking);
+}
+
+.window-gone-text {
+  margin: 0 0 var(--space-5);
+  color: var(--ink-muted);
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-leading);
+  letter-spacing: var(--type-body-tracking);
+}
+
+.window-gone-button {
+  margin-top: var(--space-4);
+  -webkit-app-region: no-drag;
+}

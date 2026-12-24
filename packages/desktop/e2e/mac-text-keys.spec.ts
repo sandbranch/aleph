@@ -241,6 +241,86 @@ test('the caret going back into a row ends the row selection', async () => {
   }
 })
 
+// Two selected rows show the rows' toolbar, which stands on the popovers'
+// surface and owns no key. Read as a popover, it held ↑, ↓ and Enter from
+// 2026-12-10 (backlog #1746).
+test('with the rows toolbar over the selection, ↓ and Enter put the caret back too', async () => {
+  const ws = await launchWith(TREE)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    const select = async () => {
+      await text(page, 'Alpha').click()
+      await page.keyboard.press('ControlOrMeta+ArrowLeft')
+      for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowDown')
+      expect(await selectedRows(page)).toEqual(['Alpha', 'Bravo'])
+      await expect(page.locator('.floating-toolbar')).toBeVisible()
+    }
+    const rows = await page.locator('.block-editor-input').count()
+    for (const key of ['ArrowDown', 'Enter']) {
+      await select()
+      await page.keyboard.press(key)
+      await expect.poll(() => caret(page)).toMatchObject({ text: 'Alpha' })
+      expect(await selectedRows(page)).toEqual([])
+      await expect(page.locator('.floating-toolbar')).toHaveCount(0)
+    }
+    // Enter put the caret back and made no row.
+    await expect(page.locator('.block-editor-input')).toHaveCount(rows)
+  } finally {
+    await ws.close()
+  }
+})
+
+// After a selection the mouse made, ↑ puts the caret in its top row and ↓ in
+// its bottom row, since the row last typed in can be far away. A selection
+// made from the keyboard goes back to the row it came from (backlog #1767).
+test('after a mouse selection, ↑ lands in its top row and ↓ in its bottom row', async () => {
+  const ws = await launchWith(TREE)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    const dragAcross = async () => {
+      // Last typed in the row below the drag, so the old target is far from it.
+      await text(page, 'Delta').click()
+      const a = await text(page, 'Alpha').boundingBox()
+      const w = await text(page, 'Wrapped').boundingBox()
+      if (a === null || w === null) throw new Error('rows not shown')
+      await page.mouse.move(a.x + a.width - 4, a.y + a.height / 2)
+      await page.mouse.down()
+      await page.mouse.move(a.x + a.width - 30, w.y + w.height - 2, { steps: 10 })
+      await page.mouse.up()
+      expect(await selectedRows(page)).toHaveLength(3)
+    }
+    await dragAcross()
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => caret(page)).toMatchObject({ text: 'Alpha' })
+    await expect.poll(() => selectedRows(page)).toEqual([])
+    await dragAcross()
+    await page.keyboard.press('ArrowDown')
+    await expect.poll(() => caret(page)).toMatchObject({ text: LONG })
+    await expect.poll(() => selectedRows(page)).toEqual([])
+  } finally {
+    await ws.close()
+  }
+})
+
+test('after a keyboard selection, ↑ still goes back to the row it came from', async () => {
+  const ws = await launchWith(TREE)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    await text(page, 'Bravo').click()
+    await page.keyboard.press('ControlOrMeta+ArrowLeft')
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Shift+ArrowDown')
+    expect(await selectedRows(page)).toHaveLength(2)
+    await page.keyboard.press('ArrowUp')
+    await expect.poll(() => caret(page)).toMatchObject({ text: 'Bravo' })
+    expect(await selectedRows(page)).toEqual([])
+  } finally {
+    await ws.close()
+  }
+})
+
 test('Opt+↑/↓ go by paragraph, a row being one', async () => {
   const ws = await launchWith(TREE)
   const { page } = ws

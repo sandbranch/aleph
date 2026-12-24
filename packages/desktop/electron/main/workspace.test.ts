@@ -176,6 +176,63 @@ describe('openWorkspaceDir', () => {
   })
 })
 
+describe('the server channel’s refusal (docs/plans/test-releases.md, The channels)', () => {
+  // Two other channels' data folders, each listing workspaces of the author's.
+  function withChannels<T>(fn: (root: string, data: string, refused: string[], own: { open: string; recent: string }) => T): T {
+    return withRoot((root, data) => {
+      const dev = join(root, 'Aleph Dev')
+      const release = join(root, 'Aleph')
+      mkdirSync(dev)
+      mkdirSync(release)
+      const open = makeWorkspace(root, 'Notes')
+      const recent = makeWorkspace(root, 'Old notes')
+      saveConfig(dev, { workspaceDir: open, recentWorkspaces: [open] })
+      saveConfig(release, { workspaceDir: open, recentWorkspaces: [open, recent] })
+      return fn(root, data, [dev, release], { open, recent })
+    })
+  }
+
+  it('refuses to open a workspace another channel has open or lists as recent, and records nothing', () => {
+    withChannels((_root, data, refused, own) => {
+      const switched: string[] = []
+      for (const dir of [own.open, own.recent, `${own.recent}/`]) {
+        expect(() => { openWorkspaceDir(data, dir, d => switched.push(d), null, refused) }).toThrow(
+          'Aleph Server opens test workspaces only, and this is one of your workspaces in Aleph. Create a new workspace to test in.',
+        )
+      }
+      expect(switched).toEqual([])
+      expect(loadConfig(data)).toBeNull()
+    })
+  })
+
+  it('opens a workspace no other channel lists', () => {
+    withChannels((root, data, refused) => {
+      const scratch = makeWorkspace(root, 'Test')
+      const switched: string[] = []
+      openWorkspaceDir(data, scratch, d => switched.push(d), null, refused)
+      expect(switched).toEqual([scratch])
+    })
+  })
+
+  it('opens the Welcome screen when its own config names another channel’s workspace', () => {
+    withChannels((root, data, refused, own) => {
+      saveConfig(data, { workspaceDir: own.recent, recentWorkspaces: [own.recent] })
+      expect(resolveWorkspace(data, refused)).toEqual({ path: null, dir: null, status: 'not_configured' })
+      const scratch = makeWorkspace(root, 'Test')
+      saveConfig(data, { workspaceDir: scratch, recentWorkspaces: [scratch] })
+      expect(resolveWorkspace(data, refused).status).toBe('ready')
+    })
+  })
+
+  it('refuses nothing where no channel is named, as in the dev and release channels', () => {
+    withChannels((_root, data, _refused, own) => {
+      const switched: string[] = []
+      openWorkspaceDir(data, own.open, d => switched.push(d))
+      expect(switched).toEqual([own.open])
+    })
+  })
+})
+
 describe('the recent workspaces', () => {
   it('are none before a workspace is set up', () => {
     withRoot((_root, data) => {

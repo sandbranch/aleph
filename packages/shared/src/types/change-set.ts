@@ -27,8 +27,18 @@ export interface ChangeSet {
   seq: number
   /** The windows whose calls wrote; empty for the main process's own. */
   from: number[]
-  /** Blocks whose own row changed: text, kind, task, note, other names, times. */
+  /** Blocks whose own row changed: text, kind, task, note, other names, the time it was made. */
   blocks: string[]
+  /**
+   * Blocks whose edited time alone moved, with the time now (backlog #1910,
+   * docs/plans/field-edit-refresh.md): a value of a field of theirs written.
+   * Only what shows the time, or orders or filters by it, reads them again;
+   * a block in `blocks` is read whole and brings its time, so it is not here.
+   * Present only when there are some.
+   */
+  edited?: Array<[id: string, at: number]>
+  /** Lists whose view reads the edited time of an `edited` row of theirs (its sort, group, shown fields or picture): read again whole where shown. Present only when there are some. */
+  editedLists?: string[]
   /** Parents whose child lists or views changed; null for the roots. */
   lists: Array<string | null>
   /** Blocks whose places changed: a placement, a stand-in's, a parent trashed or restored. */
@@ -86,4 +96,9 @@ export interface ChangeSet {
    * typed in as a reload's (LR1).
    */
   device?: true
+}
+
+/** The ids of a change set's blocks whose edited time alone moved; none when it names none. */
+export function editedIds(set: Pick<ChangeSet, 'edited'>): string[] {
+  return set.edited === undefined ? [] : set.edited.map(([id]) => id)
 }

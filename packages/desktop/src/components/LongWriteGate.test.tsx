@@ -25,6 +25,7 @@ vi.mock('../services/local-data-service.js', () => ({
 }))
 
 import { currentToast, dismissToast } from '../lib/toast.js'
+import { pushOverlay } from '../lib/overlay-stack.js'
 import { LongWriteGate } from './LongWriteGate.js'
 import { ToastLayer } from './ToastLayer.js'
 
@@ -153,6 +154,39 @@ describe('LongWriteGate, a large write cancelled', () => {
     expect(pill()?.querySelector('.toast-action')?.classList.contains('is-gone')).toBe(true)
     heldBack('keydown', document.body, { key: 'Escape' })
     expect(service.cancelLongWrite).not.toHaveBeenCalled()
+  })
+
+  it('gives Esc to an overlay opened over the gate first, and the write is not cancelled by it', () => {
+    render(
+      <>
+        <LongWriteGate />
+        <ToastLayer />
+      </>,
+    )
+    shown()
+    const above = vi.fn()
+    const leave = pushOverlay(above)
+    heldBack('keydown', document.body, { key: 'Escape' })
+    expect(above).toHaveBeenCalledTimes(1)
+    expect(service.cancelLongWrite).not.toHaveBeenCalled()
+    leave()
+    heldBack('keydown', document.body, { key: 'Escape' })
+    expect(service.cancelLongWrite).toHaveBeenCalledWith(1)
+  })
+
+  it('gives Esc to nothing beneath the gate', () => {
+    render(
+      <>
+        <LongWriteGate />
+        <ToastLayer />
+      </>,
+    )
+    const beneath = vi.fn()
+    const leave = pushOverlay(beneath)
+    shown('outside')
+    expect(heldBack('keydown', document.body, { key: 'Escape' })).toBe(true)
+    expect(beneath).not.toHaveBeenCalled()
+    leave()
   })
 
   it('carries no Cancel for a reload from outside: its files changed already', () => {

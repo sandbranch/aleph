@@ -5,6 +5,8 @@
 // each group's text; the main process checks each against its file and
 // writes it.
 
+// The app's clock, set before any module below reads the time (./clock-start.ts).
+import './clock-start.js'
 import { parentPort, workerData } from 'node:worker_threads'
 import Database from 'better-sqlite3'
 import { renderPlaceGroups, type PlacesReply, type PlacesRequest } from './graph-places.js'

@@ -313,11 +313,13 @@ nonisolated enum SearchWords {
 
     /// Whether `words` hold the typed ones in that order, each whole. Twin of `holdsInOrder`.
     static func holdsInOrder(_ words: [String], _ typed: [String]) -> Bool {
-        if typed.isEmpty { return false }
-        var i = 0
-        while i + typed.count <= words.count {
-            if typed.indices.allSatisfy({ words[i + $0] == typed[$0] }) { return true }
-            i += 1
+        let n = typed.count
+        if n == 0 || words.count < n { return false }
+        // Plain loops: a page's Unlinked mentions ask it of every row saying a name's rarest word.
+        for i in 0 ... words.count - n {
+            var k = 0
+            while k < n && words[i + k] == typed[k] { k += 1 }
+            if k == n { return true }
         }
         return false
     }

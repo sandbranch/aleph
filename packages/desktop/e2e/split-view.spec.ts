@@ -8,15 +8,13 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { dayHeading, monthHeading, present } from '@aleph/shared'
-import { gotoSection, launchWith, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EC7).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const PROJECT = 'w3000000-0000-4000-a000-000000000001'
 const STEP = 'w3000000-0000-4000-a000-000000000002'
@@ -34,7 +32,7 @@ const text = (scope: ReturnType<Page['locator']>, s: string) =>
   scope.locator('.block-editor-input', { hasText: new RegExp(`^${s}$`) }).first()
 
 test('a row opens to the side; the pane walks on its own; × closes it', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     const { page } = ws
     await gotoSection(page, 'Notebook')
@@ -77,7 +75,7 @@ test('a row opens to the side; the pane walks on its own; × closes it', async (
 })
 
 test('a Shift+click on a pill opens it to the side, and an edit there shows on the left', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     const { page } = ws
     await gotoSection(page, 'Notebook')
@@ -97,7 +95,7 @@ test('a Shift+click on a pill opens it to the side, and an edit there shows on t
 })
 
 test('a row dragged from the page into the pane lands there, and only the pane under the pointer takes part', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     const { page } = ws
     await gotoSection(page, 'Notebook')
@@ -147,7 +145,7 @@ test('a row dragged from the page into the pane lands there, and only the pane u
 // back the typing before the drop first.
 const H = (lvl: number, title: string, id: string) => `${'*'.repeat(lvl)} ${title}\n${drawer(id)}`
 const DAY = 'w3d00000-0000-4000-a000-0000000000d1'
-const today = new Date()
+const today = new Date(NOW)
 const DROPS = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}${H(3, 'Source', 'w3d00000-0000-4000-a000-000000000001')}${H(4, 'Item A', 'w3d00000-0000-4000-a000-000000000002')}${H(4, 'Item B', 'w3d00000-0000-4000-a000-000000000003')}${H(3, 'Target', 'w3d00000-0000-4000-a000-000000000004')}${H(4, 'Existing', 'w3d00000-0000-4000-a000-000000000005')}${H(3, 'Empty', 'w3d00000-0000-4000-a000-000000000006')}${H(3, `Mentions [[id:${DAY}][${today.getDate()}]] here`, 'w3d00000-0000-4000-a000-000000000007')}** Calendar
@@ -173,7 +171,7 @@ async function pickUpInPane(page: Page, item: string, x: number, y: number) {
 }
 
 test('a row dropped from the pane on an empty day lands in the day, its line on the add row', async () => {
-  const ws = await launchWith(DROPS)
+  const ws = await launch(DROPS)
   try {
     const { page } = ws
     await sourceToTheSide(page)
@@ -194,7 +192,7 @@ test('a row dropped from the pane on an empty day lands in the day, its line on 
 })
 
 test('a row dropped from the pane on an empty page: the line under the title, the page stays put', async () => {
-  const ws = await launchWith(DROPS)
+  const ws = await launch(DROPS)
   try {
     const { page } = ws
     await sourceToTheSide(page)
@@ -230,7 +228,7 @@ test('a row dropped from the pane on an empty page: the line under the title, th
 })
 
 test('Cmd+Z after a drop from the pane takes back the drop, then the typing before it', async () => {
-  const ws = await launchWith(DROPS)
+  const ws = await launch(DROPS)
   try {
     const { page } = ws
     await sourceToTheSide(page)
@@ -258,7 +256,7 @@ test('Cmd+Z after a drop from the pane takes back the drop, then the typing befo
 // Open to the side, and Open in new tab opens it in the window's tabs; the
 // pane's left edge drags its width, kept on this Mac.
 test("the pane's own menu opens a new tab in the window, offers no Open to the side, and its edge sets its width", async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     const { page } = ws
     await gotoSection(page, 'Notebook')

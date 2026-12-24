@@ -12,6 +12,7 @@ import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID, TA
 import { headingHash } from '@aleph/org'
 import { exchange, loadsAsSaved, same, settled, withDevices, type Device } from '../../../test-support/devices.js'
 import { DocumentReader } from './reader.js'
+import { counted } from '../../../test-support/counted.js'
 
 const id = (n: number) => `bd000000-0000-4000-a000-${String(n).padStart(12, '0')}`
 const MEETING = id(1)
@@ -72,6 +73,29 @@ describe('built rows on two computers (D10)', () => {
         expect(recordOf(a, REVIEW)).toMatchObject({ text: 'Retro', textBy: RETRO })
         expect(recordOf(a, DAILY)).toMatchObject({ text: 'Daily' })
         inStep(a, b, 'seeded')
+      },
+      [true, true],
+      SOURCE,
+    )
+  }, 120_000)
+
+  it('reads each block, a built row or a plain one, in the statement that reads its row (#1868)', async () => {
+    await withDevices(
+      (a) => {
+        const reader = new DocumentReader(a.ctx.db)
+        reader.begin()
+        for (const row of [KICKOFF, MOVED, REVIEW, DAILY, MEETING]) {
+          // A seed reads every block: a statement of its own for the built line was one more a block.
+          const { sources } = counted(a.ctx.db, () => reader.block(row))
+          expect(
+            sources.filter((sql) => /^SELECT[^]*FROM built_rows r WHERE r\.block_id = \?/.test(sql)),
+            row,
+          ).toEqual([])
+          expect(
+            sources.filter((sql) => sql.includes('FROM blocks WHERE id = ?') && sql.includes('built_rows')),
+            row,
+          ).toHaveLength(1)
+        }
       },
       [true, true],
       SOURCE,

@@ -1,4 +1,4 @@
-import { dateValueLabel, parseDateValue, type ViewDetail } from '@aleph/shared'
+import { fieldValueLabel, type ViewDetail } from '@aleph/shared'
 import { contentToPlainText } from '../lib/render-links.js'
 
 // What a list shows of each row besides its text (docs/plans/views.md,
@@ -10,10 +10,7 @@ import { contentToPlainText } from '../lib/render-links.js'
 /** A shown field's values as its cell shows them. */
 function detailTexts(detail: ViewDetail): string[] {
   return detail.values
-    .map((v) => {
-      const date = detail.type === 'date' ? parseDateValue(v) : null
-      return date !== null ? dateValueLabel(date, detail.dateShow) : contentToPlainText(v).trim()
-    })
+    .map((v) => fieldValueLabel(detail.type, detail.type === 'date' || detail.type === 'boolean' ? v : contentToPlainText(v), detail.dateShow))
     .filter((t) => t !== '')
 }
 

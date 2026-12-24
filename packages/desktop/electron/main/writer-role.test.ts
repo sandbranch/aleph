@@ -29,12 +29,13 @@ import { LastWritten } from './workspace-folder.js'
 import { getBlockView } from './services/views.js'
 import { settingsFromIndex, writeSettingsToIndex } from './workspace-settings.js'
 import { LIBRARY_BLOCK_ID, placeGroup, present, type WorkspaceSettings } from '@aleph/shared'
-import { HOME_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID } from '@aleph/org'
+import { HOME_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID, splitWrittenMark } from '@aleph/org'
 import { WriteLine } from './services/write-line.js'
 import { holderLabels } from '../../test-support/org-text.js'
 import { LABELS_NOTE_FILE } from './labels-note.js'
 import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js'
 import { sleep, waitUntil, GIT, watchArmed } from '../../test-support/session-waits.js'
+import { FolderSync } from '../../test-support/folder-sync.js'
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 
@@ -80,7 +81,7 @@ const contentOf = (s: WorkspaceSession, id: string) =>
   ctxOf(s).db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string | undefined
 const idsOf = (s: WorkspaceSession, content: string) =>
   ctxOf(s).db.prepare('SELECT id FROM blocks WHERE content = ?').pluck().all(content) as string[]
-const file = () => readFileSync(org, 'utf8')
+const file = () => splitWrittenMark(readFileSync(org, 'utf8')).body
 /** A write from a window: your gesture on that computer. */
 const typeOn = (s: WorkspaceSession, id: string, text: string) => asWindow(1, () => updateBlock(ctxOf(s), id, text, null))
 const until = (check: () => boolean, ms = 15000) => waitUntil(check, ms, 50)
@@ -248,104 +249,156 @@ describe('which computer writes the files', () => {
   }, 60_000)
 })
 
-/**
- * A sync service between two copies of the folder, as iCloud is between two
- * computers: each copy's changes reach the other, until the network is cut.
- * Joined again, a file both copies changed keeps the version of copy `wins`
- * and puts the other beside it, `home 2.org`.
- */
-class Sync {
-  up = true
-  /** Each file as both copies last held it. */
-  private base = new Map<string, Buffer>()
-  private timer: ReturnType<typeof setInterval> | null = null
+describe('an edit made outside Aleph, read by the writer (#1845)', () => {
+  it('an edit made outside Aleph in the writer’s file reaches the other computer, though the reload’s save writes nothing', async () => {
+    const [a, b] = await two()
+    // Emacs replaces a heading's text in place: the writer reads it, and its index renders the file as it stands.
+    writeFileSync(org, file().replace('* Another note\n', '* Another note, renamed in Emacs\n'))
+    await until(() => contentOf(a, OTHER) === 'Another note, renamed in Emacs')
+    await until(() => contentOf(b, OTHER) === 'Another note, renamed in Emacs', 15_000)
+    expect(a.writesFiles()).toBe(true)
+  }, 60_000)
+})
 
-  constructor(
-    private readonly dirs: readonly [string, string],
-    private readonly wins: 0 | 1,
-  ) {}
+describe('a sync copy, taken away once its rows are held (#1845)', () => {
+  let sync: FolderSync | null = null
+  afterEach(() => sync?.stop())
+  const COPY = 'home 2.org'
 
-  start(): void {
-    this.timer = setInterval(() => {
-      if (this.up) this.step()
-    }, 100)
-  }
-
-  stop(): void {
-    if (this.timer !== null) clearInterval(this.timer)
-  }
-
-  /** `data` at `path` in copy `side`, as the service brought it there. */
-  arrive(side: 0 | 1, path: string, data: Buffer): void {
-    this.put(side, path, data)
-    this.base.set(path, data)
-  }
-
-  step(): void {
-    const a = files(this.dirs[0])
-    const b = files(this.dirs[1])
-    for (const path of new Set([...a.keys(), ...b.keys()])) {
-      const x = a.get(path)
-      const y = b.get(path)
-      const o = this.base.get(path)
-      if (same(x, y)) {
-        if (x === undefined) this.base.delete(path)
-        else this.base.set(path, x)
-        continue
-      }
-      const xMoved = !same(x, o)
-      const yMoved = !same(y, o)
-      if (xMoved && !yMoved) this.both(path, x)
-      else if (yMoved && !xMoved) this.both(path, y)
-      else if (x === undefined || y === undefined) this.both(path, x ?? y)
-      else {
-        const [kept, set] = this.wins === 0 ? [x, y] : [y, x]
-        this.both(path, kept)
-        this.both(path.replace(/(\.[^./]+)$/, ' 2$1'), set)
-      }
+  /** Two copies of the folder, the first computer writing the files, each telling what it finds left out. */
+  async function twoCopies(wins: 0 | 1, removeCopy?: (file: string) => Promise<void>) {
+    const dirs = [join(root, 'copy-a'), join(root, 'copy-b')] as const
+    for (const d of dirs) mkdirSync(d, { recursive: true })
+    writeFolderText(dirs[0], ORG)
+    const s = new FolderSync(dirs, wins, root)
+    sync = s
+    s.step()
+    const told: [string[], string[]] = [[], []]
+    const at = async (i: 0 | 1) => {
+      const session = createWorkspaceSession(
+        join(root, `app-${String(i)}`),
+        'build-1',
+        undefined,
+        undefined,
+        undefined,
+        null,
+        undefined,
+        undefined,
+        paths => {
+          told[i].push(...paths)
+          return true
+        },
+        undefined,
+        removeCopy,
+      )
+      session.open({ path: join(dirs[i], 'home.org'), dir: dirs[i], status: 'ready' })
+      open.push(session)
+      await watchArmed(dirs[i])
+      return session
     }
+    const raw = (i: 0 | 1, path = 'home.org') => readFileSync(join(dirs[i], path))
+    const homeIn = (i: 0 | 1) => splitWrittenMark(raw(i).toString('utf8')).body
+    const a = await at(0)
+    const [first] = readdirSync(join(dirs[0], '.aleph', 'devices'))
+    s.step()
+    s.start()
+    const b = await at(1)
+    typeOn(a, NOTE, 'Typed on the first')
+    await until(() => a.writesFiles() && !b.writesFiles())
+    await until(() => homeIn(1).includes('Typed on the first') && contentOf(b, NOTE) === 'Typed on the first')
+    return { dirs, s, a, b, told, raw, homeIn, first: present(first) }
   }
 
-  private both(path: string, data: Buffer | undefined): void {
-    this.put(0, path, data)
-    this.put(1, path, data)
-    if (data === undefined) this.base.delete(path)
-    else this.base.set(path, data)
-  }
+  it('a computer that doesn’t write the files takes away a copy of its own version', async () => {
+    const { dirs, s, a, b, told, raw, homeIn } = await twoCopies(0)
+    typeOn(b, OTHER, 'Typed on the second')
+    await until(() => b.writesFiles() && homeIn(0).includes('Typed on the second') && homeIn(1).includes('Typed on the second'))
+    const own = raw(1)
+    typeOn(a, NOTE, 'Typed on the first again')
+    await until(() => a.writesFiles() && !b.writesFiles() && homeIn(1).includes('Typed on the first again'))
+    // A copy of the second's version, which only the second's folder holds: it takes it away itself.
+    s.held = path => path === COPY
+    writeFileSync(join(dirs[1], COPY), own)
+    await until(() => !existsSync(join(dirs[1], COPY)))
+    expect(told[1]).toEqual([])
+  }, 60_000)
 
-  private put(side: 0 | 1, path: string, data: Buffer | undefined): void {
-    const target = join(this.dirs[side], path)
-    if (data === undefined) {
-      rmSync(target, { force: true })
-      return
+  it('a copy the Trash refuses stays, and the log says so once, never that it went', async () => {
+    const asked: string[] = []
+    const logged: string[] = []
+    const log = vi.spyOn(console, 'log').mockImplementation((...args: unknown[]) => { logged.push(args.map(String).join(' ')) })
+    const error = vi.spyOn(console, 'error').mockImplementation((...args: unknown[]) => { logged.push(args.map(String).join(' ')) })
+    try {
+      // A Trash that refuses, as one on a folder with no Trash does (a tmpfs).
+      const { dirs, s, b, told, raw, homeIn } = await twoCopies(0, file => {
+        asked.push(file)
+        return Promise.reject(new Error('no Trash on this volume'))
+      })
+      typeOn(b, OTHER, 'Typed on the second')
+      await until(() => b.writesFiles() && homeIn(1).includes('Typed on the second'))
+      s.held = path => path === COPY
+      writeFileSync(join(dirs[1], COPY), raw(1))
+      await until(() => asked.length > 0)
+      // Past a poll of the folder and a write that lists it again, the Trash is asked once, and the copy stays.
+      typeOn(b, OTHER, 'Typed on the second again')
+      await sleep(6000)
+      expect(asked).toEqual([join(dirs[1], COPY)])
+      expect(existsSync(join(dirs[1], COPY))).toBe(true)
+      expect(logged.filter(l => l.includes(`${COPY},`) && l.includes('taken away'))).toEqual([])
+      expect(logged.filter(l => l.includes(`${COPY},`) && l.includes('the Trash refused it'))).toHaveLength(1)
+      expect(told[1]).toEqual([])
+    } finally {
+      log.mockRestore()
+      error.mockRestore()
     }
-    if (existsSync(target) && readFileSync(target).equals(data)) return
-    // Through a rename, as a sync service lands a file.
-    const staged = join(root, `sync-${side}`)
-    writeFileSync(staged, data)
-    mkdirSync(dirname(target), { recursive: true })
-    renameSync(staged, target)
-  }
-}
+  }, 60_000)
 
-const same = (x: Buffer | undefined, y: Buffer | undefined) => (x === undefined ? y === undefined : y !== undefined && x.equals(y))
-
-/** Every file under `dir`, by its path in it. */
-function files(dir: string, under = ''): Map<string, Buffer> {
-  const out = new Map<string, Buffer>()
-  for (const e of readdirSync(join(dir, under), { withFileTypes: true })) {
-    const path = under === '' ? e.name : `${under}/${e.name}`
-    if (e.isDirectory()) for (const [p, data] of files(dir, path)) out.set(p, data)
-    else if (e.isFile()) {
-      try {
-        out.set(path, readFileSync(join(dir, path)))
-      } catch {
-        // Gone since the listing.
-      }
+  it('the writer keeps a copy of another computer’s version while that computer’s log is held back, and takes it away once the log arrives', async () => {
+    const { dirs, s, a, b, told, homeIn, first } = await twoCopies(1)
+    // Cut off, the second takes the role, and each types: each writes its own version.
+    s.up = false
+    const device = join('.aleph', 'devices', first, 'device.json')
+    const quiet = JSON.parse(readFileSync(join(dirs[1], device), 'utf8')) as { seen: number }
+    s.arrive(1, device, Buffer.from(JSON.stringify({ ...quiet, seen: Date.now() - ROLE_STALE_MS - 5000 })))
+    await until(() => b.writesFiles())
+    typeOn(a, NOTE, 'Typed on the first, cut off')
+    typeOn(b, OTHER, 'Typed on the second, cut off')
+    await until(() => homeIn(0).includes('Typed on the first, cut off') && homeIn(1).includes('Typed on the second, cut off'))
+    const firstVersion = blobId(homeIn(0))
+    // Back, the sync keeping the second's file and the first's beside it; the first's log held back.
+    const firstsLog = (path: string) => path.startsWith(`.aleph/devices/${first}/`) && !path.endsWith('/device.json')
+    s.held = path => path === COPY || firstsLog(path)
+    s.up = true
+    await until(() => existsSync(join(dirs[1], COPY)) && b.writesFiles() && !a.writesFiles(), 20_000)
+    expect(blobId(splitWrittenMark(readFileSync(join(dirs[1], COPY), 'utf8')).body)).toBe(firstVersion)
+    // Past a poll of the folder, the copy stays, and nobody is told of it.
+    const end = Date.now() + 6000
+    while (Date.now() < end) {
+      expect(existsSync(join(dirs[1], COPY))).toBe(true)
+      await sleep(200)
     }
-  }
-  return out
-}
+    expect(told[1]).not.toContain(COPY)
+    // The log arrives: the copy goes.
+    s.held = path => path === COPY
+    await until(() => !existsSync(join(dirs[1], COPY)), 20_000)
+    expect(told[1]).not.toContain(COPY)
+  }, 90_000)
+
+  it('a copy of a version written two saves ago is taken away', async () => {
+    const a = await computer('a')
+    const raw = () => readFileSync(org)
+    typeOn(a, NOTE, 'Typed once')
+    await until(() => file().includes('Typed once'))
+    const old = raw()
+    for (const text of ['Typed twice', 'Typed three times']) {
+      typeOn(a, NOTE, text)
+      await until(() => file().includes(text))
+    }
+    writeFileSync(join(folder, 'home 2.org'), old)
+    await until(() => !existsSync(join(folder, 'home 2.org')))
+    expect(file()).toContain('Typed three times')
+  }, 30_000)
+})
 
 describe('the computer taking the role (E103)', () => {
   it('the computer taking the role reads no file it took as written already', async () => {
@@ -357,7 +410,7 @@ describe('the computer taking the role (E103)', () => {
     updateBlock(ctxOf(a), PAGE, 'A page of October, edited on the first', null)
     await until(() => readFileSync(month, 'utf8').includes('edited on the first'))
     // The other takes the month as the writer named it.
-    await until(() => readOrgFileRecords(ctxOf(b).db).get('library/2026-10.org')?.blob === blobId(readFileSync(month, 'utf8')))
+    await until(() => readOrgFileRecords(ctxOf(b).db).get('library/2026-10.org')?.blob === blobId(splitWrittenMark(readFileSync(month, 'utf8')).body))
     const copied = vi.spyOn(LastWritten.prototype, 'write')
     try {
       typeOn(b, NOTE, 'Typed on the second')
@@ -382,7 +435,7 @@ describe('what moves the role (E103)', () => {
 })
 
 describe('two computers cut off from each other', () => {
-  let sync: Sync | null = null
+  let sync: FolderSync | null = null
   afterEach(() => sync?.stop())
 
   for (const wins of [0, 1] as const) {
@@ -390,7 +443,7 @@ describe('two computers cut off from each other', () => {
       const dirs = [join(root, 'copy-a'), join(root, 'copy-b')] as const
       for (const d of dirs) mkdirSync(d, { recursive: true })
       writeFolderText(dirs[0], ORG)
-      sync = new Sync(dirs, wins)
+      sync = new FolderSync(dirs, wins, root)
       sync.step()
       const at = async (name: string, dir: string) => {
         const s = createWorkspaceSession(join(root, `app-${name}`), 'build-1')
@@ -399,7 +452,7 @@ describe('two computers cut off from each other', () => {
         await watchArmed(dir)
         return s
       }
-      const homeIn = (i: 0 | 1) => readFileSync(join(dirs[i], 'home.org'), 'utf8')
+      const homeIn = (i: 0 | 1) => splitWrittenMark(readFileSync(join(dirs[i], 'home.org'), 'utf8')).body
       const a = await at('a', dirs[0])
       const [first] = readdirSync(join(dirs[0], '.aleph', 'devices'))
       // The second starts from the folder as the first left it.
@@ -443,7 +496,7 @@ describe('two computers cut off from each other', () => {
 })
 
 describe("the note of a rename's catch-up (EA15b part 2d)", () => {
-  let sync: Sync | null = null
+  let sync: FolderSync | null = null
   afterEach(() => sync?.stop())
 
   // Decision 15: the computer that writes the files writes the note, and
@@ -462,7 +515,7 @@ describe("the note of a rename's catch-up (EA15b part 2d)", () => {
         `*** Phase 1\n${drawer(NODE)}*** A task naming it\n${drawer(HOLDER).replace(':END:', `:fase: [[id:${NODE}][Phase 1]]\n:END:`)}` +
         `** Properties\n${drawer(PROPERTIES_BLOCK_ID)}*** fase\n${drawer(FIELD).replace(':END:', ':TYPE: free\n:END:')}`,
     )
-    sync = new Sync(dirs, 0)
+    sync = new FolderSync(dirs, 0, root)
     sync.step()
     const at = async (name: string, dir: string) => {
       const s = createWorkspaceSession(join(root, `app-${name}`), 'build-1')
@@ -497,7 +550,7 @@ describe("the note of a rename's catch-up (EA15b part 2d)", () => {
     }
     expect(b.writesFiles()).toBe(false)
     expect(behind(b)).toEqual([NODE])
-    expect(readFileSync(join(dirs[1], 'home.org'), 'utf8')).toContain(`[[id:${NODE}][Phase 1]]`)
+    expect(splitWrittenMark(readFileSync(join(dirs[1], 'home.org'), 'utf8')).body).toContain(`[[id:${NODE}][Phase 1]]`)
     // Opened again on its kept index, which still lists the node: the open
     // writes the note only on the computer that writes the files.
     open.splice(open.indexOf(b), 1)
@@ -538,7 +591,7 @@ describe("a rename's catch-up as the role passes (EA15b part 2c)", () => {
     const holderFiles = ['home.org', ...[1, 2, 3, 4, 5, 6].map(m => `library/2026-0${m}.org`)]
     // A drawer line in a file not saved since it was written so, a
     // Properties outline's line once saved (docs/plans/fields-as-rows.md).
-    const labelsIn = (path: string) => new Set(holderLabels(readFileSync(join(folder, path), 'utf8'), 'fase', NODE))
+    const labelsIn = (path: string) => new Set(holderLabels(splitWrittenMark(readFileSync(join(folder, path), 'utf8')).body, 'fase', NODE))
     const behind = (s: WorkspaceSession) => ctxOf(s).db.prepare('SELECT id FROM labels_behind').pluck().all() as string[]
 
     // Alone, the second computer writes the files. It renames the node and

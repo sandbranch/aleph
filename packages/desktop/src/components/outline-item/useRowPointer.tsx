@@ -14,8 +14,6 @@ import { useLinkClickHoist } from '../../hooks/useLinkClickHoist.js'
 import { useAutoLinkClick } from '../../hooks/useAutoLinkClick.js'
 import { useOpenElsewhere } from '../../hooks/useOpenElsewhere.js'
 import type { MouseEvent as ReactMouseEvent } from 'react'
-import { keptPagesOf } from '../../lib/ipc.js'
-import { ringRowBell } from '../../lib/row-bell.js'
 import { useOutlinerContext } from '../../contexts/OutlinerContext.js'
 import type { OutlineItemProps } from './row-shared'
 import type { useRowShape } from './useRowShape'
@@ -58,8 +56,7 @@ export function useRowPointer(
     resetPillOnBlur,
     selectChip,
     setEditorLiveContent,
-    setLinkPill,
-    setWebLabelAnchor,
+    pressWebPill,
     settleChipClick,
     soleLinkTarget,
     tickCloneWarning,
@@ -454,37 +451,8 @@ export function useRowPointer(
       }
       handleAutoLinkClick(e)
       if (e.defaultPrevented) return
-      // A web link's pill (docs/plans/web-link-pill.md): a press selects it
-      // and shows its toolbar, the caret parked after it, as a chip's press
-      // does; a double press opens Edit link. Cmd+click opened it above.
-      const webPill = e.target instanceof Element ? e.target.closest<HTMLElement>('.web-link[data-href], .auto-link[data-href]') : null
-      if (webPill !== null && e.button === 0 && !readOnly && e.currentTarget.contains(webPill)) {
-        e.preventDefault()
-        // Alt: its kept page in place under the row, as a link to a node's
-        // Alt+click shows its node; the bell where its address has none
-        // (docs/plans/keep-page.md, The kept page is its link's).
-        if (e.altKey) {
-          const editor = e.currentTarget
-          void keptPagesOf(webPill.dataset['href'] ?? '').then(
-            (pages) => {
-              if (pages[0] !== undefined) togglePortal(rowKey, pages[0].id)
-              else ringRowBell(editor)
-            },
-            () => undefined,
-          )
-          return
-        }
-        e.currentTarget.focus()
-        setCursorBesideChip(webPill, 'right')
-        if (e.detail > 1) {
-          clearChipSelection()
-          setWebLabelAnchor(webPill)
-          return
-        }
-        selectChip(webPill)
-        setLinkPill(webPill)
-        return
-      }
+      // A web link's pill: the hook's gesture, the title's too.
+      if (pressWebPill(e)) return
       // Virtual pills are dressed-up inline-links representing the row
       // itself (the row's content is a sole link to the link's target).
       // Clicks should position the caret around the atomic pill — same as
@@ -520,12 +488,8 @@ export function useRowPointer(
       clearChipSelection,
       figureOpen,
       settleChipClick,
-      readOnly,
-      togglePortal,
-      rowKey,
       chipClickPending,
-      setLinkPill,
-      setWebLabelAnchor,
+      pressWebPill,
     ],
   )
 

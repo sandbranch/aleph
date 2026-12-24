@@ -24,6 +24,7 @@ import { DayStream, type DayStreamHandle } from './DayStream.js'
 import { DayControls } from './DayControls.js'
 import { PageViewOptionsProvider } from '../contexts/PageViewOptions.js'
 import { useCalendarContinuous } from '../hooks/useCalendarView.js'
+import { useWritingMode } from '../contexts/WritingModeContext.js'
 import '../styles/outliner.css'
 
 interface OutlinerProps {
@@ -67,6 +68,8 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
   const isSearchKindHoisted = hoistedBlock?.kind === 'search'
 
   const historyOpen = useHistory().state !== null
+  // Writing mode shows the title and the rows and leaves the page's other furniture out (docs/plans/writing-mode.md).
+  const writing = useWritingMode().on
 
   // calendarDepth: 0=root, 1=year, 2=month, 3=day, >3=inside a day block
   const calendarDepth = isCalendar
@@ -102,18 +105,20 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
           onUnhoist={unhoistOneLevel}
         >
           {/* A node's page opens with its cover, flush against the title bar's bottom edge, its path under it, directly above the title (your word, 2026-12-16). */}
-          {hoistTitled && <PageCover key={`cover:${hoistedBlockId}`} blockId={hoistedBlockId} />}
+          {hoistTitled && !writing && <PageCover key={`cover:${hoistedBlockId}`} blockId={hoistedBlockId} />}
           {/* A past page's bar first, above its path (your Inbox, 2026-10-18). */}
           {historyOpen && <HistoryBar />}
-          <BreadcrumbBar
-            hoistStack={hoistStack}
-            pathFrom={pathFrom}
-            rootId={rootId}
-            hoistedBlockId={hoistedBlockId}
-            onNavigate={navigateTo}
-            days={dayStream}
-            trailing={dayStream ? <DayControls stream={dayStreamRef} /> : undefined}
-          />
+          {!writing && (
+            <BreadcrumbBar
+              hoistStack={hoistStack}
+              pathFrom={pathFrom}
+              rootId={rootId}
+              hoistedBlockId={hoistedBlockId}
+              onNavigate={navigateTo}
+              days={dayStream}
+              trailing={dayStream ? <DayControls stream={dayStreamRef} /> : undefined}
+            />
+          )}
           {title && hoistedBlockId === rootId ? (
             <SectionTitle title={title} blockId={rootId} />
           ) : title && hoistedBlockId !== rootId ? (
@@ -127,23 +132,23 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
               <HoistTitle key={hoistedBlockId} blockId={hoistedBlockId} ancestorIds={hoistStack} onHoist={hoist} onDeleted={unhoistOneLevel} onRelocated={refreshHoistPath} />
             </AnimatePresence>
           ) : null}
-          {showHoistTitle && <MadeInLine blockId={hoistedBlockId} />}
+          {showHoistTitle && !writing && <MadeInLine blockId={hoistedBlockId} />}
           {/* The page's View options, in line under its title and above its Properties (the answer of 2026-12-09). */}
-          {pageTakesView && <PageViewCard key={hoistedBlockId} blockId={hoistedBlockId} />}
-          {hoistedBlockId !== rootId && (
+          {pageTakesView && !writing && <PageViewCard key={hoistedBlockId} blockId={hoistedBlockId} />}
+          {hoistedBlockId !== rootId && !writing && (
             <BlockPropertiesSection
               blockId={hoistedBlockId}
               onHoist={hoist}
               ancestorIds={[hoistedBlockId]}
             />
           )}
-          {hoistedBlockId !== rootId && isSearchKindHoisted && (
+          {hoistedBlockId !== rootId && isSearchKindHoisted && !writing && (
             // A search node's setup, under its Properties (its tags bind fields
             // as any node's do, 2026-10-11) and above its results.
             <SearchSetupPanel blockId={hoistedBlockId} />
           )}
           {/* On a page whose title offers View… (`pageTakesView`). */}
-          {pageTakesView && <PageViewLine blockId={hoistedBlockId} />}
+          {pageTakesView && !writing && <PageViewLine blockId={hoistedBlockId} />}
           {dayStream ? (
             <DayStream onHoist={hoist} onNavigateAbsolute={navigateAbsolute} handle={dayStreamRef} landingDayId={landingDayId} />
           ) : (
@@ -154,16 +159,16 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
               listsCalendar={isCalendar && calendarDepth <= 2}
             />
           )}
-          {hoistedBlockId !== rootId && hoistedBlock?.kind === TRAIL_KIND && (
+          {hoistedBlockId !== rootId && !writing && hoistedBlock?.kind === TRAIL_KIND && (
             // A trail's question asked live, under its rows (TQ3).
             <TrailAgainSection key={`again-${hoistedBlockId}`} trailId={hoistedBlockId} />
           )}
-          {hoistedBlockId !== rootId && (
+          {hoistedBlockId !== rootId && !writing && (
             // What points at the page's node, by name: below its content,
             // above References, under Relations (your answer of 2026-11-17).
             <InverseRelationsSection blockId={hoistedBlockId} atPage onHoist={hoist} onNavigateAbsolute={navigateAbsolute} />
           )}
-          {hoistedBlockId !== rootId && (
+          {hoistedBlockId !== rootId && !writing && (
             <ReferencesSection
               key={`refs-${hoistedBlockId}`}
               blockId={hoistedBlockId}
@@ -175,7 +180,7 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
               onNavigateAbsolute={navigateAbsolute}
             />
           )}
-          {hoistedBlockId !== rootId && (
+          {hoistedBlockId !== rootId && !writing && (
             // The blocks nearest the page in meaning that nothing ties to it (RB1).
             <RelatedSection key={`related-${hoistedBlockId}`} blockId={hoistedBlockId} onHoist={hoist} onNavigateAbsolute={navigateAbsolute} />
           )}

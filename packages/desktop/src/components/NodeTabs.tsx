@@ -62,7 +62,7 @@ export function NodeTabs({ nodeId, tabs, chosenId, onChoose, onAdd, children }: 
         showFrom={0}
         className="node-tabs-strip"
       >
-        {onAdd !== null && (
+        {onAdd === null ? undefined : (
           <Button variant="ghost" className="node-tabs-add" onClick={onAdd}>
             <Icon name="add" size={16} />
             Add tab

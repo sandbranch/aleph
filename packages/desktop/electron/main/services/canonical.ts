@@ -24,7 +24,8 @@
 
 import type { Database } from 'better-sqlite3'
 import { CODE_KIND, present } from '@aleph/shared'
-import { parseSolePlacementHeading, unescapeOrgLabel, walkLink } from '@aleph/org'
+import { labelAsText, parseSolePlacementHeading, walkLink } from '@aleph/org'
+import { statement } from '../db/statements.js'
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -60,20 +61,21 @@ export function soleLinkTarget(content: string | null | undefined): string | nul
  */
 export function resolveCanonicalTarget(db: Database, id: string): string {
   // A code block's code is no link (C3): it is never a wrapper, whatever it holds.
-  const liveContent = db
-    .prepare<[string], string>(
-      `SELECT CASE WHEN kind = '${CODE_KIND}' THEN '' ELSE content END FROM blocks ` +
-        'WHERE id = ? AND id NOT IN (SELECT block_id FROM trash)',
-    )
-    .pluck()
+  const read = statement(
+    db,
+    `SELECT CASE WHEN kind = '${CODE_KIND}' THEN '' ELSE content END FROM blocks ` +
+      'WHERE id = ? AND id NOT IN (SELECT block_id FROM trash)',
+    { pluck: true },
+  )
+  const liveContent = (blockId: string) => read.get(blockId) as string | undefined
 
   const seen = new Set<string>([id])
   let current = id
   for (;;) {
-    const next = soleLinkTarget(liveContent.get(current))
+    const next = soleLinkTarget(liveContent(current))
     if (next === null) return current
     if (seen.has(next)) return id
-    if (liveContent.get(next) === undefined) return current
+    if (liveContent(next) === undefined) return current
     seen.add(next)
     current = next
   }
@@ -83,7 +85,8 @@ export function resolveCanonicalTarget(db: Database, id: string): string {
  * Rewrite every `[[id:UUID][label]]` in `content` so its target is a
  * canonical block, and degrade a link that resolves back to `selfId` to its
  * plain label — a block cannot link to a rendering of itself, and the label
- * is what the user meant by typing the name in the first place.
+ * is what the user meant by typing the name in the first place. The label
+ * becomes text that reads as the label did (`labelAsText`, backlog #1850).
  *
  * A no-op for content with no link in it, which is nearly all content.
  *
@@ -116,7 +119,7 @@ export function canonicalizeContentLinks(
         const label = dec.decode(bytes.subarray(labelStart, labelEnd))
         const target = resolveCanonicalTarget(db, uuid)
         const replacement =
-          target === selfId ? unescapeOrgLabel(label) : `[[id:${target}][${label}]]`
+          target === selfId ? labelAsText(label) : `[[id:${target}][${label}]]`
         for (let k = textStart; k < i; k++) out.push(present(bytes[k]))
         for (const b of enc.encode(replacement)) out.push(b)
         i = labelEnd + 2

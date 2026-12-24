@@ -95,6 +95,36 @@ test('a grouped, sorted list shows each group under its value, and says so on it
   }
 })
 
+// #1793: a plain-text group head wrote the value as stored ("2026-12-24",
+// "true"); it reads as the field's date label and as Yes or No, as the phone does.
+test('a list grouped by a date or a yes/no heads each group in words', async () => {
+  const DUE = 'v1000000-0000-4000-a000-000000000020'
+  const URGENT = 'v1000000-0000-4000-a000-000000000021'
+  const source = (field: string) => `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** Errands
+${drawer(FRUIT, `:GROUP: field ${field}\n`)}**** Post a parcel
+${drawer(id(1), ':due: <2026-12-24 Thu>\n:urgent: true\n')}**** Buy bread
+${drawer(id(2), ':due: <2026-12-25 Fri>\n:urgent: false\n')}** Properties
+${drawer('00000000-0000-0000-0000-000000000005')}*** due
+${drawer(DUE, ':TYPE: date\n:MULTI: false\n')}*** urgent
+${drawer(URGENT, ':TYPE: boolean\n:MULTI: false\n')}`
+  for (const [field, heads] of [
+    ['due', ['Thursday, 24 December', 'Friday, 25 December']],
+    ['urgent', ['Yes', 'No']],
+  ] as const) {
+    const ws = await launchWith(source(field))
+    try {
+      const { page } = ws
+      await gotoSection(page, 'Notebook')
+      await open(page, FRUIT)
+      await expect.poll(async () => (await page.locator('.view-group-label').allTextContents()).sort()).toEqual([...heads].sort())
+    } finally {
+      await ws.close()
+    }
+  }
+})
+
 // On the row's line, at the right, the chip read as the page's (Home's first
 // row) and pushed the row's tags onto a line of their own (2026-10-11). It
 // says how the list under the row shows, so it shows with that list.

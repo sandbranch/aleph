@@ -6,15 +6,13 @@
 
 import { expect, test } from '@playwright/test'
 import { MONTH_NAMES, dayHeading, formatDayLabel, monthHeading, present } from '@aleph/shared'
-import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, type Workspace, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const HEAD = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -24,13 +22,13 @@ ${drawer('00000000-0000-0000-0000-000000000003')}`
 
 const readOrg = (ws: Workspace) => workspaceText(ws.dir)
 const pad = (n: number) => String(n).padStart(2, '0')
-const today = new Date()
+const today = new Date(NOW)
 const y = today.getFullYear()
 const m = today.getMonth() + 1
 const d = today.getDate()
 
 test('a day Aleph makes is headed as Org datetree heads it, and reads as Aleph labels it', async () => {
-  const ws = await launchWith(HEAD)
+  const ws = await launch(HEAD)
   const { page } = ws
   try {
     await gotoSection(page, 'Calendar')
@@ -63,7 +61,7 @@ test('a day Emacs filed in Portuguese opens as today, and keeps its words', asyn
     `**** ${y}-${pad(m)} mês\n${drawer('dn000000-0000-4000-a000-000000000003')}` +
     `***** ${y}-${pad(m)}-${pad(d)} hoje\n${drawer('dn000000-0000-4000-a000-000000000004')}` +
     '****** Captured in Emacs\n'
-  const ws = await launchWith(filed)
+  const ws = await launch(filed)
   const { page } = ws
   try {
     await gotoSection(page, 'Calendar')

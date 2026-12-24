@@ -53,6 +53,7 @@ import {
   type ParsedFormula,
   type SnapshotFormula,
   type SnapshotInline,
+  nowDate,
 } from '@aleph/shared'
 import { numbersFromIndex, settingsFromIndex } from '../workspace-settings.js'
 import { builtInColumn, builtInsMoved, type BuiltInHost } from './formula-built-ins.js'
@@ -194,7 +195,7 @@ export class FormulaKeeper implements KeeperReads {
    * today read, and the first build started as tasks. `now` is the clock a
    * test sets.
    */
-  open(ctx: Ctx, now: Date = new Date()): void {
+  open(ctx: Ctx, now: Date = nowDate()): void {
     this.reset()
     const db = ctx.db
     const settings = settingsFromIndex(db)
@@ -364,7 +365,7 @@ export class FormulaKeeper implements KeeperReads {
   }
 
   /** Local midnight: every formula that reads the clock worked out again; the formulas whose values changed. */
-  midnight(ctx: Ctx, now: Date = new Date()): string[] {
+  midnight(ctx: Ctx, now: Date = nowDate()): string[] {
     if (!this.opened) return []
     this.todayIs = todayIn(now, this.zone)
     const pass = new Pass(this.entry)

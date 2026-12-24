@@ -44,13 +44,19 @@ function emojiEntry(e: Emojibase, group: number, byLang: Record<EmojiLang, Map<s
   const labels = EMOJI_LANGS.map((l) => capital(byLang[l].get(e.hexcode)?.label ?? e.label))
   const words = new Set<string>()
   for (const l of EMOJI_LANGS) for (const tag of byLang[l].get(e.hexcode)?.tags ?? []) for (const w of searchWords(tag)) words.add(w)
-  const skins = e.skins?.filter((s) => typeof s.tone === 'number').sort((a, b) => (a.tone as number) - (b.tone as number)).map((s) => s.emoji)
+  const skins = e.skins
+    ?.filter((s) => typeof s.tone === 'number')
+    .sort((a, b) => (a.tone as number) - (b.tone as number))
+    .map((s) => s.emoji)
   return skins?.length === 5 ? [e.emoji, group, e.version, labels, [...words].join(' '), skins] : [e.emoji, group, e.version, labels, [...words].join(' ')]
 }
 
 /** The six languages' data, joined. */
 export function buildEmojiData(): EmojiData {
-  const byLang = Object.fromEntries(EMOJI_LANGS.map((l) => [l, new Map((read(l, 'data.json') as Emojibase[]).map((e) => [e.hexcode, e]))])) as Record<EmojiLang, Map<string, Emojibase>>
+  const byLang = Object.fromEntries(EMOJI_LANGS.map((l) => [l, new Map((read(l, 'data.json') as Emojibase[]).map((e) => [e.hexcode, e]))])) as Record<
+    EmojiLang,
+    Map<string, Emojibase>
+  >
   const emojis: EmojiEntry[] = []
   for (const e of byLang.en.values()) {
     if (e.group === undefined || e.group === COMPONENTS) continue
@@ -70,6 +76,12 @@ export function emojiDataPlugin() {
     name: 'aleph-emoji-data',
     resolveId: (source: string) => (source === id ? resolved : undefined),
     // JSON.parse of a string reads faster than the same object as a literal.
-    load: (loaded: string) => (loaded === resolved ? `export default JSON.parse(${JSON.stringify(JSON.stringify(buildEmojiData()))})` : undefined),
+    // The watched file names emojibase-data as a package the build includes,
+    // for its licence in the notices (third-party-notices.ts).
+    load(this: { addWatchFile: (file: string) => void }, loaded: string) {
+      if (loaded !== resolved) return undefined
+      this.addWatchFile(join(dataDir(), 'package.json'))
+      return `export default JSON.parse(${JSON.stringify(JSON.stringify(buildEmojiData()))})`
+    },
   }
 }

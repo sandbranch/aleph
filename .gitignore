@@ -66,6 +66,7 @@ packages/desktop/src/assets/fonts/.full-font-cache.woff2
 # Electron packaging output
 packages/desktop/release/
 packages/desktop/release-signed/
+packages/desktop/release-server/
 
 # Workspace backups taken before a repair
 *.bak
@@ -91,3 +92,6 @@ coverage/
 !/docs/dependencies.md
 !/docs/repo-map.md
 !/docs/copy-audit.md
+# The map of the tests, written by `pnpm test:inventory` from the tree and its
+# history whenever a session wants it. A committed copy fell behind the tests.
+/docs/quality/test-inventory.json

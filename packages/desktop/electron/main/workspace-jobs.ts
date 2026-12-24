@@ -26,7 +26,7 @@
 // session's process (`rebuildHere`).
 
 import { utilityProcess } from 'electron'
-import type { OpeningProgress } from '@aleph/shared'
+import { envWithClockOffset, type OpeningProgress } from '@aleph/shared'
 import type { CheckJob, Checked } from './check-job.js'
 import type { FoundFile, FoundJob } from './found-job.js'
 import type { ScanJob, Scanned } from './history/version-scan.js'
@@ -77,7 +77,8 @@ export interface JobChild {
 export type JobFork = () => JobChild
 
 function electronFork(workerPath: string): JobChild {
-  const child = utilityProcess.fork(workerPath, [], { serviceName: 'Aleph workspace jobs' })
+  // The main process's environment, with its clock's offset (./clock-start.ts).
+  const child = utilityProcess.fork(workerPath, [], { serviceName: 'Aleph workspace jobs', env: envWithClockOffset(process.env) })
   return {
     postMessage: message => { child.postMessage(message) },
     on: (event, listener) => void child.on(event as 'message', listener),

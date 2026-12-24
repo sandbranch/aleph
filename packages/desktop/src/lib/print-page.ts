@@ -8,6 +8,7 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { exportDocument, printPage } from './export-bridge.js'
 import { showToast } from './toast.js'
+import { now } from '@aleph/shared/clock'
 
 /** What the File menu and the palette ask for. */
 export type PageExport = 'print' | 'pdf' | 'markdown' | 'word'
@@ -68,8 +69,8 @@ async function pageDrawnWhole(): Promise<void> {
   setPrinting(true)
   await frame()
   await frame()
-  const until = Date.now() + READ_WAIT_MS
-  while (unfinished > 0 && Date.now() < until) await new Promise<void>((resolve) => setTimeout(resolve, 50))
+  const until = now() + READ_WAIT_MS
+  while (unfinished > 0 && now() < until) await new Promise<void>((resolve) => setTimeout(resolve, 50))
   await document.fonts.ready
   await new Promise<void>((resolve) => setTimeout(resolve, SETTLE_MS))
 }

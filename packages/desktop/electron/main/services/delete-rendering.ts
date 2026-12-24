@@ -23,8 +23,14 @@ import { statement } from '../db/statements.js'
 import { runSteps } from './write-line.js'
 import { libraryNodeUsage } from './library-dissolve.js'
 import { noteCopyTakenOut } from './template-declines.js'
+import { assertFramePlaceStays } from './calendar-blocks.js'
 
 export function deleteRendering(ctx: Ctx, placementId: string): DeletedRendering {
+  // An anchor, a year or a month keeps its place (#1871), refused before any write.
+  const place = statement(ctx.db, 'SELECT block_id, parent_id FROM placements WHERE id = ?').get(placementId) as
+    | { block_id: string; parent_id: string | null }
+    | undefined
+  if (place !== undefined) assertFramePlaceStays(ctx.db, place.parent_id, place.block_id)
   const decision = deleteDecision(ctx.db, placementId)
   if (decision.outcome === 'detach') {
     const isReference = ctx.db

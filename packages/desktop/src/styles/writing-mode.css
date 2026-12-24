@@ -1,0 +1,93 @@
+/* Writing mode (docs/plans/writing-mode.md, part 1): the window shows its node
+   alone. `AppShell` sets `data-writing-mode` on `.app-layout`, and the layout
+   also takes `app-layout--sidebar-hidden`, which moves the page's column to the
+   middle on the page's own spring. The sidebar, the titlebar and the side pane
+   stay mounted, so they keep their state and come back in a frame: they fade
+   out over `quick` and in over `base` (the base rules carry the `base`), and
+   they are `inert` while hidden, so Tab and the pointer reach nothing there.
+   The selectors lead with `.app-layout[data-writing-mode]`, which outweighs
+   every rule they undo whatever the order of the sheets. */
+
+.app-layout[data-writing-mode] .sidebar,
+.app-layout[data-writing-mode] .main-titlebar,
+.app-layout[data-writing-mode] .side-pane {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.app-layout[data-writing-mode] .sidebar {
+  transition: transform var(--motion-travel) var(--ease-spring), opacity var(--motion-quick) var(--ease-out);
+}
+
+.app-layout[data-writing-mode] .main-titlebar {
+  transition: left var(--motion-travel) var(--ease-spring), opacity var(--motion-quick) var(--ease-out);
+}
+
+.app-layout[data-writing-mode] .side-pane {
+  transition: opacity var(--motion-quick) var(--ease-out);
+}
+
+/* The page takes the pane's room too. */
+.app-layout[data-writing-mode]:has(.side-pane) .app-main:not(.app-main--side) {
+  margin-right: 0;
+}
+
+/* Typewriter scrolling (part 2, `useTypewriterScroll`): the caret's line sits
+   at 45% of the window's height, so the page has room above its first line
+   and below its last row for either to reach it. The room is in the column's
+   own box, where the row window measures where its rows start (`RowWindow`'s
+   offset follows the column's height). */
+.app-layout[data-writing-mode] .app-main:not(.app-main--side) > .app-main-inner::before,
+.app-layout[data-writing-mode] .app-main:not(.app-main--side) > .app-main-inner::after {
+  content: '';
+  display: block;
+}
+
+.app-layout[data-writing-mode] .app-main:not(.app-main--side) > .app-main-inner::before {
+  height: 45vh;
+}
+
+.app-layout[data-writing-mode] .app-main:not(.app-main--side) > .app-main-inner::after {
+  height: 55vh;
+}
+
+/* Dimming (part 3, `useWritingDim`): every row but the caret's, and the title,
+   keep `--writing-dim` of their ink. The caret's row is the one with the focus
+   inside it (its lines, its note and its pickers), or the one `useWritingDim`
+   marked while a menu has the focus for it, so a key never waits on a script.
+   The rule is on the row's line, so a parent whose child has the caret dims.
+   It lifts, with no rule of its own to undo: while rows are selected, while a
+   drag runs, and while the hook has taken `data-writing-dim` off (a scroll by
+   hand, no row with the caret). A dimmed row is still read and clicked. The
+   title dims through its children: the wrapper's own opacity belongs to its
+   arrival (`HoistTitle` animates it inline). */
+body:not(.outliner-dnd-active)
+  .app-layout[data-writing-mode][data-writing-dim]:not(:has(.outline-item-row.is-selected))
+  :is(.outline-item-row:not(:focus-within, [data-writing-caret]), .hoist-title-wrapper:not(:focus-within, [data-writing-caret]) > *) {
+  opacity: var(--writing-dim);
+}
+
+/* How long a change of the dimming takes: `base` as it comes, lifts or goes,
+   `quick` as it passes from one row to the next (`data-writing-fade`). */
+.app-layout[data-writing-fade] :is(.outline-item-row, .hoist-title-wrapper > *) {
+  transition: opacity var(--motion-quick) var(--ease-out);
+}
+
+.app-layout[data-writing-fade='base'] :is(.outline-item-row, .hoist-title-wrapper > *) {
+  transition: opacity var(--motion-base) var(--ease-out);
+}
+
+/* Reduced motion: all at once. */
+@media (prefers-reduced-motion: reduce) {
+  .app-layout[data-writing-fade] :is(.outline-item-row, .hoist-title-wrapper > *) {
+    transition: none;
+  }
+}
+
+/* Increase Contrast: nothing is dimmed. tokens.css's `prefers-contrast: more`
+   is the other style that reads the setting, for the inks. */
+@media (prefers-contrast: more) {
+  .app-layout[data-writing-mode] {
+    --writing-dim: 1;
+  }
+}

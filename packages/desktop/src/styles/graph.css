@@ -161,7 +161,7 @@
 .graph-tooltip-tag {
   margin-top: 4px;
   font-size: var(--type-caption-size);
-  color: var(--tag-tint, var(--ink-ghost));
+  color: var(--tag-ink, var(--ink-muted));
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -214,7 +214,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-body-size);
 }
 
@@ -321,7 +321,7 @@
   color: var(--ink-faint);
 }
 
-.graph-controls--open .graph-controls-body {
+.graph-controls-body {
   border-top: 1px solid var(--rule);
   padding: 8px 12px;
   display: flex;
@@ -352,7 +352,7 @@
 .graph-local-focus {
   margin-top: -4px;
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -367,7 +367,7 @@
 .graph-search-hidden {
   margin-top: -4px;
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .graph-search-hidden-name {
@@ -410,35 +410,17 @@
   padding-top: 8px;
 }
 
-.graph-tuning-summary {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  font-size: var(--type-caption-size);
-  color: var(--ink-muted);
-  cursor: pointer;
-  user-select: none;
-  list-style: none;
-}
-
-.graph-tuning-summary::-webkit-details-marker {
-  display: none;
-}
-
-.graph-tuning-chevron {
-  color: var(--ink-faint);
-  transition: transform var(--motion-quick) var(--ease-out);
-}
-
-.graph-tuning[open] .graph-tuning-chevron {
-  transform: rotate(90deg);
+.graph-tuning .disclosure-toggle {
+  /* The card has no bullets to centre the chevron on: its content starts at
+     the body's own padding, where the chevron sits. */
+  padding-left: 0;
 }
 
 .graph-tuning-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  margin-top: 8px;
+  padding-top: 8px;
 }
 
 .graph-tuning-row {
@@ -455,7 +437,7 @@
 }
 
 .graph-tuning-value {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-variant-numeric: tabular-nums;
 }
 

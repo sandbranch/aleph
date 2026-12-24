@@ -25,7 +25,7 @@
 //    as ad-hoc keys, and the boxes reconcile.
 
 import type { Statement } from 'better-sqlite3'
-import { formatOrgLink, type ClearedTemplateMark, type ReplacedTag, present } from '@aleph/shared'
+import { formatOrgLink, type ClearedTemplateMark, type ReplacedTag, present, now as clockNow } from '@aleph/shared'
 import { AppError, type Ctx } from './context.js'
 import { rewriteFilterField } from './query-rewrite.js'
 import { addTag, deleteTag } from './tag-edits.js'
@@ -283,7 +283,7 @@ function templateCopies(ctx: Ctx, tag: string): TemplateCopy[] {
 export function clearTemplateMarks(ctx: Ctx, blockIds: readonly string[]): ClearedTemplateMark[] {
   const read = ctx.db.prepare('SELECT template_tag AS tag, template_source_id AS sourceId FROM blocks WHERE id = ?')
   const clear = ctx.db.prepare('UPDATE blocks SET template_tag = NULL, template_source_id = NULL, updated_at = ? WHERE id = ?')
-  const now = Date.now()
+  const now = clockNow()
   const cleared: ClearedTemplateMark[] = []
   for (const blockId of blockIds) {
     const row = read.get(blockId) as { tag: string | null; sourceId: string | null } | undefined
@@ -298,7 +298,7 @@ export function clearTemplateMarks(ctx: Ctx, blockIds: readonly string[]): Clear
 /** Put cleared template marks back: the undo of `clearTemplateMarks`. */
 export function restoreTemplateMarks(ctx: Ctx, marks: readonly ClearedTemplateMark[]): void {
   const put = ctx.db.prepare('UPDATE blocks SET template_tag = ?, template_source_id = ?, updated_at = ? WHERE id = ?')
-  const now = Date.now()
+  const now = clockNow()
   for (const m of marks) put.run(m.tag, m.sourceId, now, m.blockId)
   ctx.requestOrgSync()
 }

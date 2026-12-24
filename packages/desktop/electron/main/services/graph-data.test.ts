@@ -6,7 +6,7 @@
 // labelled with its number alone.
 
 import { describe, expect, it } from 'vitest'
-import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openDatabase } from '../db/index.js'
@@ -53,6 +53,8 @@ ${drawer('00000000-0000-0000-0000-000000000006')}`
 /** `fn` on a loaded index, its folder standing in for the workspace's. */
 function withCtx<T>(source: string, fn: (ctx: Ctx, dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), 'aleph-graph-'))
+  // The workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(dir, 'home.org'), '')
   try {
     const db = openDatabase(dir)
     try {

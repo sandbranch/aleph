@@ -14,6 +14,7 @@ import {
   removeEdit,
   mergeEdit,
   configMoveRefused,
+  now,
 } from '@aleph/shared'
 import { editAtKey } from '../../services/outline-edit.js'
 import {
@@ -27,15 +28,16 @@ import {
 import { localDataService } from '../../services/local-data-service.js'
 import { materializeSearchAsPlain } from '../../services/search-node.js'
 import { maybeCollapseWrapper } from '../../lib/wrapper-collapse.js'
-import { getCursorOffsetWithin, setCursorAt, setCursorAtEnd, serializeEditorDOM, setEditorContent } from '../../lib/editor-dom.js'
+import { getCursorOffsetWithin, setCursorAt, serializeEditorDOM, setEditorContent } from '../../lib/editor-dom.js'
 import { contentToVisibleText, joinContent, parseSoleLink } from '../../lib/render-links.js'
 import { normalizeNote } from '@aleph/org'
 import { hideLeavingRow } from '../../lib/leaving-row.js'
+import { anyDrawn, drawnUnder } from '../../lib/drawn-rows.js'
 import { canMergeAway, mergeJoinsFormula } from '../../services/merge-guard.js'
 import { useDeleteRendering } from '../../hooks/useDeleteRendering.js'
 import type { RowContext } from '../../lib/row-gestures.js'
 import { typeHeldKeysInto } from '../../lib/held-keys.js'
-import { useOutlinerContext } from '../../contexts/OutlinerContext.js'
+import { focusRowEdge, useOutlinerContext } from '../../contexts/OutlinerContext.js'
 import type { OutlineItemProps } from './row-shared'
 import type { useRowShape } from './useRowShape'
 import type { useRowStructure } from './useRowStructure'
@@ -111,7 +113,7 @@ export function useRowGestures(
       const madePlacementId = crypto.randomUUID()
       // A row a tag's Template gives rows to, open as it's made: the main process's way.
       if (takes !== undefined && (takes === null || takes.facts.children === 0 || isCollapsedKey(madePlacementId))) {
-        const at = Date.now()
+        const at = now()
         const madeId = newBlockId(at)
         const made = childEdit(row, heldList(item.block.id) ?? null, { blockId: madeId, placementId: madePlacementId, at }, wrapper, hiddenIn, takes)
         if (made !== null && editAtKey({ label: 'shift-enter-create-child', ...made, primaryBlockId: item.block.id })) {
@@ -180,13 +182,54 @@ export function useRowGestures(
   const deleteEmptyRow = useCallback(
     async (position: string) => {
       if (isLibraryEntry) {
-        if (item.orphan === true) await recordDissolveLibraryNode(item.block.id, true)
+        if (item.orphan === true) await recordDissolveLibraryNode(item.block.id)
         return
       }
       await recordDeleteRendering(rowKey, item.block.id, parentBlockId, position)
       await maybeCollapseWrapper(parentBlockId, parentPlacementId, grandparentBlockId, bump)
     },
     [rowKey, item.block.id, item.orphan, isLibraryEntry, parentBlockId, parentPlacementId, grandparentBlockId, bump],
+  )
+
+  // The stop above this row, as ↑ finds it from the row, read while the row
+  // is on screen; the landing puts the caret at its end: the row above's
+  // text, a pill row's right slot, or the title (#1941). Backspace and
+  // Delete land there, at the key where the row goes at the key (#1951).
+  const landingAbove = useCallback(() => {
+    const above = ctx.peekPrev(divRef.current?.closest(ROW_SELECTOR) ?? ctx.rows.byKey(rowKey)?.el)
+    return () => {
+      if (above) focusRowEdge(above, 'right')
+    }
+  }, [ctx, divRef, rowKey])
+
+  // A block's rows as the window shows them: its list, where the window
+  // holds it whole, and the rows a day's Template draws under it, which no
+  // list holds and no count counts, so a row over them waits (`removeEdit`).
+  const rowsShown = useCallback(
+    (id: string) => {
+      const drawn = anyDrawn() ? drawnUnder(id).map((e) => e.row) : []
+      return drawn.length === 0 ? heldList(id) : [...(heldList(id) ?? []), ...drawn]
+    },
+    [heldList],
+  )
+
+  // The row to the trash at the key, from what the window shows (P4), where
+  // nothing else holds it or a row under it (`removeEdit`): its rows go with
+  // it where the window shows them all (#1958). A wrapper it leaves empty
+  // becomes a clone of its node, read ahead (`unwrapAhead`), in the same
+  // step. `text` is what an undo shows in the row. False where the main
+  // process decides.
+  const trashAtKey = useCallback(
+    (label: string, text: string | undefined): boolean => {
+      const placement = item.placement
+      if (placement === null || !atKeyRow || isLibraryEntry) return false
+      const emptiesWrapper = siblings.length === 1 && parentRowIsWrapper()
+      const unwrap = emptiesWrapper && parentPlacementId !== null ? unwrapAhead(parentPlacementId) : undefined
+      const made = !emptiesWrapper || unwrap !== undefined ? removeEdit({ ...item, placement }, unwrap, rowsShown) : null
+      const texts = text === undefined ? {} : { texts: new Map([[item.block.id, text]]) }
+      return made !== null && editAtKey({ label, ...made, primaryBlockId: item.block.id, ...texts })
+    },
+    [item, atKeyRow, isLibraryEntry, siblings, parentRowIsWrapper, parentPlacementId, unwrapAhead, rowsShown],
   )
 
   const handleBackspaceEmpty = useCallback(async () => {
@@ -215,58 +258,43 @@ export function useRowGestures(
     }
     isProcessing.current = true
     try {
-      const prevInfo = ctx.getPrevEditorInfo(item.block.id)
+      const landAbove = landingAbove()
       // Clones and blocks with children survive a blank backspace — the row
-      // stays put and only the cursor hops to the previous editable block.
+      // stays put and only the cursor hops to the stop above.
       // Auto-deleting these would silently destroy meaningful structure
       // (other clone placements, descendant subtrees). Uses the live
       // rendering count so a clone whose other instances were just
       // deleted (references panel, marquee, …) is recognized as a
       // singleton on the very next backspace.
       // A note is content too: a row holding one is kept. So is a done task
-      // its view hides, which its count leaves out.
-      const holdsHidden = !hasChildren && item.block.view?.hideDone === true && (await localDataService.childPlaces(item.block.id)).length > 0
-      if (liveRenderingCount === 1 && !hasChildren && !holdsHidden && noteRef.current === '') {
-        // At the key, from what the window shows (P4): the row to the trash.
-        // A wrapper it leaves empty becomes a clone of its node, read ahead
-        // (`unwrapAhead`), in the same step.
-        const emptiesWrapper = siblings.length === 1 && parentRowIsWrapper()
-        const unwrap = emptiesWrapper && parentPlacementId !== null ? unwrapAhead(parentPlacementId) : undefined
-        const made = atKeyRow && !isLibraryEntry && (!emptiesWrapper || unwrap !== undefined) ? removeEdit({ ...item, placement }, unwrap) : null
+      // its view hides, which its count leaves out: the one case the main
+      // process is asked about, and only once nothing else keeps the row.
+      const goes =
+        liveRenderingCount === 1 &&
+        !hasChildren &&
+        noteRef.current === '' &&
+        !(item.block.view?.hideDone === true && (await localDataService.childPlaces(item.block.id)).length > 0)
+      if (goes) {
         // Its text is gone: an undo brings it back empty, as the list may still hold what it held.
-        if (made === null || !editAtKey({ label: 'backspace-trash', ...made, primaryBlockId: item.block.id, texts: new Map([[item.block.id, '']]) })) {
-          await historyStore.batch('backspace-trash', () => deleteEmptyRow(placement.position), item.block.id)
-          bump()
+        if (trashAtKey('backspace-trash', '')) {
+          // The caret goes up in the key's commit, as a merge's does, while
+          // this row's blur finds the gesture still processing and leaves
+          // the row be (backlog #1927).
+          landAbove()
+          return
         }
+        await historyStore.batch('backspace-trash', () => deleteEmptyRow(placement.position), item.block.id)
+        bump()
+        // The main process's way: the caret goes in the frame after.
+        requestAnimationFrame(landAbove)
+        return
       }
-      if (prevInfo) {
-        requestAnimationFrame(() => {
-          prevInfo.el.focus()
-          setCursorAtEnd(prevInfo.el)
-        })
-      }
+      // A row kept: the caret goes up at the key too (#1941).
+      landAbove()
     } finally {
       isProcessing.current = false
     }
-  }, [
-    item,
-    liveRenderingCount,
-    ctx,
-    isSearchKind,
-    hasChildren,
-    turnSearchPlain,
-    deleteEmptyRow,
-    siblings,
-    atKeyRow,
-    isLibraryEntry,
-    parentRowIsWrapper,
-    parentPlacementId,
-    unwrapAhead,
-    unboxTask,
-    isProcessing,
-    noteRef,
-    bump,
-  ])
+  }, [item, liveRenderingCount, isSearchKind, hasChildren, turnSearchPlain, deleteEmptyRow, landingAbove, trashAtKey, unboxTask, isProcessing, noteRef, bump])
 
   // Phase B: merge transfers children to the surviving block.
   const handleMergeWithPrev = useCallback(
@@ -320,7 +348,7 @@ export function useRowGestures(
             note: noteRef.current !== '' ? normalizeNote(joinNotes(prevRow.block.note ?? '', noteRef.current)) : null,
             awayRows: ownRows,
             intoRows: heldList(prevRow.block.id) ?? (prevRow.facts?.children === 0 ? [] : null),
-            at: Date.now(),
+            at: now(),
             ...(unwrap !== undefined ? { unwrap } : {}),
             hidden: hiddenIn,
           })
@@ -501,7 +529,7 @@ export function useRowGestures(
                 note: nextNote !== '' ? normalizeNote(joinNotes(ownNote, nextNote)) : null,
                 awayRows: nextRows,
                 intoRows: heldList(item.block.id) ?? (item.facts?.children === 0 ? [] : null),
-                at: Date.now(),
+                at: now(),
                 hidden: hiddenIn,
               })
         if (made === 'refused') {
@@ -847,11 +875,25 @@ export function useRowGestures(
     // so to the compiler.
     const placement = item.placement
     if (placement === null) return
-    if (PROTECTED_IDS.has(item.block.id)) return
+    // An anchor, a year or a month stays (#1871): its menu leaves Delete off.
+    if (PROTECTED_IDS.has(item.block.id) || decoration.frame === true) return
     if (isProcessing.current) return
     isProcessing.current = true
     try {
-      const prevInfo = ctx.getPrevEditorInfo(item.block.id)
+      // The stop above takes the caret at its end, as it does when Backspace
+      // removes an empty row. Focus alone put it at the start, so the next
+      // Backspace merged that row into the one before it.
+      const landAbove = landingAbove()
+      // A row nothing else holds goes at the key, with its rows where the
+      // window shows them all (#1958), and the caret goes up in the key's
+      // commit (#1951). An undo shows the text its editor holds, which its
+      // list may lag.
+      const editor = divRef.current
+      if (liveRenderingCount === 1 && trashAtKey('delete-block', editor?.isContentEditable === true ? serializeEditorDOM(editor) : undefined)) {
+        landAbove()
+        return
+      }
+      // The main process's way: the caret goes in the frame after its answer.
       const outcome = await deleteRendering({
         blockId: item.block.id,
         content: item.block.content,
@@ -860,19 +902,26 @@ export function useRowGestures(
         parentPlacementId,
         grandparentBlockId,
       })
-      // The row above takes the caret at its end, as it does when Backspace
-      // removes an empty row. Focus alone put it at the start, so the next
-      // Backspace merged that row into the one before it.
-      if (outcome === 'deleted' && prevInfo) {
-        requestAnimationFrame(() => {
-          prevInfo.el.focus()
-          setCursorAtEnd(prevInfo.el)
-        })
-      }
+      if (outcome === 'deleted') requestAnimationFrame(landAbove)
     } finally {
       isProcessing.current = false
     }
-  }, [item.block.id, item.block.content, rowKey, item.placement, parentBlockId, parentPlacementId, grandparentBlockId, ctx, deleteRendering, isProcessing])
+  }, [
+    item.block.id,
+    item.block.content,
+    rowKey,
+    item.placement,
+    parentBlockId,
+    parentPlacementId,
+    grandparentBlockId,
+    deleteRendering,
+    isProcessing,
+    landingAbove,
+    divRef,
+    liveRenderingCount,
+    trashAtKey,
+    decoration.frame,
+  ])
 
   // "Remove this rendering". On a tree row that detaches the placement or
   // trashes the block; a value row removes the VALUE and leaves the block it

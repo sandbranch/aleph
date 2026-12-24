@@ -8,15 +8,13 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { present } from '@aleph/shared'
-import { dayName, datetree } from './calendar-days.js'
-import { gotoSection, invokedCalls, launchWith, tapInvokes } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { dayName, datetree, CALENDAR_NOW as NOW } from './calendar-days.js'
+import { gotoSection, invokedCalls, launchWith, tapInvokes, launchOn } from './workspace.js'
 import { onTheMac } from '../test-support/on-the-mac.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first.
-await awayFromMidnight()
+// The app's clock starts on the day the calendar helpers name (docs/plans/app-clock.md).
+const launch = launchOn(NOW)
 
 const HOME = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -117,7 +115,7 @@ async function asked(ws: Awaited<ReturnType<typeof launchWith>>): Promise<string
 }
 
 const dayKey = (offset: number) => {
-  const d = new Date()
+  const d = new Date(NOW)
   d.setHours(12, 0, 0, 0)
   d.setDate(d.getDate() + offset)
   return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`
@@ -125,7 +123,7 @@ const dayKey = (offset: number) => {
 
 /** The Calendar open on today's page, once its row shows. */
 async function openToday() {
-  const ws = await launchWith(STEPS)
+  const ws = await launch(STEPS)
   await gotoSection(ws.page, 'Calendar')
   await expect(ws.page.locator('.block-editor-input', { hasText: 'a row today' })).toBeVisible()
   return ws

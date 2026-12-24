@@ -87,11 +87,11 @@ export function* settleSteps(db: Database, now: number, opts: Pick<LoadOptions, 
       .sort((x, y) => rank(x.id) - rank(y.id) || x.i - y.i)
       .map((e) => e.id)
   const written = inOrder([...t.own, ...t.placed])
-  const tagsUnder = () => new Set(db.prepare('SELECT block_id FROM placements WHERE parent_id = ?').pluck().all(TAGS_BLOCK_ID) as string[])
+  const tagsUnder = () => new Set(statement(db, 'SELECT block_id FROM placements WHERE parent_id = ?', { pluck: true }).all(TAGS_BLOCK_ID) as string[])
 
   // What the trash holds, before the passes read it, as a load settles it
   // first: when the reload wrote where the trash is.
-  const inTrash = db.prepare('SELECT 1 FROM trash WHERE block_id = ?').pluck()
+  const inTrash = statement(db, 'SELECT 1 FROM trash WHERE block_id = ?', { pluck: true })
   const nearTrash = t.trashMoved.size > 0 || [...t.own, ...t.went, ...t.placed, ...t.lists].some((id) => inTrash.get(id) !== undefined)
   if (nearTrash) settleTrashHeld(db)
   yield
@@ -158,7 +158,7 @@ export function* settleSteps(db: Database, now: number, opts: Pick<LoadOptions, 
     }
   }
   for (const name of changedTags) for (const id of blocksAtOrBelow(db, name)) carriers.add(id)
-  const carried = db.prepare('SELECT tag FROM block_tags WHERE block_id = ?').pluck()
+  const carried = statement(db, 'SELECT tag FROM block_tags WHERE block_id = ?', { pluck: true })
   const broadcast = new Set<string>([...templates, ...t.tagsBefore])
   for (const id of carriers) {
     for (const tag of carried.all(id) as string[]) for (const l of lineageOf(db, tag)) broadcast.add(l.tag)
@@ -264,7 +264,7 @@ export function* settleSteps(db: Database, now: number, opts: Pick<LoadOptions, 
   // 15b: the Library's filing.
   // Only blocks with a row: the load files what its rows hold, and a place
   // whose heading went keeps no row (a load writes it as an empty heading).
-  const hasRow = db.prepare('SELECT 1 FROM blocks WHERE id = ?').pluck()
+  const hasRow = statement(db, 'SELECT 1 FROM blocks WHERE id = ?', { pluck: true })
   // And the nodes its fields hold now: a field holding a node with a row
   // files it (docs/plans/exact-clones.md, revised 2026-11-19).
   const filing = inOrder([
@@ -307,25 +307,23 @@ function subtree(db: Database, root: string): string[] {
 /** The rows whose whole text is one link to one of `targets`. */
 function soleLinksTo(db: Database, targets: readonly string[]): string[] {
   if (targets.length === 0) return []
-  return db
-    .prepare(
-      "SELECT source_id FROM block_links WHERE target IN (SELECT value FROM json_each(?)) AND source_kind = 'block' AND sole = 1 AND kind IN ('id', 'ref')",
-    )
-    .pluck()
-    .all(JSON.stringify(targets)) as string[]
+  return statement(
+    db,
+    "SELECT source_id FROM block_links WHERE target IN (SELECT value FROM json_each(?)) AND source_kind = 'block' AND sole = 1 AND kind IN ('id', 'ref')",
+    { pluck: true },
+  ).all(JSON.stringify(targets)) as string[]
 }
 
 /** The blocks `ids`' texts and values link to now. */
 function linksIn(db: Database, ids: readonly string[]): string[] {
   if (ids.length === 0) return []
-  return db
-    .prepare(
-      "SELECT l.target FROM block_links l WHERE l.kind = 'id' AND l.source_kind = 'block' AND l.source_id IN (SELECT value FROM json_each(?)) " +
-        'UNION ALL SELECT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id ' +
-        'WHERE v.ref_block_id IS NOT NULL AND bp.block_id IN (SELECT value FROM json_each(?))',
-    )
-    .pluck()
-    .all(JSON.stringify(ids), JSON.stringify(ids)) as string[]
+  return statement(
+    db,
+    "SELECT l.target FROM block_links l WHERE l.kind = 'id' AND l.source_kind = 'block' AND l.source_id IN (SELECT value FROM json_each(?)) " +
+      'UNION ALL SELECT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id ' +
+      'WHERE v.ref_block_id IS NOT NULL AND bp.block_id IN (SELECT value FROM json_each(?))',
+    { pluck: true },
+  ).all(JSON.stringify(ids), JSON.stringify(ids)) as string[]
 }
 
 /** Whether the read leaves out `file`, or the part of it the texts leave out: a heading there is asked for. */
@@ -363,7 +361,7 @@ interface FiledOutside {
  */
 function unfiledOutside(db: Database, a: Read, scope: ReadScope | undefined, ids: readonly string[]): FiledOutside | null {
   if (scope === undefined) return null
-  const filed = db.prepare('SELECT 1 FROM placements WHERE block_id = ? AND parent_id = ?').pluck()
+  const filed = statement(db, 'SELECT 1 FROM placements WHERE block_id = ? AND parent_id = ?', { pluck: true })
   const files = new Map<string, string>()
   for (const id of ids) {
     if (a.order.has(id) || filed.get(id, LIBRARY_BLOCK_ID) !== undefined) continue
@@ -371,14 +369,13 @@ function unfiledOutside(db: Database, a: Read, scope: ReadScope | undefined, ids
     if (leftOut(scope, file)) files.set(id, file)
   }
   if (files.size === 0) return null
-  const same = db
-    .prepare(
-      'SELECT id FROM blocks WHERE id IN (SELECT value FROM json_each(?)) ' +
-        'AND created_at IN (SELECT created_at FROM blocks WHERE id IN (SELECT value FROM json_each(?))) ' +
-        'AND id NOT IN (SELECT block_id FROM placements WHERE parent_id = ?)',
-    )
-    .pluck()
-    .all(JSON.stringify(ids), JSON.stringify([...files.keys()]), LIBRARY_BLOCK_ID) as string[]
+  const same = statement(
+    db,
+    'SELECT id FROM blocks WHERE id IN (SELECT value FROM json_each(?)) ' +
+      'AND created_at IN (SELECT created_at FROM blocks WHERE id IN (SELECT value FROM json_each(?))) ' +
+      'AND id NOT IN (SELECT block_id FROM placements WHERE parent_id = ?)',
+    { pluck: true },
+  ).all(JSON.stringify(ids), JSON.stringify([...files.keys()]), LIBRARY_BLOCK_ID) as string[]
   return { files, same }
 }
 
@@ -392,7 +389,7 @@ function unfiledOutside(db: Database, a: Read, scope: ReadScope | undefined, ids
  */
 function askFiledTogether(db: Database, outside: FiledOutside | null): void {
   if (outside === null) return
-  const made = db.prepare('SELECT b.created_at FROM blocks b JOIN placements p ON p.block_id = b.id WHERE b.id = ? AND p.parent_id = ?').pluck()
+  const made = statement(db, 'SELECT b.created_at FROM blocks b JOIN placements p ON p.block_id = b.id WHERE b.id = ? AND p.parent_id = ?', { pluck: true })
   const byTime = new Map<number, string[]>()
   for (const id of outside.same) {
     const at = made.get(id, LIBRARY_BLOCK_ID) as number | undefined
@@ -419,16 +416,17 @@ function askFiledTogether(db: Database, outside: FiledOutside | null): void {
  * by file (`needed`), asked for at once, so the read grows once (E51).
  */
 function stubLabels(db: Database, a: Read, scope: ReadScope | undefined, names: ReadonlyMap<string, string>) {
-  const linkers = db
-    .prepare(
-      "SELECT l.source_id FROM block_links l JOIN blocks b ON b.id = l.source_id WHERE l.target = ? AND l.kind = 'id' AND l.source_kind = 'block' AND l.source_id NOT IN (SELECT block_id FROM trash) AND (b.kind IS NULL OR b.kind != ?)",
-    )
-    .pluck()
-  const content = db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
-  const valuesNaming = db.prepare(
+  const linkers = statement(
+    db,
+    "SELECT l.source_id FROM block_links l JOIN blocks b ON b.id = l.source_id WHERE l.target = ? AND l.kind = 'id' AND l.source_kind = 'block' AND l.source_id NOT IN (SELECT block_id FROM trash) AND (b.kind IS NULL OR b.kind != ?)",
+    { pluck: true },
+  )
+  const content = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true })
+  const valuesNaming = statement(
+    db,
     'SELECT bp.block_id AS holder, v.value FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE v.ref_block_id = ? ORDER BY v.rowid',
   )
-  const nameEmpty = db.prepare("UPDATE block_property_values SET value = ? WHERE ref_block_id = ? AND value = ''")
+  const nameEmpty = statement(db, "UPDATE block_property_values SET value = ? WHERE ref_block_id = ? AND value = ''")
   const needed = new Map<string, Set<string>>()
   const askFor = (ids: Iterable<string>): number => askHeadings(a, scope, ids, needed)
   const linkIn = (source: string, id: string) => extractInlineLinks((content.get(source) as string | undefined) ?? '').find(([uuid]) => uuid === id)?.[1]
@@ -500,11 +498,11 @@ function* settleNamedSteps(
   names: ReadonlyMap<string, string>,
 ): Generator<void, string[], void> {
   const made: string[] = []
-  const valueLabel = db.prepare('SELECT value FROM block_property_values WHERE ref_block_id = ? ORDER BY rowid LIMIT 1').pluck()
-  const exists = db.prepare('SELECT 1 FROM blocks WHERE id = ?').pluck()
-  const placedAt = db.prepare('SELECT 1 FROM placements WHERE block_id = ? LIMIT 1').pluck()
-  const inTrash = db.prepare('SELECT 1 FROM trash WHERE block_id = ?').pluck()
-  const dropBlock = db.prepare('DELETE FROM blocks WHERE id = ?')
+  const valueLabel = statement(db, 'SELECT value FROM block_property_values WHERE ref_block_id = ? ORDER BY rowid LIMIT 1', { pluck: true })
+  const exists = statement(db, 'SELECT 1 FROM blocks WHERE id = ?', { pluck: true })
+  const placedAt = statement(db, 'SELECT 1 FROM placements WHERE block_id = ? LIMIT 1', { pluck: true })
+  const inTrash = statement(db, 'SELECT 1 FROM trash WHERE block_id = ?', { pluck: true })
+  const dropBlock = statement(db, 'DELETE FROM blocks WHERE id = ?')
   const read = stubLabels(db, a, scope, names)
   const linked: Array<{ id: string; label: string; at: number }> = []
   const valued: Array<{ id: string; label: string }> = []

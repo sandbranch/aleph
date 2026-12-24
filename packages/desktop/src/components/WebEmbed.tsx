@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { playerUrlOf, previewSiteOf, readWebLinkAt, type KeepEstimate, type KeepParts, type KeepProgress, type KeptPage, type LinkPreview, present } from '@aleph/shared'
+import { playerUrlOf, previewSiteOf, readWebLinkAt, type KeepEstimate, type KeepParts, type KeepProgress, type KeptPage, type LinkPreview, present, now as clockNow } from '@aleph/shared'
 import { keepPage, keepPageEstimate, linkPreview, onKeepPageProgress, openUrl } from '../lib/ipc.js'
 import { historyStore } from '../services/history/index.js'
 import { localDataService } from '../services/local-data-service.js'
@@ -8,6 +8,7 @@ import { useNavigationContext } from '../contexts/NavigationContext.js'
 import { useDataVersion } from '../contexts/DataVersion.js'
 import { normalizeAutoLinkUrl, splitUrlSegments } from '../lib/render-links.js'
 import { notePreviewSite } from '../lib/preview-sites.js'
+import { makeLinkPicture } from '../lib/link-pictures.js'
 import { useHoldReveal } from '../contexts/RevealGate.js'
 import { Button } from './buttons/Button.js'
 import { TaskCheckbox } from './TaskCheckbox.js'
@@ -79,7 +80,7 @@ function useTitleAsLabel(blockId: string | null, url: string, bare: boolean, tit
         const now = await localDataService.getBlock(blockId)
         // Still the bare address it was, written just now: anything else is yours.
         if (soleWebLink(now.content) !== url || now.content.trim().startsWith('[[')) return
-        if (Date.now() - now.updatedAt > FRESH_MS) return
+        if (clockNow() - now.updatedAt > FRESH_MS) return
         labelled.add(blockId)
         await historyStore.batch(`label-from-page-${blockId}`, () => localDataService.updateBlock(blockId, `[[${url}][${label}]]`, null).then(() => undefined), blockId)
       } finally {
@@ -118,7 +119,10 @@ export function LinkCard({ url, blockId, bare = false, onRemove }: { url: string
     if (player !== null) return
     let cancelled = false
     void linkPreview(url).then(p => {
-      if (!cancelled) setPreview(p)
+      if (cancelled) return
+      setPreview(p)
+      // The phone's copy of the card's picture (backlog #1788), made on a worker when the folder lacks it.
+      void makeLinkPicture(p)
     })
     return () => {
       cancelled = true

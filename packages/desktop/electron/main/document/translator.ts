@@ -22,6 +22,7 @@ import {
   type DocumentEntry,
   type DocumentField,
   present,
+  now as clockNow,
 } from '@aleph/shared'
 import { loro, release, type Loro } from './loro.js'
 import { listIn, recordIn, rowsIn, same } from './doc-read.js'
@@ -100,6 +101,38 @@ export function writeRecord(doc: Loro.LoroDoc, id: string, rec: BlockRecord | nu
       m.free()
     }
     return text
+  } finally {
+    blocks.free()
+  }
+}
+
+/** The edited time `id`'s record holds; undefined for no record, or one that keeps no time. */
+function updatedIn(doc: Loro.LoroDoc, id: string): number | undefined {
+  const blocks = doc.getMap('blocks')
+  try {
+    const m = blocks.get(id) as Loro.LoroMap | undefined
+    if (m === undefined) return undefined
+    try {
+      const at = m.get('updated')
+      return typeof at === 'number' ? at : undefined
+    } finally {
+      release(m)
+    }
+  } finally {
+    blocks.free()
+  }
+}
+
+/** `id`'s record's edited time set to `at`, and nothing else. The record is there: `updatedIn` read its time. */
+function setUpdated(doc: Loro.LoroDoc, id: string, at: number): void {
+  const blocks = doc.getMap('blocks')
+  try {
+    const m = blocks.ensureMergeableMap(id)
+    try {
+      m.set('updated', at)
+    } finally {
+      m.free()
+    }
   } finally {
     blocks.free()
   }
@@ -339,7 +372,7 @@ export class Translator {
     /** Who a move's entry names: this device. */
     private readonly device: string,
     /** When a move's entry says it was made. */
-    private readonly now: () => number = Date.now,
+    private readonly now: () => number = clockNow,
   ) {
     this.mentioning = db
       .prepare(
@@ -380,10 +413,18 @@ export class Translator {
 
     // What the index holds now, by id.
     const blocks = new Set(get('block'))
-    const holder = this.db.prepare('SELECT block_id FROM block_properties WHERE id = ?').pluck()
+    const holder = statement(this.db, 'SELECT block_id FROM block_properties WHERE id = ?', { pluck: true })
     for (const row of get('value')) {
       const h = holder.get(row) as string | undefined
       if (h !== undefined) blocks.add(h)
+    }
+    // A block whose edited time alone moved (#1931): its record's time is
+    // set alone, below, with no read of the record. One a landing take has
+    // still to write is read whole, the one way that writes beside the import.
+    const timeOnly = new Set<string>()
+    for (const id of get('edited')) {
+      if (beside?.pending('record', id) === true) blocks.add(id)
+      else if (!blocks.has(id)) timeOnly.add(id)
     }
     const trails = new Set(get('s:block_trails'))
     // A tag's name that may name another tag block now: its carriers and
@@ -439,8 +480,10 @@ export class Translator {
     }
     // What a row links to, where a link decides whether it is written (a
     // day, a value's block): a row trashed, restored or turned into code
-    // links no more, or again.
-    for (const id of [...blocks]) {
+    // links no more, or again. The trash takes a row and gives it back with
+    // its links in the index, so such a row is named by the trash alone
+    // (backlog #1861).
+    for (const id of new Set([...blocks, ...get('s:trash')])) {
       for (const target of this.linked.all(id) as string[]) {
         if (reader.calendarDepth(target) !== null || reader.hasHolders(target)) blocks.add(target)
       }
@@ -480,21 +523,51 @@ export class Translator {
       }
       listed.add(DAYS_BLOCK_ID)
     }
+    // A block read whole writes its time with the rest.
+    for (const id of blocks) timeOnly.delete(id)
+
+    const loadsBefore = this.store.loads
+    // By bucket; a bucket as it stood before a take's import under `-(b + 1)`.
+    const touched = new Map<number, { doc: Loro.LoroDoc; from: Loro.VersionVector; frontiers: Loro.OpId[]; b: number; before: boolean }>()
+    const slotFor = (id: string, what: 'record' | 'list' | 'settings', table?: string): number => {
+      const b = bucketOf(id, this.store.n)
+      const before = beside !== undefined && beside.pending(what, id, table) ? beside.before(b) : null
+      const slot = before === null ? b : -(b + 1)
+      if (!touched.has(slot)) {
+        const doc = before ?? this.store.doc(b)
+        touched.set(slot, { doc, from: doc.oplogVersion(), frontiers: doc.oplogFrontiers(), b, before: before !== null })
+      }
+      return slot
+    }
+    const docFor = (id: string, what: 'record' | 'list' | 'settings', table?: string) => present(touched.get(slotFor(id, what, table))).doc
 
     // Each record read again, and written where it reads differently from
     // what the document holds.
     const records = new Map<string, BlockRecord | null>()
     const projections = new Map<string, Projection | null>()
-    for (const id of blocks) {
+    const readWhole = (id: string): void => {
       const rec = reader.block(id)
       const was = this.store.projection(id)
       const hash = rec === null ? null : recordHash(rec)
       if ((was?.hash ?? null) === hash) {
         if (rec !== null && present(was).names !== reader.names(id)) projections.set(id, { hash: present(hash), names: reader.names(id) })
-        continue
+        return
       }
       records.set(id, rec)
       projections.set(id, rec === null ? null : { hash: present(hash), names: reader.names(id) })
+    }
+    for (const id of blocks) readWhole(id)
+    // A time alone: read in one statement, and set where the bucket reads
+    // another minute. A block the index or the bucket holds no record of,
+    // or whose record keeps no time, is read whole: this path makes no
+    // record, and leaves none half written.
+    const stamped = new Map<string, number>()
+    const times = reader.updatedTimes([...timeOnly])
+    for (const id of timeOnly) {
+      const at = times.get(id)
+      const had = at === undefined ? undefined : updatedIn(docFor(id, 'record'), id)
+      if (at === undefined || had === undefined) readWhole(id)
+      else if (had !== at) stamped.set(id, at)
     }
     const lists = new Map<string, DocumentEntry[]>()
     for (const parent of listed) if (parent !== LIBRARY_BLOCK_ID) lists.set(parent, reader.list(parent))
@@ -510,20 +583,6 @@ export class Translator {
     }
 
     // The writes.
-    const loadsBefore = this.store.loads
-    // By bucket; a bucket as it stood before a take's import under `-(b + 1)`.
-    const touched = new Map<number, { doc: Loro.LoroDoc; from: Loro.VersionVector; frontiers: Loro.OpId[]; b: number; before: boolean }>()
-    const slotFor = (id: string, what: 'record' | 'list' | 'settings', table?: string): number => {
-      const b = bucketOf(id, this.store.n)
-      const before = beside !== undefined && beside.pending(what, id, table) ? beside.before(b) : null
-      const slot = before === null ? b : -(b + 1)
-      if (!touched.has(slot)) {
-        const doc = before ?? this.store.doc(b)
-        touched.set(slot, { doc, from: doc.oplogVersion(), frontiers: doc.oplogFrontiers(), b, before: before !== null })
-      }
-      return slot
-    }
-    const docFor = (id: string, what: 'record' | 'list' | 'settings', table?: string) => present(touched.get(slotFor(id, what, table))).doc
     if (beside?.was !== undefined) againstWas(beside, beside.was, { records, lists, settings }, (id) => this.store.doc(bucketOf(id, this.store.n)))
     // A text this device sets is its own until another device is known to have seen it (§5).
     const texted = new Map<number, string[]>()
@@ -533,6 +592,12 @@ export class Translator {
       const ids = texted.get(slot)
       if (ids === undefined) texted.set(slot, [id])
       else ids.push(id)
+    }
+    // A time set alone: the projection follows the bucket, so a later read whole that comes back to an earlier state is written.
+    for (const [id, at] of stamped) {
+      const doc = docFor(id, 'record')
+      setUpdated(doc, id, at)
+      projections.set(id, { hash: recordHash(present(recordIn(doc, id))), names: this.store.projection(id)?.names ?? reader.names(id) })
     }
     this.writeLists(lists, (parent) => docFor(parent, 'list'))
     for (const [table, owner, rows] of settings) writeSettings(docFor(owner, 'settings', table.table), table, owner, rows)

@@ -6,7 +6,7 @@
 // workspace-files.ts).
 
 import type { Ctx } from './context.js'
-import { nowMs } from './context.js'
+import { now } from '@aleph/shared/clock'
 
 /** The saved width for this image in this block, or null for the default
  *  size. Keyed by block AND path (V33): one row can hold several images,
@@ -34,7 +34,7 @@ export function setAssetWidth(ctx: Ctx, blockId: string, path: string, width: nu
         `INSERT INTO asset_widths (block_id, path, width, updated_at) VALUES (?, ?, ?, ?)
        ON CONFLICT(block_id, path) DO UPDATE SET width = excluded.width, updated_at = excluded.updated_at`,
       )
-      .run(blockId, path, Math.round(width), nowMs())
+      .run(blockId, path, Math.round(width), now())
   }
   ctx.requestOrgSync()
 }

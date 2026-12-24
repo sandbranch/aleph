@@ -6,15 +6,13 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { dayBlockId } from '@aleph/shared'
-import { gotoSection, launchWith, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, workspaceText } from './workspace.js'
 import { deleteTheEntryForGood, trashBlock } from './trash.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
-import { MONTHS, dated, madeDay, neverMade, pad } from './calendar-days.js'
+import { MONTHS, dated, madeDay, neverMade, pad, CALENDAR_NOW as NOW } from './calendar-days.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first.
-await awayFromMidnight()
+// The app's clock starts on the day the calendar helpers name (docs/plans/app-clock.md).
+const launch = launchOn(NOW)
 
 /** A day's datetree heading, `2026-09-25 Friday`. */
 function heading(offset: number): string {
@@ -59,7 +57,7 @@ async function continuous(page: Page): Promise<void> {
 }
 
 test('a day emptied of its rows shows as never made after a relaunch, and writing there makes it again with its date’s id', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   let page = ws.page
   try {
     await continuous(page)

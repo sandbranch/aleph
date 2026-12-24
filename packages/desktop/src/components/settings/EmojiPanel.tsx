@@ -109,7 +109,7 @@ export function EmojiPanel({
   const onDrawn = useCallback(() => { setDrawn(true) }, [])
 
   useDismiss(surfaceRef, onClose, { trigger })
-  useFocusWhenPlaced(inputRef)
+  const focusSearch = useFocusWhenPlaced(inputRef)
 
   // A new search starts at the top of its results.
   useLayoutEffect(() => {
@@ -168,7 +168,7 @@ export function EmojiPanel({
   const tabs = [...(recent.length > 0 ? [{ index: RECENT_CATEGORY, label: 'Recent' }] : []), ...set.categories] as Array<{ index: TabCategory; label: string }>
 
   return (
-    <PortaledAutocomplete className={drawn ? 'emoji-panel is-drawn' : 'emoji-panel'} anchorEl={anchorEl} surfaceRef={surfaceRef}>
+    <PortaledAutocomplete className={drawn ? 'emoji-panel is-drawn' : 'emoji-panel'} anchorEl={anchorEl} surfaceRef={surfaceRef} onPlaced={focusSearch}>
       <EmojiPicker.Root
         className="emoji-panel-picker"
         locale={set.lang}

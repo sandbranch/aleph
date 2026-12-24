@@ -20,14 +20,14 @@
 // `unlinked-kept.test.ts` holds each kept list to a whole read after every
 // write of the writer's walk, with its read answered at once and late.
 
-import { LIST_FIRST_WINDOW, type ChangeSet, present } from '@aleph/shared'
+import { LIST_FIRST_WINDOW, type ChangeSet, editedIds, present } from '@aleph/shared'
 import type { Ctx, UnlinkedPort } from './context.js'
 import { KeptEntries, type KeptBuild, type KeptList } from './kept-entries.js'
 import { denser } from './newest-walk.js'
 import { compareUnlinked, readUnlinked, unlinkedRule, type UnlinkedEntry, type UnlinkedRule } from './unlinked-mentions.js'
 
 /** What a change set names that a kept list of unlinked mentions reads. */
-export type UnlinkedChanges = Pick<ChangeSet, 'blocks' | 'places' | 'globals' | 'all'>
+export type UnlinkedChanges = Pick<ChangeSet, 'blocks' | 'edited' | 'places' | 'globals' | 'all'>
 
 /** A page's unlinked mentions in their order, as columns: what the search thread answers, sent between threads. */
 export interface UnlinkedColumns {
@@ -88,7 +88,8 @@ export class UnlinkedKeeper extends KeptEntries<'block', UnlinkedEntry, Unlinked
       this.dropAll()
       return
     }
-    const touched = new Set<string>([...changes.blocks, ...changes.places])
+    // An edited time that moved alone may reorder the mentions, newest edit first (#1910).
+    const touched = new Set<string>([...changes.blocks, ...editedIds(changes), ...changes.places])
     if (touched.size === 0) return
     // The page named: its names may have changed, and with them its rule.
     const renamed = (pageId: string, list: Kept | Build): boolean => {

@@ -3,13 +3,13 @@
 // changes; the cell and its picker follow the setting.
 
 import { expect, test, type Page } from '@playwright/test'
-import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, type Workspace, workspaceText } from './workspace.js'
 import { propertyTexts } from '../test-support/org-text.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A value made "today" names a day: a run across midnight would name two.
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const MEETING = 'dd000000-0000-4000-a000-000000000001'
 const WHEN = 'dd000000-0000-4000-a000-000000000002'
@@ -36,7 +36,7 @@ const settingRow = (page: Page, label: string) =>
     .first()
 
 test('a Day field shows the day, offers no time, and keeps the time it holds', async () => {
-  const ws = await launchWith(source(':DATE_SHOW: day\n', VALUE))
+  const ws = await launch(source(':DATE_SHOW: day\n', VALUE))
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -55,7 +55,7 @@ test('a Day field shows the day, offers no time, and keeps the time it holds', a
 })
 
 test('a Time field shows the time alone, and its picker has no month', async () => {
-  const ws = await launchWith(source(':DATE_SHOW: time\n', VALUE))
+  const ws = await launch(source(':DATE_SHOW: time\n', VALUE))
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -85,7 +85,7 @@ ${drawer('00000000-0000-0000-0000-000000000005')}*** when
 ${drawer(WHEN, definition)}`
 
 test('a time picked in an empty Time field takes today and reads as the time alone', async () => {
-  const ws = await launchWith(tagged(':TYPE: date\n:MULTI: false\n:DATE_SHOW: time\n'))
+  const ws = await launch(tagged(':TYPE: date\n:MULTI: false\n:DATE_SHOW: time\n'))
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -99,7 +99,7 @@ test('a time picked in an empty Time field takes today and reads as the time alo
     await time.press('Enter')
     await expect(page.locator('.calendar-date-picker')).toHaveCount(0)
     await expect(meeting.locator('.outline-item-row[data-property-value-id] .pill-widget .clone-pill')).toHaveText('15:30')
-    const t = new Date()
+    const t = new Date(NOW)
     const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, '0')}-${String(t.getDate()).padStart(2, '0')}`
     await expect.poll(() => propertyTexts(readOrg(ws), 'when').join('\n')).toMatch(new RegExp(`^<${iso} \\w+ 15:30>$`, 'u'))
   } finally {
@@ -108,7 +108,7 @@ test('a time picked in an empty Time field takes today and reads as the time alo
 })
 
 test('the field’s Show row changes the cell, and the file keeps the choice', async () => {
-  const ws = await launchWith(source('', VALUE))
+  const ws = await launch(source('', VALUE))
   const { page } = ws
   try {
     await gotoSection(page, 'Properties')

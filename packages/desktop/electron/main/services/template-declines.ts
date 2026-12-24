@@ -13,7 +13,7 @@
 // tag put on afresh gives the node its rows again.
 
 import type { Database } from 'better-sqlite3'
-import { TEMPLATE_KIND } from '@aleph/shared'
+import { TEMPLATE_KIND, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import type { Ctx } from './context.js'
 import { lineageOf, liveTagIdOf, tagsAtOrBelow } from './tag-lineage.js'
@@ -53,7 +53,7 @@ function decline(db: Database, target: string, source: string): void {
     db,
     'INSERT OR IGNORE INTO block_template_declines (block_id, source_id, created_at) ' +
       'SELECT ?, ?, ? WHERE EXISTS (SELECT 1 FROM blocks WHERE id = ?)',
-  ).run(target, source, Date.now(), source)
+  ).run(target, source, clockNow(), source)
 }
 
 function undecline(db: Database, target: string, source: string): void {

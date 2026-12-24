@@ -4,6 +4,7 @@ import { keptPagesOf, openUrl } from '../lib/ipc.js'
 import { AUTO_LINK_HINT } from '../lib/render-links.js'
 import { showToast } from '../lib/toast.js'
 import { removableLink, useRemoveLink } from '../hooks/useRemoveLink.js'
+import { useNavigationContext } from '../contexts/NavigationContext.js'
 import { FloatingToolbar, ToolbarButton, type ToolbarAnchor } from './FloatingToolbar.js'
 
 /**
@@ -21,14 +22,17 @@ import { FloatingToolbar, ToolbarButton, type ToolbarAnchor } from './FloatingTo
  * answer, 2026-11-17). Each press hands on to what it opens, so the toolbar
  * goes with it (`onDone`), the caret left after the pill.
  *
+ * Where no page can show in place (a page's title has no portal under it,
+ * backlog #75), `inPlace` is left out and the page button is Open page,
+ * which jumps to the newest kept page.
+ *
  * It shows once it knows whether the address was kept: one read on a
  * press, a few milliseconds, so nothing is read per row on screen.
  */
 export function LinkToolbar({
   pill,
   preview,
-  shownPage,
-  onTogglePage,
+  inPlace,
   onKeep,
   onPreview,
   onEdit,
@@ -37,10 +41,8 @@ export function LinkToolbar({
   pill: HTMLElement
   /** The card's switch: `remove` while it shows, `show` while it doesn't, null where no card belongs. */
   preview: 'show' | 'remove' | null
-  /** The node the portal under the row shows, or null. */
-  shownPage: string | null
-  /** Opens the kept page in place under the row, or closes it. */
-  onTogglePage: (pageId: string) => void
+  /** The kept page shown in place under the row, and its switch; left out where no page can show in place. */
+  inPlace?: { shownPage: string | null; toggle: (pageId: string) => void } | undefined
   onKeep: (url: string) => void
   onPreview: () => void
   onEdit: () => void
@@ -52,14 +54,19 @@ export function LinkToolbar({
     let live = true
     setKept(null)
     void keptPagesOf(url).then(
-      (pages) => { if (live) setKept(pages) },
-      () => { if (live) setKept([]) },
+      (pages) => {
+        if (live) setKept(pages)
+      },
+      () => {
+        if (live) setKept([])
+      },
     )
     return () => {
       live = false
     }
   }, [url])
   const removeLink = useRemoveLink()
+  const { jumpToBlock } = useNavigationContext()
   const anchor = useMemo<ToolbarAnchor>(() => ({ contextElement: pill, getBoundingClientRect: () => pill.getBoundingClientRect() }), [pill])
   if (kept === null || url === '') return null
 
@@ -74,11 +81,33 @@ export function LinkToolbar({
   return (
     <FloatingToolbar anchor={anchor} label="Link" onGone={onDone}>
       <ToolbarButton icon="open" name="Open link" keys={AUTO_LINK_HINT.replace(/ to open$/u, '')} action="link.open" onRun={press(() => void openUrl(url))} />
-      <ToolbarButton icon="copy" name="Copy address" action="link.copy" onRun={press(() => void navigator.clipboard.writeText(url).then(() => showToast('Address copied')))} />
+      <ToolbarButton
+        icon="copy"
+        name="Copy address"
+        action="link.copy"
+        onRun={press(() => void navigator.clipboard.writeText(url).then(() => showToast('Address copied')))}
+      />
       {itsOwnPage ? null : newest === undefined ? (
-        <ToolbarButton icon="archive" name="Keep page" action="link.keep" onRun={press(() => { onKeep(url) })} />
+        <ToolbarButton
+          icon="archive"
+          name="Keep page"
+          action="link.keep"
+          onRun={press(() => {
+            onKeep(url)
+          })}
+        />
+      ) : inPlace === undefined ? (
+        <ToolbarButton icon="document_arrow_right" name="Open page" action="link.open-page" onRun={press(() => void jumpToBlock(newest.id, 'link'))} />
       ) : (
-        <ToolbarButton icon="document_arrow_right" name={shownPage === newest.id ? 'Hide page' : 'Show page'} pressed={shownPage === newest.id} action="link.page" onRun={press(() => { onTogglePage(newest.id) })} />
+        <ToolbarButton
+          icon="document_arrow_right"
+          name={inPlace.shownPage === newest.id ? 'Hide page' : 'Show page'}
+          pressed={inPlace.shownPage === newest.id}
+          action="link.page"
+          onRun={press(() => {
+            inPlace.toggle(newest.id)
+          })}
+        />
       )}
       {preview !== null && (
         <ToolbarButton

@@ -22,8 +22,9 @@ import { hashText, holdsRows, isAnchor, leftOut, type Unwritten } from './org-fi
 import { renderTrash, type Carried, type RenderedTrash } from './org-sync/trash-render.js'
 import type { RenderedOrg, Touched } from './org-sync/org-writer.js'
 import { forgetFile, readRecords, readText, recordFile, writeCopyText, type FileRecord, type FoundText } from './workspace-files.js'
-import { present } from '@aleph/shared'
+import { present, now as clockNow } from '@aleph/shared'
 import { statement } from './db/statements.js'
+import { keepTrash, takeKeptTrash } from './trash-kept.js'
 
 export const TRASH_FILE = 'trash.org'
 
@@ -74,7 +75,7 @@ export function joinTrash(text: string, own: RenderedTrash, since: number): stri
  * since this Mac's record, or since an open read it (`read`, its hash then:
  * the open loaded that file). True once it is in step.
  */
-export function writeTrashFile(db: Database, folder: string, trash: RenderedTrash, now: number = Date.now(), read?: string): boolean {
+export function writeTrashFile(db: Database, folder: string, trash: RenderedTrash, now: number = clockNow(), read?: string): boolean {
   const record = trashRecord(db)
   const hash = hashText(trash.text)
   if (record?.sha256 === hash) return true
@@ -119,8 +120,8 @@ export function unwrittenBeside(db: Database, leftOut: readonly string[], trash:
 function unwrittenAmong(db: Database, asked: readonly string[], carries: Carried, trash: RenderedTrash): string[] {
   if (asked.length === 0) return []
   const json = JSON.stringify(asked)
-  const live = new Set(db.prepare('SELECT id FROM blocks WHERE id IN (SELECT value FROM json_each(?))').pluck().all(json) as string[])
-  const trashed = new Set(db.prepare('SELECT block_id FROM trash WHERE block_id IN (SELECT value FROM json_each(?))').pluck().all(json) as string[])
+  const live = new Set(statement(db, 'SELECT id FROM blocks WHERE id IN (SELECT value FROM json_each(?))', { pluck: true }).all(json) as string[])
+  const trashed = new Set(statement(db, 'SELECT block_id FROM trash WHERE block_id IN (SELECT value FROM json_each(?))', { pluck: true }).all(json) as string[])
   const holds = holdsRows(db)
   return asked.filter(id => {
     if (trash.held.has(id)) return false
@@ -145,7 +146,7 @@ export function unwrittenAfter(
   if (out.asked === null) return { all: unwrittenBeside(db, leftOut(db, out.carries), trash) }
   // What the files left out before, which a block placed again brings back;
   // and what lies under a block the files no longer carry, which goes with it.
-  const asked = new Set([...out.asked, ...(db.prepare('SELECT block_id FROM org_unwritten').pluck().all() as string[])])
+  const asked = new Set([...out.asked, ...(statement(db, 'SELECT block_id FROM org_unwritten', { pluck: true }).all() as string[])])
   const gone = out.moved.filter(id => !out.carries.has(id))
   if (gone.length > 0) {
     for (const id of statement(db, 'WITH RECURSIVE under(id) AS (SELECT block_id FROM placements WHERE parent_id IN (SELECT value FROM json_each(?)) ' +
@@ -167,7 +168,10 @@ export function unwrittenAfter(
  * The trash file beside a session's index. A save renders it again when the
  * writes since the last touched what it reads, a block in or out of the
  * trash, a definition or a tag, and writes it, before the org file, when its
- * text changed.
+ * text changed. With `kept`, the last render outlives the launch
+ * (`trash-kept.ts`, #1988): the session's close keeps it there, and the
+ * next session's first save starts from it, when the index is still the one
+ * it was rendered from.
  */
 export class TrashFile {
   private last: RenderedTrash | null = null
@@ -176,7 +180,20 @@ export class TrashFile {
   constructor(
     private readonly db: Database,
     private readonly folder: string,
-  ) {}
+    private readonly kept: string | null = null,
+  ) {
+    if (kept !== null) this.last = takeKeptTrash(db, kept, trashRecord(db))
+  }
+
+  /** At the session's close, after its final save: the last render kept for the next launch, when it is the index's. */
+  keep(): void {
+    if (this.kept === null || !this.db.open) return
+    try {
+      keepTrash(this.db, this.kept, this.last, trashRecord(this.db))
+    } catch (err) {
+      console.error('[workspace] the trash file’s render could not be kept for the next launch:', err)
+    }
+  }
 
   /** The trash beside an org file carrying `written`, after writes that touched `touched`. */
   render(written: Carried, touched: Touched): RenderedTrash {
@@ -201,7 +218,7 @@ export class TrashFile {
   }
 
   /** Write `trash` when its text moved off the file this Mac left; refused when another writer changed the file. */
-  write(trash: RenderedTrash, now: number = Date.now()): void {
+  write(trash: RenderedTrash, now: number = clockNow()): void {
     try {
       if (writeTrashFile(this.db, this.folder, trash, now)) {
         this.refused = false
@@ -221,15 +238,14 @@ export class TrashFile {
     if (ids.some(id => last.reads.has(id))) return true
     // Into the trash, or a definition or tag, whose names and keys it writes.
     return (
-      this.db
-        .prepare(
-          'WITH t(id) AS (SELECT value FROM json_each(?)) ' +
-            'SELECT EXISTS (SELECT 1 FROM trash WHERE block_id IN (SELECT id FROM t)) ' +
-            'OR EXISTS (SELECT 1 FROM property_definitions WHERE id IN (SELECT id FROM t)) ' +
-            'OR EXISTS (SELECT 1 FROM placements WHERE parent_id = ? AND block_id IN (SELECT id FROM t))',
-        )
-        .pluck()
-        .get(JSON.stringify(ids), TAGS_BLOCK_ID) === 1
+      statement(
+        this.db,
+        'WITH t(id) AS (SELECT value FROM json_each(?)) ' +
+          'SELECT EXISTS (SELECT 1 FROM trash WHERE block_id IN (SELECT id FROM t)) ' +
+          'OR EXISTS (SELECT 1 FROM property_definitions WHERE id IN (SELECT id FROM t)) ' +
+          'OR EXISTS (SELECT 1 FROM placements WHERE parent_id = ? AND block_id IN (SELECT id FROM t))',
+        { pluck: true },
+      ).get(JSON.stringify(ids), TAGS_BLOCK_ID) === 1
     )
   }
 }

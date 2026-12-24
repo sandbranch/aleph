@@ -27,7 +27,7 @@ import { DAYS_BLOCK_ID,
   generateNKeysBetween,
   labelOf,
   type DocumentEntry,
-  type DocumentValue, present } from '@aleph/shared'
+  type DocumentValue, present, now as clockNow } from '@aleph/shared'
 import { createdOfId } from '@aleph/org'
 import { asRelabel } from '../db/relabel.js'
 import { foreignKeys, type ForeignKey } from '../db/foreign-keys.js'
@@ -42,6 +42,7 @@ import { forgetCalendarTags, isCalendarTag, settleCalendarTags, settleCalendarTa
 import { settleDateValues } from '../org-sync/date-stamps.js'
 import { fieldRowId, fieldsOfGoneDefinitions, settleStoredSources } from '../services/tag-fields.js'
 import { settleTrashHeld } from '../services/trash-held.js'
+import { numberTagFieldSettings } from '../services/tag-field-settings.js'
 import { applyLibraryView } from '../services/views.js'
 import { settingsFromIndex } from '../workspace-settings.js'
 import { listIn, recordIn, rowsIn, same } from './doc-read.js'
@@ -279,7 +280,7 @@ export class Applier {
     // document's text, a label of its own included.
     for (const [id, was] of before) {
       const rec = present(written.get(id))
-      relabelRename(db, id, was.content, textOf(id), typeof rec.own['kind'] === 'string' ? rec.own['kind'] : null, now)
+      relabelRename(db, id, was, { content: textOf(id), kind: typeof rec.own['kind'] === 'string' ? rec.own['kind'] : null }, now)
     }
     for (const [id, rec] of written) this.writeRow(id, rec, textOf(id), tagName)
     // A row's field and hidden mark name their definition by a foreign key:
@@ -345,6 +346,9 @@ export class Applier {
     reader.begin()
     const gone = unkept.filter(id => reader.block(id) !== null && reader.calendarDepth(id) === null)
     for (const ref of valueTargets(db, gone)) named.add(ref)
+    // A row standing under a block gone loses that place with it: the merge's upkeep files one left with none (#1875).
+    const under = statement(db, 'SELECT block_id FROM placements WHERE parent_id = ?', { pluck: true })
+    for (const id of gone) for (const child of under.all(id) as string[]) placed.add(child)
     for (const id of gone) this.drop(id)
 
     // The tag each Calendar level gives (../services/calendar-tags.ts): the
@@ -492,7 +496,7 @@ export class Applier {
         row['created_at'] = had['created_at'] ?? null
         row['updated_at'] ??= had['updated_at'] ?? null
       } else {
-        row['created_at'] = createdOfId(id) ?? Date.now()
+        row['created_at'] = createdOfId(id) ?? clockNow()
       }
     }
     row['updated_at'] ??= present(row['created_at'])
@@ -595,7 +599,7 @@ export class Applier {
         WHERE bp.block_id = ? AND bp.source != 'trashed' AND v.ref_block_id IS NOT NULL AND bp.id NOT IN (SELECT value FROM json_each(?))`,
       { pluck: true },
     ).all(id, kept) as string[]
-    const lines = refs.filter(ref => this.reader.ownLine(ref) !== null)
+    const lines = refs.filter(ref => this.isLine(ref))
     statement(
       db,
       `DELETE FROM block_property_values WHERE property_id IN (SELECT id FROM block_properties WHERE block_id = ? AND source != 'trashed') AND property_id NOT IN (SELECT value FROM json_each(?))`,
@@ -715,6 +719,8 @@ export class Applier {
       const cols = Object.keys(out).filter(c => columns.has(c))
       statement(db, `INSERT OR REPLACE INTO ${table.table} (${cols.join(', ')}) VALUES (${cols.map(() => '?').join(', ')})`).run(...cols.map(c => out[c]))
     }
+    // A field's tags as its drawer orders them: each device numbered its own row first, and the merge holds both (#1940).
+    if (table.table === 'tag_field_settings') numberTagFieldSettings(db, by)
   }
 
   /**
@@ -942,7 +948,7 @@ export class Applier {
     const db = this.db
     const had = statement(db, `SELECT id FROM placements WHERE block_id = ? AND parent_id = '${LIBRARY_BLOCK_ID}'`, { pluck: true }).get(id) as string | undefined
     if (lib && had === undefined) {
-      statement(db, 'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), id, LIBRARY_BLOCK_ID, libraryPosition(db, id), Date.now())
+      statement(db, 'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), id, LIBRARY_BLOCK_ID, libraryPosition(db, id), clockNow())
     } else if (!lib && had !== undefined) {
       statement(db, 'DELETE FROM placements WHERE id = ?').run(had)
     }
@@ -967,6 +973,15 @@ export class Applier {
     }
   }
 
+  /**
+   * A value's block written as its line, the load's own: none the document
+   * keeps a record of. A take that gives such a block a row writes its record
+   * before its row lands, and the index alone still reads it as a line (#1930).
+   */
+  private isLine(ref: string): boolean {
+    return this.reader.ownLine(ref) !== null && this.side.record(ref) === null
+  }
+
   /** A block gone for good, with its own rows and places. */
   private drop(id: string): void {
     const db = this.db
@@ -977,7 +992,7 @@ export class Applier {
       'SELECT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE bp.block_id = ? AND v.ref_block_id IS NOT NULL',
       { pluck: true },
     ).all(id) as string[]
-    const lines = refs.filter(ref => this.reader.ownLine(ref) !== null)
+    const lines = refs.filter(ref => this.isLine(ref))
     statement(db, 'DELETE FROM placements WHERE block_id = ?').run(id)
     statement(db, 'DELETE FROM blocks WHERE id = ?').run(id)
     for (const ref of lines) statement(db, 'DELETE FROM blocks WHERE id = ?').run(ref)

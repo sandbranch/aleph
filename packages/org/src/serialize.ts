@@ -20,10 +20,10 @@
 // two can't disagree on a byte.
 
 import { formatInverseFor, formatPartOfFor } from './tag-field-settings.js'
-import { CODE_KIND, present, QUOTE_KIND, dateOfId, fnv1a32, formatCoverLink, formatOrgLink, labelOf, readDayHeading, readMonthHeading, readYearHeading, yearOfId } from '@aleph/shared'
+import { CODE_KIND, calendarOrder, present, QUOTE_KIND, dateOfId, fnv1a32, formatCoverLink, formatOrgLink, labelOf, readDayHeading, readMonthHeading, readYearHeading, yearOfId } from '@aleph/shared'
 import { formatAliases } from './aliases.js'
 import { ANCHOR_FILE, HOME_FILE, isQuietNode, libraryFile, monthFile, ownLinesAsTop, quietTop, yearFile } from './folder.js'
-import { flattenOrgLabel } from './links.js'
+import { escapeOrgLabel, flattenOrgLabel } from './links.js'
 import { noteBodyLines } from './note.js'
 import { srcBlockLines } from './src-block.js'
 import { quoteBlockLines } from './quote-block.js'
@@ -68,6 +68,10 @@ function isEmptyCalendarSubtree(
   data: SerializeData,
   subtrees: SubtreeCache | undefined,
 ): boolean {
+  // Words that name no date at their depth, which only an edit outside Aleph
+  // puts there, are a row (backlog #1970).
+  const content = data.blocks.get(blockId)?.[0] ?? ''
+  if (content.trim() !== '' && calendarOrder(depth, content) === null) return false
   if (data.linkedIds.has(blockId)) return false
   if (data.notes.has(blockId)) return false
   if (data.clonedCanonical.has(blockId)) return false
@@ -156,10 +160,9 @@ function builtLines(built: BuiltRowKeys, heading: string): string {
 
 /**
  * The hash `:BUILT:` holds: eight hex digits of the heading's FNV-1a (D5),
- * without the spaces it ends in, as Org reads a title. Emacs realigns a
- * heading's tags to its column whenever it touches the heading, and the
- * parser keeps those spaces as the text's, so a hash of them would read
- * realigned tags as an edit and stop building (D6).
+ * without the spaces it ends in, as the line holds it and Org reads a title
+ * (`headingLine`): a formula's text can end in one, and a hash of it would
+ * read the file's own line as an edit and stop building (D6).
  */
 export function headingHash(heading: string): string {
   return (fnv1a32(heading.replace(/\s+$/u, '')) >>> 0).toString(16).padStart(8, '0')
@@ -479,6 +482,11 @@ function renderValueLine(line: string): string {
   return `${headingLine(line.replaceAll('\n', ' '), null, undefined)}\n`
 }
 
+/** The drawer line keeping a value's own label on the node its holder writes in full, whose heading holds the node's text (#1862). */
+function valueLabelLines(own: string | undefined): string[] {
+  return own === undefined ? [] : [`:VALUE_LABEL: ${escapeOrgLabel(own).replaceAll('\n', ' ')}`]
+}
+
 /**
  * `holderId`'s Properties outline, first under its heading at `level`: the
  * Properties node, a heading per property that holds values, and under each
@@ -496,10 +504,10 @@ function writeOutline(holderId: string, level: number, out: string[], w: Walk): 
   for (const p of present(w.data.propertyValues.get(holderId))) {
     if (p.values.length === 0) continue
     pushHeading(out, w, null, level + 2, propertyDrawer(p), renderPropertyHeading(p))
-    for (const [line, ref] of p.values) {
+    for (const [line, ref, own] of p.values) {
       if (ref !== null && ref !== holderId && homes?.includes(ref) === true && !done.has(ref)) {
         done.add(ref)
-        pushHeading(out, w, ref, level + 3, true, renderBlock(ref, w.data))
+        pushHeading(out, w, ref, level + 3, true, renderBlock(ref, w.data, true, valueLabelLines(own)))
         w.written.add(ref)
         writeChildren(ref, level + 3, out, null, w)
       } else {
@@ -954,7 +962,7 @@ export function serializeSubtree(data: SerializeData, roots: SubtreeRoot[], opti
  */
 export function serializeTrash(data: SerializeData, entries: readonly TrashNode[]): string {
   const out: string[] = []
-  const walk = (node: TrashNode, level: number): void => {
+  const walk = (node: TrashNode, level: number, label: string[] = []): void => {
     out.push(starsFor(level))
     if (node.asLink) {
       out.push(renderLinkLine(node.blockId, node.parentId, data))
@@ -962,7 +970,7 @@ export function serializeTrash(data: SerializeData, entries: readonly TrashNode[
     }
     if (node.as === 'tag') out.push(renderTag(node.blockId, data, node.marks))
     else if (node.as === 'definition' && node.definition !== undefined) out.push(renderDefinition(node.definition, data, node.marks))
-    else out.push(renderBlock(node.blockId, data, true, node.marks))
+    else out.push(renderBlock(node.blockId, data, true, [...label, ...node.marks]))
     // Its Properties outline, as the org file writes it: a value it writes in
     // full (a child `as: 'value'`) is that value's node in place of its line.
     const values = new Map(node.children.filter(c => c.as === 'value' && !c.asLink).map(c => [c.blockId, c]))
@@ -971,11 +979,11 @@ export function serializeTrash(data: SerializeData, entries: readonly TrashNode[
       for (const p of present(data.propertyValues.get(node.blockId))) {
         if (p.values.length === 0) continue
         out.push(starsFor(level + 2), renderPropertyHeading(p))
-        for (const [line, ref] of p.values) {
+        for (const [line, ref, own] of p.values) {
           const value = ref === null ? undefined : values.get(ref)
           if (ref !== null && value !== undefined) {
             values.delete(ref)
-            walk(value, level + 3)
+            walk(value, level + 3, valueLabelLines(own))
           } else out.push(starsFor(level + 3), renderValueLine(line))
         }
       }

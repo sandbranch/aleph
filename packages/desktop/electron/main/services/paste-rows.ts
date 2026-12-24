@@ -13,7 +13,7 @@
 // receipt is what undo and redo need.
 
 import { randomUUID } from 'node:crypto'
-import { emptyRowText, hostTimeZone, present } from '@aleph/shared'
+import { emptyRowText, hostTimeZone, present, now } from '@aleph/shared'
 import {
   DAYS_BLOCK_ID,
   FAVORITES_BLOCK_ID,
@@ -45,7 +45,7 @@ import { runSteps } from './write-line.js'
 import { workspaceFormulaOptions } from './formula-text.js'
 import { addTag } from './tag-edits.js'
 import { resolveTagForTemplateBlock, syncTagTemplate } from './tag-blocks.js'
-import { AppError, nowMs, type Ctx, type WriteSteps } from './context.js'
+import { AppError, type Ctx, type WriteSteps } from './context.js'
 import { assertNotIntoLibrary, fileIfUnplaced, reconcileLibraryFiling, reconcileLibraryFilingOf, valueTargets } from './library-filing.js'
 import { movePlacement, removePlacement } from './placement-edits.js'
 import { calendarDepth, duplicateText } from './rows-clipboard.js'
@@ -295,7 +295,7 @@ function placeAgain(ctx: Ctx, row: PasteReceipt['placed'][number]): PasteReceipt
   const placementId = randomUUID()
   statement(ctx.db,
     'INSERT INTO placements (id, block_id, parent_id, position, created_at, is_reference) VALUES (?, ?, ?, ?, ?, ?)',
-  ).run(placementId, row.blockId, row.parentId, row.position, nowMs(), row.isReference ? 1 : 0)
+  ).run(placementId, row.blockId, row.parentId, row.position, now(), row.isReference ? 1 : 0)
   reconcileLibraryFiling(ctx, row.blockId)
   return { ...row, placementId }
 }
@@ -385,7 +385,7 @@ function* placeRootsSteps(
 ): Generator<number, PastedRows, void> {
   const { db } = ctx
   const slot = resolveSlot(ctx, target)
-  const run: Run = { now: nowMs(), lookups: readFieldLookups(db), tags: [], touched: [], refused: 0, headings: [], origin: options.origin, keepBoxes: payload !== null }
+  const run: Run = { now: now(), lookups: readFieldLookups(db), tags: [], touched: [], refused: 0, headings: [], origin: options.origin, keepBoxes: payload !== null }
   const receipt = emptyReceipt()
 
   // A cut moves rows within the workspace it was cut in; anywhere else it is a copy.

@@ -12,7 +12,7 @@
 
 import type { Database } from 'better-sqlite3'
 import { appendFileSync } from 'node:fs'
-import { TAGS_BLOCK_ID, present } from '@aleph/shared'
+import { TAGS_BLOCK_ID, present, nowDate } from '@aleph/shared'
 import type { RawChanges, RawKind } from './change-sets.js'
 import { statement } from './db/statements.js'
 import { quoteIdent } from './db/sql.js'
@@ -152,14 +152,41 @@ function placeCounts(tables: Tables): Map<string, number> {
   return out
 }
 
+/** The blocks with a place under Tags, before and after, read once a rename asks. */
+interface TagBlocksAt {
+  before: Tables
+  after: Tables
+  was?: Set<string>
+  is?: Set<string>
+}
+
+/**
+ * What a blocks row that changed names: its edited time alone in `edited`,
+ * and its row nowhere else (#1910); else the row, old and new, its kind, and
+ * a tag block's names before and after a rename under Tags.
+ */
+function blockNames(old: Row, now: Row, tags: TagBlocksAt): Array<[RawKind, string]> {
+  const id = str(now['id'])
+  if (old['updated_at'] !== now['updated_at'] && JSON.stringify({ ...old, updated_at: null }) === JSON.stringify({ ...now, updated_at: null })) {
+    return [['edited', id]]
+  }
+  const out = [...namesOf('blocks', old), ...namesOf('blocks', now)]
+  if (old['kind'] !== now['kind'] || old['clip_document'] !== now['clip_document']) out.push(['kind', id])
+  if (old['content'] !== now['content']) {
+    tags.was ??= tagBlocks(tags.before)
+    tags.is ??= tagBlocks(tags.after)
+    if (tags.was.has(id) && tags.is.has(id)) out.push(['tagSchema', str(old['content'])], ['tagSchema', str(now['content'])])
+  }
+  return out
+}
+
 /** What a change set must name for the rows that changed between two readings. */
 function expectedNames(before: Tables, after: Tables): Expected[] {
   const out: Expected[] = []
   const push = (table: string, names: Array<[RawKind, string]>) => {
     for (const [kind, id] of names) out.push([kind, id, table])
   }
-  let tagsBefore: Set<string> | null = null
-  let tagsAfter: Set<string> | null = null
+  const tags: TagBlocksAt = { before, after }
   for (const table of Object.keys(TABLES)) {
     const was = present(before.get(table))
     const is = present(after.get(table))
@@ -170,22 +197,12 @@ function expectedNames(before: Tables, after: Tables): Expected[] {
         continue
       }
       if (JSON.stringify(old) === JSON.stringify(now)) continue
+      if (table === 'blocks') {
+        push(table, blockNames(old, now, tags))
+        continue
+      }
       push(table, namesOf(table, old))
       push(table, namesOf(table, now))
-      if (table !== 'blocks') continue
-      const id = str(now['id'])
-      if (old['kind'] !== now['kind'] || old['clip_document'] !== now['clip_document']) push(table, [['kind', id]])
-      // A tag block renamed, under Tags before and after.
-      if (old['content'] !== now['content']) {
-        tagsBefore ??= tagBlocks(before)
-        tagsAfter ??= tagBlocks(after)
-        if (tagsBefore.has(id) && tagsAfter.has(id)) {
-          push(table, [
-            ['tagSchema', str(old['content'])],
-            ['tagSchema', str(now['content'])],
-          ])
-        }
-      }
     }
     for (const [key, now] of is) if (!was.has(key)) push(table, namesOf(table, now))
   }
@@ -239,7 +256,7 @@ export class ChangeSetCheck {
     this.before = after
     if (missed.length === 0) return
     const report =
-      `${new Date().toISOString()} a change set missed ${missed.length} names:\n` +
+      `${nowDate().toISOString()} a change set missed ${missed.length} names:\n` +
       missed.map(([kind, id, table]) => `  ${kind} ${id} (a ${table} row)\n`).join('')
     console.error(`[changes] ${report}`)
     try {

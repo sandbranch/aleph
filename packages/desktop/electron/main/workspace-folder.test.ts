@@ -7,7 +7,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { namedByLayout } from '@aleph/org'
+import { namedByLayout, writtenMarkLine } from '@aleph/org'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blobId, type OrgFileRecord } from './org-file-state.js'
 import {
@@ -15,11 +15,14 @@ import {
   changedFiles,
   fetchKeptOnline,
   listOrgFiles,
+  landOrgFiles,
   listWholeFolder,
+  readOrgTexts,
   recordOf,
   stageTextsSync,
   stamped,
   withOnlineOnly,
+  type FileMark,
 } from './workspace-folder.js'
 import { readEverything, refuseList, refuseReads, refuseStat } from '../../test-support/unreadable-files.js'
 import { evict } from '../../test-support/icloud-placeholders.js'
@@ -202,6 +205,89 @@ describe('the files found changed, read as bytes and hashed once (E49)', () => {
     expect(copies.read('home.org')).toBe(text)
     expect(copies.read('tags.org')).toBe('* Tags\n')
     expect(copies.rendered('home.org')).toBeNull()
+  })
+})
+
+describe("a file's written mark, taken off as it is read (#1845)", () => {
+  const every = () => true
+  const BODY = '* Home\n* Café, a row made up for the test\n'
+  const home = () => join(dir, 'home.org')
+
+  it('reads as the text without it: its text, its bytes, its blob, a load of it and a copy of it', () => {
+    writeFileSync(home(), BODY + writtenMarkLine(blobId(BODY)), 'utf8')
+    const blobs = new Map<string, string>()
+    const found = new Map<string, Uint8Array>()
+    const changed = changedFiles(dir, new Map(), every, undefined, undefined, blobs, found)
+    expect(changed.get('home.org')).toBe(BODY)
+    expect(blobs.get('home.org')).toBe(blobId(BODY))
+    expect(Buffer.from(present(found.get('home.org'))).toString('utf8')).toBe(BODY)
+    expect(readOrgTexts(dir, ['home.org']).get('home.org')).toBe(BODY)
+    const copies = new LastWritten(join(dir, 'written'))
+    copies.copyFrom(dir, 'home.org')
+    expect(copies.read('home.org')).toBe(BODY)
+  })
+
+  it('is no change where the file only gained a mark that names its text', () => {
+    writeFileSync(home(), BODY, 'utf8')
+    const records = new Map([['home.org', recordOf(dir, 'home.org', BODY)]])
+    writeFileSync(home(), BODY + writtenMarkLine(blobId(BODY)), 'utf8')
+    const same: Array<[string, OrgFileRecord]> = []
+    const marks = new Map<string, FileMark>()
+    expect(changedFiles(dir, records, every, undefined, (path, r) => same.push([path, r]), undefined, undefined, undefined, marks).size).toBe(0)
+    expect(same.map(([path, r]) => [path, r.blob])).toEqual([['home.org', blobId(BODY)]])
+    expect(marks.size).toBe(0)
+  })
+
+  it('says a changed file is a write of Aleph’s where its mark names its text', () => {
+    writeFileSync(home(), '* Home\n', 'utf8')
+    const records = new Map([['home.org', recordOf(dir, 'home.org', '* Home\n')]])
+    writeFileSync(home(), BODY + writtenMarkLine(blobId(BODY)), 'utf8')
+    const marks = new Map<string, FileMark>()
+    expect(changedFiles(dir, records, every, undefined, undefined, undefined, undefined, undefined, marks).get('home.org')).toBe(BODY)
+    expect(marks.get('home.org')).toEqual({ base: blobId(BODY), valid: true })
+  })
+
+  it('says a marked file edited after was edited outside Aleph, from the version its mark names', () => {
+    writeFileSync(home(), '* Home\n', 'utf8')
+    const records = new Map([['home.org', recordOf(dir, 'home.org', '* Home\n')]])
+    const edited = `${BODY}${writtenMarkLine(blobId(BODY))}* Added in Emacs\n`
+    writeFileSync(home(), edited, 'utf8')
+    const marks = new Map<string, FileMark>()
+    const blobs = new Map<string, string>()
+    expect(changedFiles(dir, records, every, undefined, undefined, blobs, undefined, undefined, marks).get('home.org')).toBe(`${BODY}* Added in Emacs\n`)
+    expect(blobs.get('home.org')).toBe(blobId(`${BODY}* Added in Emacs\n`))
+    expect(marks.get('home.org')).toEqual({ base: blobId(BODY), valid: false })
+  })
+})
+
+describe("a session's save, which marks the files it lands (#1845)", () => {
+  /** Each text staged in app data, as a save stages it, and landed. */
+  function land(texts: Record<string, string>, mark: boolean) {
+    const staging = join(dir, 'org-write')
+    const staged = stageTextsSync(staging, mark ? 'marked' : 'plain', new Map(Object.entries(texts).map(([path, text]) => [path, Buffer.from(text)])))
+    const blobs = new Map(Object.entries(texts).map(([path, text]) => [path, blobId(text)]))
+    mkdirSync(join(dir, 'folder', 'calendar'), { recursive: true })
+    return landOrgFiles(join(dir, 'folder'), staging, new Map([...staged.files]), blobs, mark)
+  }
+  const fileText = (path: string) => readFileSync(join(dir, 'folder', path), 'utf8')
+  const every = () => true
+
+  it('ends each file whose last line ends, or that is empty, with the mark naming its text, and records the text', () => {
+    const texts = { 'home.org': '* Home\n* Café\n', 'tags.org': '', 'calendar/2026-10.org': '* A line still being wri' }
+    const { wrote } = land(texts, true)
+    expect(fileText('home.org')).toBe(texts['home.org'] + writtenMarkLine(blobId(texts['home.org'])))
+    expect(fileText('tags.org')).toBe(writtenMarkLine(blobId('')))
+    expect(fileText('calendar/2026-10.org')).toBe(texts['calendar/2026-10.org'])
+    // The record names the text without the mark, and the file's own size: a listing reads it no more.
+    const size = statSync(join(dir, 'folder', 'home.org')).size
+    expect(wrote.get('home.org')).toMatchObject({ blob: blobId(texts['home.org']), size })
+    expect(size).toBe(Buffer.byteLength(texts['home.org']) + 61)
+    expect(changedFiles(join(dir, 'folder'), wrote, every).size).toBe(0)
+  })
+
+  it('writes no mark without `mark`, as the open, the close and the scripts write', () => {
+    land({ 'home.org': '* Home\n' }, false)
+    expect(fileText('home.org')).toBe('* Home\n')
   })
 })
 

@@ -4,7 +4,7 @@
 // its shared names read from the open's context (`./context.ts`).
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { namedByLayout } from '@aleph/org'
+import { namedByLayout, splitWrittenMark } from '@aleph/org'
 import { DocumentFolder } from '../document/folder.js'
 import { lineageOf } from '../document/lineage.js'
 import { WriterRole, type RoleHooks } from '../document/role.js'
@@ -186,14 +186,47 @@ export function installRole(s: SessionOpen): void {
   s.anotherWrites = s.role.anotherWrites()
   /** The role's first step is taken, after the open (EA13c). */
   s.roleDecided = false
+  /** This session's own versions, as its saves land them (`save.ts`). */
+  s.ownBlobs = new Set()
   /** Each file the layout leaves out, by its size and time when read: its blob, null for none. */
-  const leftOutBlobs = new Map<string, OrgFileStamp & { blob: string | null }>()
+  const leftOutBlobs = new Map<string, OrgFileStamp & { blob: string | null; trash?: 'asked' | 'refused' }>()
   /**
    * The files of `listing` the layout leaves out, but for a sync service's
    * copies (EA13b, §6): a file whose text is a version a computer named,
    * made where two computers' writes met while cut off from each other.
-   * The logs hold its edits. The writer takes it away; nobody is told.
+   * The logs hold its edits. A copy of this computer's own version goes,
+   * whether or not it writes the files: its own log holds the edits. One of
+   * another computer's goes from the writer once its index holds that
+   * computer's log past the version (#1845); until then nobody is told, and
+   * it stays. A version nobody named is told as left out.
    */
+  /** What becomes of a left-out file with `blob`: told as left out, taken away as a sync copy, or kept for now. */
+  const copyStep = (blob: string | null): 'tell' | 'take' | 'keep' => {
+    if (blob === null) return 'tell'
+    const by = s.role.namedBy(blob)
+    if (s.ownBlobs.has(blob) || by?.own === true) return 'take'
+    if (by === null) return 'tell'
+    return s.role.writing && (s.document === null || s.document.holds(by.heard)) ? 'take' : 'keep'
+  }
+  /**
+   * Puts the copy at `path` in the Trash, once for the file as `known` read it:
+   * the log says it went once the Trash has taken it, and says once that it
+   * stays when the Trash refuses it, its blob kept so no later listing asks
+   * again until the file changes (#1845).
+   */
+  const takeAway = (path: string, known: OrgFileStamp & { blob: string | null; trash?: 'asked' | 'refused' }) => {
+    known.trash = 'asked'
+    void s.removeCopy(join(s.folder, path)).then(
+      () => {
+        if (leftOutBlobs.get(path) === known) leftOutBlobs.delete(path)
+        console.log(`[org] ${path}, a sync copy of a version the devices' logs hold, taken away`)
+      },
+      (err: unknown) => {
+        known.trash = 'refused'
+        console.error(`[org] ${path}, a sync copy of a version the devices' logs hold, stays: the Trash refused it:`, err)
+      },
+    )
+  }
   s.leftOutBut = (listing: ReadonlyMap<string, OrgFileStamp>): string[] => {
     const out: string[] = []
     for (const [path, stamp] of listing) {
@@ -202,19 +235,16 @@ export function installRole(s: SessionOpen): void {
       if (known?.size !== stamp.size || known.mtimeMs !== stamp.mtimeMs) {
         let blob: string | null = null
         try {
-          blob = blobId(readFileSync(join(s.folder, path), 'utf8'))
+          blob = blobId(splitWrittenMark(readFileSync(join(s.folder, path), 'utf8')).body)
         } catch {
           // why: a file gone since the listing has no blob, so it counts as left out and the next listing reads it again.
         }
         known = { ...stamp, blob }
         leftOutBlobs.set(path, known)
       }
-      if (known.blob === null || !s.role.namedBlob(known.blob)) out.push(path)
-      else if (s.role.writing) {
-        s.removeCopy(join(s.folder, path))
-        leftOutBlobs.delete(path)
-        console.log(`[org] ${path}, a sync copy of a version the devices' logs hold, taken away`)
-      }
+      const step = copyStep(known.blob)
+      if (step === 'tell') out.push(path)
+      else if (step === 'take' && known.trash === undefined) takeAway(path, known)
     }
     return out
   }

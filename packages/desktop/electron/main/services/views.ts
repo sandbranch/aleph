@@ -45,9 +45,10 @@ import { CARD_DEFAULT_FIELDS,
   type ViewSort,
   type ViewSortKey,
   type DrawerViewLines,
-  type LibrarySettings, present, viewLayout } from '@aleph/shared'
+  type LibrarySettings, present, viewLayout, fieldValueLabel, type DateShow,
+  now as clockNow } from '@aleph/shared'
 import { updateWorkspaceSettings } from '../workspace-settings.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { statement } from '../db/statements.js'
 import { stripOrgLinks } from './org-links.js'
 import { shownLabel } from './value-labels.js'
@@ -232,7 +233,7 @@ export function setBlockView(ctx: Ctx, blockId: string, view: BlockView | null):
     throw AppError.invalidInput('a tag, a field and their containers take no view')
   }
   checkViewFields(db, view)
-  const now = nowMs()
+  const now = clockNow()
   const shown = view?.showFields == null ? view : { ...view, showFields: [...new Set(view.showFields)] }
   writeViewRow(db, blockId, shown, now)
   // The Library's view is the folder's settings', and no file's (EA12c).
@@ -410,6 +411,7 @@ interface FieldValue {
 interface FieldFacts {
   name: string
   type: string
+  dateShow: DateShow
   /** An option's place among its field's options. */
   optionRank: Map<string, number>
   /** Each row's first value. */
@@ -417,9 +419,9 @@ interface FieldFacts {
 }
 
 function fieldFacts(db: Database, propertyId: string, rowIds: readonly string[]): FieldFacts | null {
-  const def = statement(db, 'SELECT b.content AS name, pd.type AS type FROM property_definitions pd CROSS JOIN blocks b ON b.id = pd.id WHERE pd.id = ?').get(
+  const def = statement(db, 'SELECT b.content AS name, pd.type AS type, pd.date_show AS dateShow FROM property_definitions pd CROSS JOIN blocks b ON b.id = pd.id WHERE pd.id = ?').get(
     propertyId,
-  ) as { name: string; type: string } | undefined
+  ) as { name: string; type: string; dateShow: string } | undefined
   if (def === undefined) return null
   const options = statement(
     db,
@@ -459,7 +461,7 @@ function fieldFacts(db: Database, propertyId: string, rowIds: readonly string[])
     ).all(JSON.stringify(refs)) as string[],
   )
   for (const v of first.values()) if (v.refId !== null && nodes.has(v.refId)) v.nodeId = v.refId
-  return { name: rowText(def.name), type: def.type, optionRank: new Map(options.map((id, i) => [id, i])), first }
+  return { name: rowText(def.name), type: def.type, dateShow: def.dateShow === 'day' || def.dateShow === 'time' ? def.dateShow : 'both', optionRank: new Map(options.map((id, i) => [id, i])), first }
 }
 
 /** Compares two values of one field: an option by its place, a number as one, the rest as text. */
@@ -565,7 +567,8 @@ export function viewOrder<T extends Orderable>(
     if (groupField === null) return null
     const v = groupField.first.get(r.block.id)
     if (v === undefined) return { key: '', label: `No ${groupField.name || 'value'}`, nodeId: null }
-    const label = rowText(v.value)
+    // A date reads by its field's Show setting and a yes/no as Yes or No (#1793).
+    const label = v.nodeId === null ? fieldValueLabel(groupField.type, rowText(v.value), groupField.dateShow) : rowText(v.value)
     return { key: v.nodeId ?? `text:${label}`, label, nodeId: v.nodeId }
   }
 

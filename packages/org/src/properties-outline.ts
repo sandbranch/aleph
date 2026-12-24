@@ -15,13 +15,14 @@
 // by `:PROPERTY:` in older files), else its title as a drawer key. A value heading with an id, or
 // with rows under it, is also the value's node: it is read as a value heading
 // of FD5 (`:KIND: value`, under the holder), which carries the node's id,
-// times, note and rows; its line in the drawer links to it. A bare value line
+// times, note and rows; its line in the drawer links to it, labelled with
+// its `:VALUE_LABEL:` when the value has a label of its own. A bare value line
 // or a value heading with no id and nothing under it is its text alone.
 // The Properties node and the property headings are no blocks: a heading
 // with an `:ID:` is a row, whatever its drawer says.
 
-import { newBlockId, present } from '@aleph/shared'
-import { escapeOrgLabel, parsePlacementLine } from './links.js'
+import { CODE_KIND, FORMULA_KIND, labelOf, newBlockId, present, now } from '@aleph/shared'
+import { escapeOrgLabel, flattenOrgLabel, parsePlacementLine } from './links.js'
 import { PROPERTIES_KIND, VALUE_HEADING_KIND, type OrgBlock } from './types.js'
 
 /**
@@ -80,15 +81,22 @@ export function foldPropertiesOutlines(blocks: OrgBlock[]): OrgBlock[] {
 /** A value under a property: a drawer line when it is bare, else a block of its own with its rows. */
 function foldValue(holder: OrgBlock, key: string, x: OrgBlock, rows: OrgBlock[], out: OrgBlock[]): void {
   if (x.id === null && rows.length === 0) {
-    holder.properties.push([key, valueLine(x.content)])
+    const line = valueLine(x.content)
+    // A bare link, which the drawer form can't tell from a written empty label: kept on the holder (#1830).
+    if (line !== x.content) holder.bareValueIds = [...(holder.bareValueIds ?? []), present(parsePlacementLine(x.content)).uuid]
+    holder.properties.push([key, line])
     return
   }
-  const id = x.id ?? newBlockId(Date.now())
+  const id = x.id ?? newBlockId(now())
   // The title whole, as a drawer line held the value: a file or web
   // link's address, and a mention beside words, stay in the value's
   // text, which its label alone would lose. Escaped as the writer
-  // escapes a label, so one ending in `]` reads back whole.
-  holder.properties.push([key, `[[id:${id}][${escapeOrgLabel(x.content)}]]`])
+  // escapes a label, so one ending in `]` reads back whole. A value that
+  // shows the node under a label of its own keeps it on the node's drawer
+  // (`:VALUE_LABEL:`, backlog #1862).
+  // A formula's or a code block's text is no label: the label that follows it is its name (#1930).
+  const label = x.kind === FORMULA_KIND || x.kind === CODE_KIND ? labelOf(x.content, x.kind, flattenOrgLabel) : x.content
+  holder.properties.push([key, `[[id:${id}][${escapeOrgLabel(x.valueLabel ?? label)}]]`])
   const shift = x.level - (holder.level + 1)
   // The node's own kind is kept beside the marker: a formula value stays a formula through a load.
   const value: OrgBlock = { ...x, id, kind: VALUE_HEADING_KIND, valueKind: x.kind === VALUE_HEADING_KIND ? null : x.kind, level: holder.level + 1 }

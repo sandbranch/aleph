@@ -48,18 +48,19 @@ function locationWords(state: LocationState): string {
   }
 }
 
-export function PlacesSection() {
+/** `initial` is what the pane read as it switched here, so the page draws whole; without it the page reads its own. */
+export function PlacesSection({ initial }: { initial?: PlacesSettings | null | undefined }) {
   const features = useFeatures()
-  const [settings, setSettings] = useState<PlacesSettings | null>(null)
+  const [settings, setSettings] = useState<PlacesSettings | null>(initial ?? null)
   const [named, setNamed] = useState<Array<{ id: string; name: string; radius: number; quiet: boolean }>>([])
   const [naming, setNaming] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const location = useLocationState()
   const refresh = () => void getNamedPlaces().then(setNamed, () => { setNamed([]) })
   useEffect(() => {
-    void getPlaces().then(setSettings)
+    if (initial === undefined) void getPlaces().then(setSettings)
     refresh()
-  }, [])
+  }, [initial])
   if (settings === null) return null
   const set = async (patch: Partial<PlacesSettings>) => {
     setSettings(await setPlaces(patch))

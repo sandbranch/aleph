@@ -91,14 +91,19 @@ private func node(titled title: String) -> String {
     #expect(rows.count == fixture.nodes[page]!.rows!.count + 1)
 }
 
-@Test func backlinksComeFromRunsAndFieldValues() async {
+@Test func mentionedInListsTheRowsThatLinkAndNoFieldsHolder() async {
     let derived = await Derived.of(fixture)
+    func group(_ title: String, of id: String) -> [String]? {
+        derived.relations.groups(of: id, cameThrough: nil).first { $0.title == title }?.entries.map(\.node)
+    }
     let person = node(titled: "Ana")
     let lunch = node(titled: "Lunch with Ana")
     let step = node(titled: "See Ana run pnpm backlog and this, on the site")
-    #expect(Set(derived.backlinks[person]!).isSuperset(of: [lunch, step]))
+    #expect(Set(group("Mentioned in", of: person) ?? []).isSuperset(of: [lunch, step]))
+    // Project holds Done as its status: the Mac lists it under "Appears as Status", never under "Mentioned in".
     let done = node(titled: "Done")
-    #expect(derived.backlinks[done]!.contains(node(titled: "Project")))
+    #expect(group("Mentioned in", of: done)?.contains(node(titled: "Project")) != true)
+    #expect(group("Appears as Status", of: done)?.contains(node(titled: "Project")) == true)
 }
 
 @Test func aRowsRunsBecomeItsText() {
@@ -140,8 +145,9 @@ private func node(titled title: String) -> String {
     let write = fixture.nodes[node(titled: "Write the thing")]!
     let text = String(RowText.string(of: write, tags: fixture.tags).characters)
     #expect(text.hasPrefix("Write the thing"))
-    // The tag icon, a glyph of a font of its own, then the name: no #.
-    #expect(text.hasSuffix("\u{2009}\u{E000}task\u{2009}"))
+    // The tag icon, a glyph of a font of its own, then the name, between
+    // the chip's padding, a blank glyph of the same font: no #.
+    #expect(text.hasSuffix(" \u{E001}\u{E000}task\u{E001}"))
     #expect(!text.contains("#"))
 }
 
@@ -154,6 +160,13 @@ private func node(titled title: String) -> String {
     var char: UniChar = 0xE000
     #expect(CTFontGetGlyphsForCharacters(font, &char, &glyph, 1))
     #expect(glyph != 0)
+    // The chip's padding: a blank glyph half an em wide (backlog #1777).
+    var pad: CGGlyph = 0
+    var padChar: UniChar = 0xE001
+    #expect(CTFontGetGlyphsForCharacters(font, &padChar, &pad, 1))
+    var advance = CGSize.zero
+    CTFontGetAdvancesForGlyphs(font, .horizontal, &pad, &advance, 1)
+    #expect(pad != 0 && abs(advance.width - 6.5) < 0.01)
 }
 
 // A colour of your own (the snapshot's `#3a7bd5`) takes its hue and strength
@@ -215,14 +228,14 @@ private func node(titled title: String) -> String {
 }
 
 // A place's page lists Made here, the notes made there, newest first, as the
-// Mac's does (backlog 01a1ec4c-d1e4): the fixture's step was made at Project,
-// which stands in for a place.
-@Test func aPlacesPageListsTheNotesMadeThere() async {
+// Mac's does (backlog 01a1ec4c-d1e4), and only a place with coordinates, a place
+// on the Mac's map (backlog #1801): the fixture's step was made at Project, which has none.
+@Test func onlyAPlaceWithCoordinatesListsTheNotesMadeThere() async {
     let derived = await Derived.of(fixture)
     let project = node(titled: "Project")
-    let step = node(titled: "See Ana run pnpm backlog and this, on the site")
-    #expect(derived.madeHere[project] == [step])
-    #expect(derived.madeHere[step] == nil)
+    #expect(fixture.nodes[node(titled: "See Ana run pnpm backlog and this, on the site")]?.madeAt == project)
+    #expect(derived.relations.madeHere[project] == nil)
+    #expect(derived.relations.groups(of: project, cameThrough: nil).contains { $0.title == "Made here" } == false)
 }
 
 @Test func aFilteredListShowsTheRowsItsFilterShowsUnderTheirParents() throws {
@@ -437,4 +450,30 @@ private func tinySnapshot() -> GraphSnapshot {
     #expect(NewResults.read("other", from: defaults) == nil)
     NewResults.keep("n", (0...NewResults.most).map(String.init), in: defaults)
     #expect(NewResults.read("n", from: defaults) == nil)
+}
+
+// The Calendar's page opens on this year and this month, so this month's
+// days show at once and today's page is one tap away (backlog #1825). A
+// month or year the Calendar doesn't hold yet stays out, and no other page
+// opens anything.
+@Test func theCalendarOpensOnThisMonthAndItsDays() throws {
+    let calendar = fixture.roots.calendar
+    func at(_ text: String) -> Date { ISO8601DateFormatter().date(from: text + "T12:00:00Z")! }
+    func opening(_ page: String, now: Date) -> Set<String> {
+        CalendarNames.opening(of: page, in: fixture, entries: CalendarNames.entries(in: fixture, now: now), now: now) {
+            Outline.rows(of: page, in: fixture, open: $0)
+        }
+    }
+    let now = at("2026-10-20")
+    let open = opening(calendar, now: now)
+    let rows = Outline.rows(of: calendar, in: fixture, open: open)
+    let names = CalendarNames.entries(in: fixture, now: now)
+    #expect(rows.map { names[$0.node]?.name } == ["2026", "October", "Tuesday, 20 October"])
+    #expect(rows.map(\.depth) == [0, 1, 2])
+    // Another month of the year: the year opens, and its months show.
+    let november = opening(calendar, now: at("2026-11-03"))
+    #expect(Outline.rows(of: calendar, in: fixture, open: november).map { names[$0.node]?.name } == ["2026", "October"])
+    // A year the Calendar doesn't hold, or another page: nothing opens.
+    #expect(opening(calendar, now: at("2027-01-04")).isEmpty)
+    #expect(opening(fixture.roots.home, now: now).isEmpty)
 }

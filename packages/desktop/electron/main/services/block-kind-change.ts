@@ -1,11 +1,12 @@
 // What a block's kind change checks and carries along (`setBlockKind` in
-// `search.ts`): the changes a kind refuses, and the template copies that
-// follow it. A leaf of `search.ts`.
+// `search.ts`): the changes a kind refuses, the template copies that follow
+// it, and the labels that follow its name. A leaf of `search.ts`.
 import { CODE_KIND, CONTAINER_KINDS, FORMULA_KIND, QUOTE_KIND, TAGS_BLOCK_ID } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { AppError, type Ctx } from './context.js'
 import { isCalendarBlock } from './calendar-blocks.js'
 import { firstFormulaChild } from './field-formula.js'
+import { keepRelabelReceipt, relabelSince, takeDeferredLabels, type NamedText } from './labels.js'
 
 /** Throws where a block's kind may not change from `current` to `normalized`. */
 export function assertKindChangeAllowed(ctx: Ctx, blockId: string, current: string | null, normalized: string | null): void {
@@ -88,4 +89,23 @@ export function followKindChange(ctx: Ctx, blockId: string, current: string | nu
     }
   }
   return followers
+}
+
+/**
+ * The labels that follow the block's name, which its kind changed (backlog
+ * #1730): from the text and kind it had (or the text a typing still defers
+ * them from) to those it has now, by the rule a text write relabels with
+ * (`relabelSince`, which the merge's upkeep runs too). What changed is kept
+ * for the step that records the change (`takeRelabelReceipt`). `keep`: a
+ * text write relabels after it, from the kind it had (a formula made or
+ * unmade with its text, FX2), or it is undo's, which puts the labels back
+ * itself.
+ */
+export function followKindLabels(ctx: Ctx, blockId: string, was: NamedText, labels: 'now' | 'keep', now: number): void {
+  if (labels === 'keep') {
+    keepRelabelReceipt(ctx.db, blockId, undefined)
+    return
+  }
+  const from = { content: takeDeferredLabels(ctx.db, blockId) ?? was.content, kind: was.kind }
+  keepRelabelReceipt(ctx.db, blockId, relabelSince(ctx.db, blockId, from, now))
 }

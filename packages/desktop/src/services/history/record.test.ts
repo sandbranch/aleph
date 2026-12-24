@@ -177,16 +177,13 @@ describe('a Delete', () => {
 })
 
 describe('a Library row deleted', () => {
-  it('flushes the typing first, rebases the rows it rewrote, records the receipt and lands the change', async () => {
-    const receipt = { standIns: [{ blockId: 's', after: 'plain' }], mentions: [{ blockId: 'm', after: 'text' }] }
+  it('flushes the typing first, rebases the mentions it rewrote, records the receipt and lands the change', async () => {
+    const receipt = { standIns: ['s'], mentions: [{ blockId: 'm', after: 'text' }] }
     method('dissolveLibraryNode', receipt)
-    await recordDissolveLibraryNode('a', true)
+    await recordDissolveLibraryNode('a')
     expect(mocks.flush).toHaveBeenCalledOnce()
-    expect(raw['dissolveLibraryNode']).toHaveBeenCalledWith('a', true)
-    expect(rebase.mock.calls).toEqual([
-      ['s', 'plain'],
-      ['m', 'text'],
-    ])
+    expect(raw['dissolveLibraryNode']).toHaveBeenCalledWith('a')
+    expect(rebase.mock.calls).toEqual([['m', 'text']])
     expect(ran).toEqual([[{ kind: 'dissolveLibraryNode', receipt }, 'a']])
     expect(mocks.bump).toHaveBeenCalledOnce()
   })

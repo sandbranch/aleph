@@ -11,6 +11,7 @@
 // window's, row for row, facts included. And an edit whose rows have moved
 // since, or that a write would put elsewhere, is refused whole, with nothing written.
 import { listRowsApart } from '../../../test-support/list-rows.js'
+import { touchedBy, untouched } from '../../../test-support/outline-edit-touched.js'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -53,7 +54,6 @@ import {
   type PasteSlot,
   type RowFacts,
   type PastedNode,
-  type TaskState,
   isNoView,
   rowsEdit,
   copyEdit,
@@ -63,9 +63,11 @@ import {
   configMoveRefused,
   configSplitEdit,
   slotEdit,
+  lastChildEdit,
   type ConfigRow,
   TEMPLATE_KIND,
   type MadeUnder,
+  type BlockKind,
 } from '@aleph/shared'
 import { letGo } from '../../../test-support/let-go.js'
 import { NODE_LINK, NODE_LINK_ALL, SOLE_LINK, byPosition, insideLink, meaningApart, touchesLinkOnly, type Meant } from '../../../test-support/walk-links.js'
@@ -100,6 +102,7 @@ import { isCalendarBlock } from './calendar-blocks.js'
 import { isSchemaBlock } from './schema-blocks.js'
 import { canonicalizeContentLinks } from './canonical.js'
 import { drifted } from '../../../test-support/walk-drift.js'
+import { DATED, copied, pastedNodes } from '../../../test-support/walk-copies.js'
 
 let dir: string
 let db: Database
@@ -201,39 +204,6 @@ function elsewhere(edit: OutlineEdit, before: Map<string, BlockWithPlacement[]>,
     }
   }
   return out
-}
-
-/**
- * A row the edit doesn't touch, as the window holds it to: its counts and
- * clone mark left out, which the Library's filing and the places of the
- * clone rule move elsewhere, with the change set.
- */
-function untouched(row: BlockWithPlacement): unknown {
-  const { isClone: _c, placementCount: _p, referenceCount: _r, orphan: _o, ...rest } = row
-  return rest.facts === undefined ? rest : { ...rest, facts: { ...rest.facts, places: 0 } }
-}
-
-/**
- * An edit's own rows: by placement, the rows it moves, makes, brings back or
- * takes away, a wrapper's and a clone's it makes; by block, the rows whose
- * text, note or box it writes, wherever they show. `moved`: the rows it
- * moves, whose places the Library's filing may change as they go (a
- * stand-in, filed under its new parent), with the change set.
- */
-function touchedBy(edit: OutlineEdit): { placements: Set<string>; blocks: Set<string>; moved: Set<string> } {
-  const placements = new Set<string>()
-  const blocks = new Set<string>()
-  const moved = new Set<string>()
-  for (const op of edit.ops) {
-    if (op.kind === 'copy') {
-      for (const m of op.made) placements.add(m.placementId)
-      continue
-    }
-    if (op.kind === 'text' || op.kind === 'note' || op.kind === 'task') blocks.add(op.blockId)
-    else placements.add(op.kind === 'unwrap' ? op.newPlacementId : op.placementId)
-    if (op.kind === 'move') moved.add(op.placementId)
-  }
-  return { placements, blocks, moved }
 }
 
 /**
@@ -461,71 +431,6 @@ function tiesMadeBy(edit: OutlineEdit): string[] {
   return out
 }
 
-/**
- * Rows a paste brings: plain ones, a box, a note or a web link on some, rows
- * under some; text from outside marked pasted, a copy of your rows keeping
- * where each came from (F6).
- */
-function pastedNodes(random: () => number, step: number): PastedNode[] {
-  // By the step, so the walk's own draws stay as they were.
-  const from = [undefined, 'pasted', 'pasted', 'phone, edited'][step % 4]
-  const one = (i: string, depth: number): PastedNode => {
-    const task = [null, null, 'todo', 'done'][Math.floor(random() * 4)] as TaskState | null
-    return {
-      ...(from !== undefined ? { origin: from } : {}),
-      content: random() < 0.2 ? `pasted [[https://example.com/${i}][site ${i}]]` : `pasted ${step}.${i}`,
-      note: random() < 0.25 ? normalizeNote(`a note on ${i}`) : '',
-      task,
-      closedAt: task === 'done' ? 1_790_000_000_000 + step : null,
-      links: {},
-      children: depth < 1 && random() < 0.4 ? Array.from({ length: 1 + Math.floor(random() * 2) }, (_, j) => one(`${i}.${j}`, depth + 1)) : [],
-    }
-  }
-  return Array.from({ length: 1 + Math.floor(random() * 3) }, (_, i) => one(String(i), 0))
-}
-
-/**
- * A Duplicate's copy of a row, as the window builds it from the rows it
- * holds: null when a row in it is anything a plain copy can't make (a
- * clone, tags, fields, dates, a view, a kind, a template mark, a clipping,
- * a link to a node gone), or its rows aren't all held.
- */
-function copied(row: BlockWithPlacement, lists: Map<string, BlockWithPlacement[]>): PastedNode | null {
-  const b = row.block
-  const plain =
-    (b.kind ?? null) === null &&
-    row.isClone !== true &&
-    row.placementCount === 1 &&
-    (row.tags?.length ?? 0) === 0 &&
-    row.facts?.fields === 'none' &&
-    row.facts.dated !== true &&
-    row.facts.repeats !== true &&
-    (b.templateTag ?? null) === null &&
-    b.clipPlace === undefined &&
-    b.clipDocument === undefined &&
-    b.codeHeader === undefined &&
-    isNoView(b.view) &&
-    Object.values(row.facts.links).every((tags) => tags !== null)
-  if (!plain) return null
-  const own = lists.get(listKey(b.id)) ?? []
-  if (own.length !== present(row.facts).children) return null
-  const children: PastedNode[] = []
-  for (const r of own) {
-    const child = copied(r, lists)
-    if (child === null) return null
-    children.push(child)
-  }
-  return {
-    content: b.content,
-    note: b.note ?? '',
-    task: b.task ?? null,
-    closedAt: b.closedAt ?? null,
-    links: present(row.facts).links,
-    children,
-    ...(present(row.facts).origin !== undefined ? { origin: present(row.facts).origin } : {}),
-  }
-}
-
 /** The ancestors of a parent, up its first placement, to tell an outline row from a configuration one. */
 function ancestorsOf(id: string): string[] {
   const out: string[] = []
@@ -587,15 +492,6 @@ function written(): unknown {
 // lend, where it filled from PERSON's before.
 const FILLED_AT_LEAST = 1
 
-/** Tasks with dates on their planning line, one repeating, for the copies' walk. */
-const DATED = [
-  ['TODO Call the bank', 'SCHEDULED: <2026-11-23 Mon>', 'fd100000-0000-4000-a000-000000000001'],
-  ['TODO Water the plants', 'SCHEDULED: <2026-11-23 Mon +1w>', 'fd100000-0000-4000-a000-000000000002'],
-  ['Hand in the form', 'DEADLINE: <2026-11-27 Fri>', 'fd100000-0000-4000-a000-000000000003'],
-]
-  .map(([title, planning, id]) => `*** ${String(title)}\n${String(planning)}\n:PROPERTIES:\n:ID: ${String(id)}\n:CREATED: [2026-09-30 Wed 12:00]\n:END:\n`)
-  .join('')
-
 describe('a gesture made at the key', () => {
   it('lands in the window as the main process holds it, over the random walk', async () => {
     const ctx = ctxOf()
@@ -607,7 +503,7 @@ describe('a gesture made at the key', () => {
     // since 2026-11-19 (docs/plans/exact-clones.md, revised).
     const random = seeded(0x9ab4)
     // Per-tag field settings and formula rows (FX2) change nothing a gesture reads: left out, the walk keeps its tuned path.
-    const { ops, at, pick } = walkOps(ctx, random, { tagSettings: false, formulas: false })
+    const { ops, at, pick } = walkOps(ctx, random, { tagSettings: false, formulas: false, restores: false })
     // A row a gesture puts under a new parent fills its status from the row
     // above (docs/plans/field-from-parent.md): the window sends the move with
     // its token, and the row's disc lands with the change set.
@@ -1332,6 +1228,77 @@ describe('a gesture made at the key', () => {
     // About 55 s alone.
   }, 900_000)
 
+  // A row made last under a page (backlog #1885): the + row, a letter typed on
+  // it or with nothing focused, made at the key (`lastChildEdit`) after the
+  // page's last row, or first under a block with none, dressed as the main
+  // process reads a row made there ahead (`madeUnder`). Its own walk, so the
+  // walk above keeps its path; a third of its steps on a page whose tags give
+  // its rows a tag that makes them tasks and seeds a row from its Template.
+  it('lands a row made last under a page as the main process holds it, over a walk of its own', async () => {
+    const ctx = ctxOf()
+    const random = seeded(0x1885)
+    const { ops, at, pick } = walkOps(ctx, random, { tagSettings: false, formulas: false, restores: false })
+    const agendaTag = findOrCreateTagBlock(ctx, 'agenda', 1_790_000_000_000)
+    setTagChildTag(ctx, findOrCreateTagBlock(ctx, 'meeting', 1_790_000_000_000), agendaTag)
+    setTagTask(ctx, agendaTag, { mode: 'on', fieldId: null, doneId: null, todoId: null })
+    createBlock(ctx, 'Notes', null, ensureTagContainer(ctx, agendaTag, TEMPLATE_KIND, 1_790_000_000_000), 'a0')
+    const toward = seeded(0x1886)
+    const kindOf = db.prepare('SELECT kind FROM blocks WHERE id = ?').pluck()
+    const counts = { made: 0, first: 0, tagged: 0, left: 0 }
+    const refusals: string[] = []
+    for (let step = 0; step < 300; step++) {
+      if (step % 10 === 9) await letGo()
+      at.n = step
+      try {
+        pick(ops)()
+        const rows = [...everyList(ctx).values()].flat().filter(outlineRow)
+        const one = rows[Math.floor(toward() * rows.length)]
+        if (one !== undefined && step % 5 === 2) addTag(ctx, one.block.id, 'meeting')
+      } catch {
+        // A step the services refuse writes nothing.
+      }
+      reconcileAllLibraryFiling(db)
+      settleTrashHeld(db)
+      const before = everyList(ctx)
+      // A page the + row ends: a block outline rows stand under, or an outline row's own, with rows or none.
+      const pages = [...new Set([...before.values()].flat().filter(outlineRow).flatMap((r) => [present(r.placement.parentId), r.block.id]))].filter((id) => !isTagBlock(ctx, id))
+      const giving = pages.filter((id) => childTagsUnder(ctx, id).length > 0)
+      const pageId = giving.length > 0 && toward() < 0.33 ? giving[Math.floor(toward() * giving.length)] : pick(pages)
+      if (pageId === undefined) continue
+      const list = before.get(listKey(pageId)) ?? []
+      const view = getBlockView(db, pageId)
+      const was = written()
+      const under = madeUnder(ctx, pageId)
+      expect(written()).toEqual(was)
+      const made = { blockId: randomUUID(), placementId: randomUUID(), at: 1_800_000_000_000 + step }
+      const made_ = lastChildEdit({ id: pageId, kind: kindOf.get(pageId) as BlockKind | null, ...(view !== null ? { view } : {}) }, list.at(-1) ?? null, made, hiddenOf, under)
+      if (made_ === null) {
+        counts.left++
+        continue
+      }
+      const window = landed(before, made_)
+      try {
+        atTheirTime(made.at, () => applyOutlineEdit(ctx, made_.edit))
+      } catch (err) {
+        refusals.push(`step ${step}: ${String(err)}`, ...drifted(`step ${step}: a refusal wrote`, differences(before, everyList(ctx))))
+        continue
+      }
+      counts.made++
+      if (list.length === 0) counts.first++
+      if (under !== null) counts.tagged++
+      // The nodes the row's filled fields name count a value more, elsewhere, and the rows its tag's Template seeds under it, closed as it's made, are read when it opens.
+      const named = db.prepare('SELECT v.ref_block_id FROM block_properties bp JOIN block_property_values v ON v.property_id = bp.id WHERE bp.block_id = ? AND v.ref_block_id IS NOT NULL').pluck().all(made.blockId) as string[]
+      const leave = new Set([...elsewhere(made_.edit, before, new Set()), ...named])
+      const later = new Set([...readLater(made_.edit, before, leave), ...((under?.facts.children ?? 0) > 0 ? [listKey(made.blockId)] : [])])
+      expect(differences(window, everyList(ctx), leave, touchedBy(made_.edit), later), `step ${step}: ${JSON.stringify(made_.edit)}`).toEqual([])
+      expect(listRowsApart(db, `step ${step}`)).toBe('')
+      expect(tiesMadeBy(made_.edit), `step ${step}`).toEqual([])
+    }
+    expect(refusals).toEqual([])
+    // 265, 116, 103 and 35 on 2026-12-24.
+    for (const [kind, n] of Object.entries(counts)) expect(n, kind).toBeGreaterThan({ made: 150, first: 50, tagged: 50, left: 10 }[kind as keyof typeof counts])
+  }, 900_000)
+
   // The walk's finding of 2026-11-20 (step 348): a row holding a value in
   // one field, its box open and its status empty, status switched on to take
   // the row above's. Its copy's tags fill the status from the parent, Done,
@@ -1604,6 +1571,38 @@ describe('a gesture made at the key', () => {
     expect(inTrash(e2.block.id)).toBeUndefined()
   })
 
+  // Delete on a row with rows (#1958): each row under it goes to the trash naming it, as the
+  // main process's delete leaves them, and the undo lands the lists under it as the edit read them.
+  it('takes a row away at the key with its rows, and its undo brings them back as the window kept them', () => {
+    const ctx = ctxOf()
+    const last = (parent: string) => generateKeyBetween(getChildren(ctx, parent).at(-1)?.placement.position ?? null, null)
+    const root = createBlock(ctx, 'Errands', null, HOME, last(HOME)).block.id
+    const milk = createBlock(ctx, 'Milk', null, root, last(root)).block.id
+    const bread = createBlock(ctx, 'Bread', null, root, last(root)).block.id
+    const oats = createBlock(ctx, 'Oat milk', null, milk, last(milk)).block.id
+    const before = everyList(ctx)
+    const row = present(before.get(listKey(HOME))?.find((r) => r.block.id === root))
+    // A row under it whose list the window doesn't hold: the main process's.
+    expect(removeEdit(row, undefined, (id) => (id === milk ? undefined : before.get(listKey(id))))).toBeNull()
+    const made = present(removeEdit(row, undefined, (id) => before.get(listKey(id))))
+    expect([...(made.under?.keys() ?? [])]).toEqual([listKey(root), listKey(milk)])
+    const window = landed(before, made)
+    applyOutlineEdit(ctx, made.edit)
+    const leave = elsewhere(made.edit, before, new Set())
+    expect(differences(window, everyList(ctx), leave, touchedBy(made.edit), readLater(made.edit, before, leave))).toEqual([])
+    const trashed = (): Record<string, string | null> => Object.fromEntries(db.prepare('SELECT block_id, root_id FROM trash WHERE block_id IN (?, ?, ?, ?)').raw().all(root, milk, bread, oats) as Array<[string, string | null]>)
+    expect(trashed()).toEqual({ [root]: null, [milk]: root, [bread]: root, [oats]: root })
+    expect(listRowsApart(db, 'taken away with its rows')).toBe('')
+    // Its undo: the row from the rows the step kept, onto lists that no longer hold the ones under it, and those from the edit.
+    const restore: OutlineEdit = { ops: [{ kind: 'restore', blockId: root, placementId: row.placement.id, parentId: HOME, position: row.placement.position }] }
+    const shown = new Map([...window].filter(([key]) => made.under?.has(key) !== true))
+    const back = new Map([...landed(shown, { edit: restore, lists: new Map(), rows: new Map([[row.placement.id, row]]) }), ...(made.under ?? [])].map(([k, v]) => [k, [...v]]))
+    applyOutlineEdit(ctx, restore)
+    expect(trashed()).toEqual({})
+    expect(differences(back, everyList(ctx))).toEqual([])
+    expect(differences(before, everyList(ctx))).toEqual([])
+  })
+
   // A group's heading that reads a renamed node (your answer of 2026-11-20):
   // a value with no place of its own, "Directed by [[Ana]]", heads its group
   // as text, which the window holds as it was until the change set lands.
@@ -1671,7 +1670,7 @@ describe('a configuration row at the key', () => {
     // 0xc0f1 fell short of the tag-split count. (0xc10c too, and found a difference after a refused move until backlog
     // #155: a row of a tag's second Template moved into the first.)
     const random = seeded(0xc112)
-    const { ops, at, pick } = walkOps(ctx, random)
+    const { ops, at, pick } = walkOps(ctx, random, { restores: false })
     const kindOf = (id: string | null) => (id === null ? null : ((db.prepare('SELECT kind FROM blocks WHERE id = ?').pluck().get(id) as string | null | undefined) ?? null))
     // A container has one place: the row above it in every list that shows it.
     const parentOf = (id: string) => (db.prepare('SELECT parent_id FROM placements WHERE block_id = ? ORDER BY rowid LIMIT 1').pluck().get(id) as string | null | undefined) ?? null

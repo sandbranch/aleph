@@ -10,7 +10,7 @@
 // the index and `.aleph/cover-positions.json`, and Cancel, Esc or a press
 // outside put it back at once.
 
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -98,6 +98,20 @@ async function dropOn(page: Page, target: Locator, name: string, type: string, b
   )
 }
 
+/** The folders of pictures the tests made, removed after each test. */
+const madePictures: string[] = []
+
+/** A folder for a test's pictures in the system's temp folder. */
+function picturesFolder(): string {
+  const folder = mkdtempSync(join(tmpdir(), 'aleph-covers-'))
+  madePictures.push(folder)
+  return folder
+}
+
+test.afterEach(() => {
+  for (const folder of madePictures.splice(0)) rmSync(folder, { recursive: true, force: true })
+})
+
 async function openPage(page: Page, id: string, title: string): Promise<void> {
   await mainRow(page, id).locator('.outline-item-bullet').first().dblclick()
   await expect(main(page).locator('.hoist-title')).toHaveText([title])
@@ -107,7 +121,7 @@ test('a cover from the file chooser opens above the title across the main column
   const ws = await launchWith(ORG)
   const { page } = ws
   try {
-    const pictures = mkdtempSync(join(tmpdir(), 'aleph-covers-'))
+    const pictures = picturesFolder()
     const dawn = join(pictures, 'dawn.png')
     const ridge = join(pictures, 'ridge.png')
     writeFileSync(dawn, Buffer.from(await gradient(page, '#f4a259', '#5b8e7d'), 'base64'))
@@ -262,7 +276,7 @@ test('an image dropped on the title sets the cover and one on the band replaces 
     await page.keyboard.type('Remove cover')
     await page.getByRole('dialog', { name: 'Actions' }).locator('.palette-item', { hasText: 'Remove cover' }).first().click()
     await expect(band(page)).toHaveCount(0)
-    const pictures = mkdtempSync(join(tmpdir(), 'aleph-covers-'))
+    const pictures = picturesFolder()
     const dawn = join(pictures, 'dawn.png')
     writeFileSync(dawn, Buffer.from(await gradient(page, '#f4a259', '#5b8e7d'), 'base64'))
     await chooserAnswers(ws, [dawn])
@@ -306,7 +320,7 @@ test('Reposition drags the picture and Save position keeps its place across a re
   const ws = await launchWith(ORG)
   let page = ws.page
   try {
-    const pictures = mkdtempSync(join(tmpdir(), 'aleph-covers-'))
+    const pictures = picturesFolder()
     const dawn = join(pictures, 'dawn.png')
     writeFileSync(dawn, Buffer.from(await gradient(page, '#f4a259', '#5b8e7d'), 'base64'))
     await gotoSection(page, 'Notebook')
@@ -384,6 +398,44 @@ test('Reposition drags the picture and Save position keeps its place across a re
     if ((await main(page).locator('.hoist-title').count()) === 0) await openPage(page, TRIP, 'Trip plans')
     await expect(picture(page)).toHaveCSS('opacity', '1')
     expect(await shownAt(page)).toBeCloseTo(down, 0)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('a past version shows its cover with no tools, and today’s page has them again', async () => {
+  const ws = await launchWith(ORG)
+  let { page } = ws
+  try {
+    const dawn = join(picturesFolder(), 'dawn.png')
+    writeFileSync(dawn, Buffer.from(await gradient(page, '#f4a259', '#5b8e7d'), 'base64'))
+    await gotoSection(page, 'Notebook')
+    await openPage(page, TRIP, 'Trip plans')
+    await chooserAnswers(ws, [dawn])
+    await main(page).locator('.hoist-title-wrapper').hover()
+    await main(page).locator('.page-add-cover').click()
+    await expect.poll(() => drawerOf(ws, TRIP)).toContain(':COVER: [[file:assets/dawn.png]]')
+    await page.waitForTimeout(1_500)
+    // The quit commits the version.
+    page = await ws.relaunch()
+    await expect(main(page).locator('.hoist-title')).toHaveText(['Trip plans'])
+    await expect(band(page).locator('.page-cover-tools')).toHaveCount(1)
+    await expect(main(page).locator('.page-add-icon')).toHaveCount(1)
+
+    await main(page).locator('.hoist-title').click({ button: 'right' })
+    await page.locator('.block-context-menu-item', { hasText: 'History' }).click()
+    await expect(page.locator('.history-bar')).toBeVisible()
+    // The page is drawn again from the version: once it stands, its cover is there and offers nothing.
+    await page.waitForTimeout(500)
+    await expect(picture(page)).toBeVisible()
+    await expect(band(page).locator('.page-cover-tools')).toHaveCount(0)
+    await expect(main(page).locator('[data-cover-drop]')).toHaveCount(0)
+    await expect(main(page).locator('.page-add-icon')).toHaveCount(0)
+
+    await page.locator('.history-bar .btn', { hasText: 'Close' }).click()
+    await expect(page.locator('.history-bar')).toHaveCount(0)
+    await expect(band(page).locator('.page-cover-tools')).toHaveCount(1)
+    await expect(main(page).locator('.page-add-icon')).toHaveCount(1)
   } finally {
     await ws.close()
   }

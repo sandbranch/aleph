@@ -127,7 +127,7 @@
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-leading);
   letter-spacing: var(--type-caption-tracking);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .map-credit-link {
@@ -279,7 +279,7 @@
 }
 
 .map-places-here-count {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
   font-variant-numeric: tabular-nums;
 }
@@ -336,7 +336,7 @@
 }
 
 .map-search-meta {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
   line-height: var(--type-caption-leading);
 }
@@ -399,7 +399,7 @@
 
 .map-world-meta {
   margin-bottom: var(--space-4);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
 }
 

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { DEFAULT_WORKSPACE_SETTINGS, numbersFor, present, TEMPLATE_KIND, type CopyRowsRequest, type PasteTarget, type RowsClipboardPayload } from '@aleph/shared'
+import { DEFAULT_WORKSPACE_SETTINGS, formatOrgLink, linkPieces, numbersFor, present, TEMPLATE_KIND, type CopyRowsRequest, type PasteTarget, type RowsClipboardPayload } from '@aleph/shared'
 import { writeSettingsToIndex } from '../workspace-settings.js'
 import { openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
@@ -254,6 +254,17 @@ describe('a paste of text from outside', () => {
     withCtx(ctx => {
       paste(ctx, null, endOfPlans, '* see [[id:ff000000-0000-4000-a000-0000000000ff][Ghost]] now\n* and [[id:' + JOSE + '][José]]\n')
       expect(contents(ctx, PLANS)).toEqual(['first', 'see Ghost now', `and [[id:${JOSE}][José]]`])
+    })
+  })
+
+  // Backlog #1850: the label becomes text that reads as the label did, its markers as written.
+  it('turns a link to a node this workspace lacks into text that reads as its label, whatever its markers', () => {
+    withCtx(ctx => {
+      const labels = ['a *starred* word', 'C++ vs +C+', '=IF(x="203";1;0)', 'a `tick` pair', 'Q1 [*draft*]', '[[=x=]]']
+      const ghost = (i: number) => `ff000000-0000-4000-a000-0000000001${String(i).padStart(2, '0')}`
+      paste(ctx, null, endOfPlans, labels.map((label, i) => `* see ${formatOrgLink(ghost(i), label)} now\n`).join(''))
+      const pasted = contents(ctx, PLANS).slice(1)
+      expect(pasted.map(text => linkPieces(text))).toEqual(labels.map(label => [{ kind: 'text', text: `see ${label} now`, em: [] }]))
     })
   })
 

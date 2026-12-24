@@ -90,6 +90,8 @@ export const ACTION_CATALOG: readonly CatalogAction[] = [
   { id: 'app.palette', name: 'Command palette', group: 'App', keys: 'Mod+K' },
   { id: 'app.settings', name: 'Settings', group: 'App', keys: 'Mod+,', fixed: true },
   { id: 'app.sidebar', name: 'Show or hide the sidebar', group: 'App' },
+  // No key of its own: the person gives it one (docs/plans/writing-mode.md).
+  { id: 'app.writing-mode', name: 'Writing mode', group: 'App' },
   { id: 'app.new-tab', name: 'New tab', group: 'App', keys: 'Mod+T', fixed: true },
   { id: 'app.new-window', name: 'New window', group: 'App', keys: 'Mod+Shift+N', fixed: true },
   { id: 'app.select-all', name: 'Select all', group: 'App', keys: 'Mod+A', fixed: true },

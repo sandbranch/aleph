@@ -36,7 +36,7 @@ import { holdFilterRow, listFilterCounts, ListFilters } from './list-filter.js'
 import { readChildrenWindow } from './list-window.js'
 import { fileIfUnplaced, libraryOrphans } from './library-filing.js'
 import { positionAfterLast } from './positions.js'
-import { compileQuery, matchBlocks } from './search.js'
+import { compileQuery, matchBlocks, setBlockKind } from './search.js'
 import { TrashHeldWatch } from './trash-held.js'
 import { getBlockView, setBlockView } from './views.js'
 
@@ -81,6 +81,31 @@ describe('a filtered list', () => {
     expect(readChildrenWindow(ctx, { parentId: HOME, at: { index: 0 }, count: 50 }).rows.length).toBeGreaterThan(1)
   })
 
+  it("reads a list named on screen under its own filter, else the one above it, and a search node's under none of its own", async () => {
+    const filters = new ListFilters()
+    const ctx: Ctx = { db, requestOrgSync: () => {}, filters }
+    const read = (parentId: string, within?: string) =>
+      readChildrenWindow(ctx, { parentId, at: { index: 0 }, count: 50, ...(within === undefined ? {} : { within }) }).rows.map((r) => r.block.id)
+    const whole = read(STEP)
+    // A list with no filter, named as its own: every row (U4, drift 5).
+    expect(read(STEP, STEP)).toEqual(whole)
+    filterOn(ctx, HOME, { kind: 'text', text: 'step' })
+    filterOn(ctx, STEP, { kind: 'text', text: 'detail' })
+    await filters.ready(ctx, HOME)
+    await filters.ready(ctx, STEP)
+    // Its own filter, named as its own or under Home's.
+    expect(read(STEP, STEP)).toEqual([DETAIL])
+    expect(read(STEP, HOME)).toEqual([DETAIL])
+    // A read that names no list takes no filter: a count, a day's rows.
+    expect(read(STEP)).toEqual(whole)
+    const search = createBlock(ctx, 'Searching', null, HOME, positionAfterLast(db, HOME)).block.id
+    setBlockKind(ctx, search, 'search')
+    createBlock(ctx, 'A row of its own', null, search, positionAfterLast(db, search))
+    filterOn(ctx, search, { kind: 'text', text: 'nothing like it' })
+    await filters.ready(ctx, search)
+    expect(read(search, search)).toHaveLength(1)
+  })
+
   it('keeps the row you type in until you leave it', async () => {
     const notified: Array<Array<string | null>> = []
     const filters = new ListFilters((lists) => notified.push([...lists]))
@@ -105,6 +130,38 @@ describe('a filtered list', () => {
     filters.hold(ctx, HOME, null)
     expect(present(filters.get(HOME)).shown.size).toBe(0)
     expect(notified.at(-1)).toContain(STEP)
+  })
+})
+
+describe('a filtered list under a clause on the edited time', () => {
+  it('takes a row whose edited time alone moved, in and out of the list (backlog #1910)', async () => {
+    const filters = new ListFilters()
+    const ctx: Ctx = { db, requestOrgSync: () => {}, filters }
+    const writer = new OrgWriter(db)
+    writer.install()
+    const changes = new ChangeSets(db)
+    changes.install()
+    const setTime = (at: number) => { db.prepare('UPDATE blocks SET updated_at = ? WHERE id = ?').run(at, DETAIL) }
+    // Every row but this one was edited just now, so only it is before 2010.
+    setTime(1000)
+    filterOn(ctx, HOME, { kind: 'time', field: 'edited', op: 'before', date: '2010-01-01' })
+    changes.drain()
+    const shown = () => present(filters.get(HOME)).shown.has(placementOf(DETAIL))
+    expect(present(await filters.ready(ctx, HOME)).shown.has(placementOf(DETAIL))).toBe(true)
+    // Its time moves to now: the change set names it in `edited` alone, and the filter lets it go.
+    setTime(Date.now())
+    const out = present(changes.drain())
+    expect(out.edited?.map(([id]) => id)).toEqual([DETAIL])
+    expect(out.blocks).not.toContain(DETAIL)
+    filters.take(ctx, out)
+    expect(shown()).toBe(false)
+    expect(out.lists).toContain(HOME)
+    // And back: it joins the list again.
+    setTime(1000)
+    const back = present(changes.drain())
+    filters.take(ctx, back)
+    expect(shown()).toBe(true)
+    expect(back.lists).toContain(HOME)
   })
 })
 

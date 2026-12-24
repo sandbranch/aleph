@@ -12,15 +12,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { expect, test, type Page } from '@playwright/test'
-import { gotoSection, launchWith, workspaceText } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn, workspaceText } from './workspace.js'
 import { present } from '@aleph/shared'
 import { madeAt } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EB6).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const { drawer } = madeAt('[2026-11-16 Mon 09:00]')
 const PIXEL = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
@@ -40,11 +38,12 @@ document.body.style.overflow = 'hidden'</script></body></html>`
 // the file and send it to the page's server, and a stylesheet and an image
 // that name it. The live window runs them as a browser does, where no file
 // can be read; the copy must carry none of them, nor the file.
-const SECRET_DIR = mkdtempSync(join(tmpdir(), 'aleph-keep-secret-'))
-const SECRET = join(SECRET_DIR, 'secret.css')
+// The folder is made in `beforeAll` and removed in `afterAll`: made at the
+// top of the file, every load of it (the runner's listing, each worker)
+// would make one that only the worker that ran the tests removed.
 const SECRET_TEXT = '.secret-the-page-must-not-keep { color: red }'
-writeFileSync(SECRET, SECRET_TEXT)
-const secretUrl = pathToFileURL(SECRET).href
+let SECRET_DIR = ''
+let secretUrl = ''
 const leaks: string[] = []
 const LEAK = (origin: string) =>
   `var x=new XMLHttpRequest();x.onload=function(){new Image().src='${origin}/leak?'+encodeURIComponent(x.responseText)};x.open('GET','${secretUrl}');x.send()`
@@ -64,6 +63,10 @@ let server: Server
 let base = ''
 
 test.beforeAll(async () => {
+  SECRET_DIR = mkdtempSync(join(tmpdir(), 'aleph-keep-secret-'))
+  const secret = join(SECRET_DIR, 'secret.css')
+  writeFileSync(secret, SECRET_TEXT)
+  secretUrl = pathToFileURL(secret).href
   server = createServer((req, res) => {
     if (req.url?.startsWith('/leak') === true) {
       leaks.push(decodeURIComponent(req.url.slice('/leak?'.length)))
@@ -116,17 +119,24 @@ const linkBar = (page: Page) => page.locator('.floating-toolbar[aria-label="Link
 
 test('a page kept from its link: the article as rows in the Library, a copy with its image and no script, shown through the link, one undo', async () => {
   const url = `${base}/article.html`
-  const ws = await launchWith(`* Root
+  const ws = await launch(
+    `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** ${url}
-${drawer('kp000000-0000-4000-a000-000000000001')}`, { env: { ALEPH_ARCHIVE_URL: base } })
+${drawer('kp000000-0000-4000-a000-000000000001')}`,
+    { env: { ALEPH_ARCHIVE_URL: base } },
+  )
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
     // Keep page is the link's toolbar's (docs/plans/web-link-pill.md), a card under the row or none.
     await page.locator('.block-editor-input .auto-link').first().click()
     await expect(linkBar(page).locator('button')).toHaveCount(5)
-    expect(await linkBar(page).locator('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')))).toEqual(['Open link', 'Copy address', 'Keep page', 'Show preview', 'Edit link'])
+    expect(
+      await linkBar(page)
+        .locator('button')
+        .evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
+    ).toEqual(['Open link', 'Copy address', 'Keep page', 'Show preview', 'Edit link'])
     await linkBar(page).locator('[data-action="link.keep"]').click()
     const panel = page.locator('.web-embed-keep-panel')
     const archive = panel.getByLabel('Send to the Wayback Machine')
@@ -141,7 +151,10 @@ ${drawer('kp000000-0000-4000-a000-000000000001')}`, { env: { ALEPH_ARCHIVE_URL: 
     // Every chosen part's line from then on, and the page's (the Inbox of 2026-11-17).
     await expect(panel.locator('.web-embed-keep-line .web-embed-keep-part-name')).toHaveText(['Article', 'Local copy', 'Picture', 'Wayback Machine', 'Page'])
     // The archived address opens from its line (the Inbox of 2026-11-17).
-    await expect(panel.locator('.web-embed-keep-line', { hasText: 'Wayback Machine' }).locator('.web-embed-keep-open')).toHaveAttribute('title', `${base}/web/2026/${url}`)
+    await expect(panel.locator('.web-embed-keep-line', { hasText: 'Wayback Machine' }).locator('.web-embed-keep-open')).toHaveAttribute(
+      'title',
+      `${base}/web/2026/${url}`,
+    )
     await expect(panel.locator('.web-embed-keep-line', { hasText: 'Article' })).toContainText(/done · \d+ rows/)
     await expect(panel.locator('.web-embed-keep-line', { hasText: 'Page' })).toContainText('done · kept in the Library')
     await expect(panel.locator('.web-embed-keep-line', { hasText: 'Local copy' })).toContainText('MB')
@@ -189,7 +202,10 @@ ${drawer('kp000000-0000-4000-a000-000000000001')}`, { env: { ALEPH_ARCHIVE_URL: 
     expect(workspaceText(ws.dir)).not.toContain('We use cookies')
     // Its fields show their values as it opens, with no reload: the address and the day it was kept.
     const field = (name: string) =>
-      page.locator('.property-table-row').filter({ has: page.locator('.property-table-key .clone-pill', { hasText: new RegExp(`^${name}$`) }) }).first()
+      page
+        .locator('.property-table-row')
+        .filter({ has: page.locator('.property-table-key .clone-pill', { hasText: new RegExp(`^${name}$`) }) })
+        .first()
     await expect(field('Address').locator('.property-field-values')).toContainText(url)
     await expect(field('Kept').locator('.property-field-values')).toContainText(/\d/)
     // The copy and the picture in their own fields, each a file chip named by
@@ -235,7 +251,7 @@ ${drawer('kp000000-0000-4000-a000-000000000001')}`, { env: { ALEPH_ARCHIVE_URL: 
 test('a kept address shows its page through its link, text around the link or none, and today’s version is kept beside it', async () => {
   const url = `${base}/article.html`
   const ROW = 'kp000000-0000-4000-a000-000000000003'
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** ${url}
 ${drawer(ROW)}`)
@@ -263,7 +279,11 @@ ${drawer(ROW)}`)
     const pageButton = linkBar(page).locator('[data-action="link.page"]')
     await expect(pageButton).toHaveAttribute('aria-label', 'Hide page')
     await expect(pageButton).toHaveAttribute('aria-pressed', 'true')
-    expect(await linkBar(page).locator('button').evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label')))).toEqual(['Open link', 'Copy address', 'Hide page', 'Show preview', 'Edit link'])
+    expect(
+      await linkBar(page)
+        .locator('button')
+        .evaluateAll((bs) => bs.map((b) => b.getAttribute('aria-label'))),
+    ).toEqual(['Open link', 'Copy address', 'Hide page', 'Show preview', 'Edit link'])
     await pageButton.click()
     await expect(portal).toHaveCount(0)
     // Alt+click on the link shows it too, as on a link to a node.
@@ -294,7 +314,7 @@ ${drawer(ROW)}`)
     const again = page.locator('.web-embed-keep-panel')
     await again.getByRole('button', { name: 'Keep' }).click()
     await expect(again.locator('.web-embed-keep-line', { hasText: 'Page' })).toContainText('done · kept in the Library')
-    const d = new Date()
+    const d = new Date(NOW)
     const months = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
     const dated = `On keeping pages (${d.getDate()} ${String(months[d.getMonth()])} ${d.getFullYear()})`
     await expect.poll(() => workspaceText(ws.dir)).toContain(dated)
@@ -310,7 +330,7 @@ ${drawer(ROW)}`)
 test('a page kept as a copy runs none of its code in the fold and keeps no file of the Mac', async () => {
   const url = `${base}/hostile.html`
   leaks.length = 0
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** ${url}
 ${drawer('kp000000-0000-4000-a000-000000000005')}`)
@@ -347,6 +367,45 @@ ${drawer('kp000000-0000-4000-a000-000000000005')}`)
     // No handler or frame read the file and sent it on, in either window.
     await page.waitForTimeout(500)
     expect(leaks.filter((l) => l.includes('secret-the-page-must-not-keep'))).toEqual([])
+  } finally {
+    await ws.close()
+  }
+})
+
+// A web link in a page's title keeps its page too (backlog #75). The title has
+// no place under it to show the page in place, so the toolbar's page button is
+// Open page, which hoists the kept page.
+test('a page kept from a web link in a page title opens from the toolbar’s Open page', async () => {
+  const url = `${base}/article.html`
+  const PAGE = 'kp000000-0000-4000-a000-000000000005'
+  const ws = await launch(`* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** read [[${url}][the article]] now
+${drawer(PAGE)}`)
+  const { page } = ws
+  try {
+    const main = '.app-main:not(.app-main--side)'
+    await gotoSection(page, 'Notebook')
+    await page.locator(`${main} .outline-item-row[data-row-block-id="${PAGE}"] .outline-item-bullet`).first().dblclick()
+    const title = page.locator(`${main} .hoist-title`)
+    await expect(title).toHaveText(['read the article now'])
+    await title.locator('.web-link').click()
+    await linkBar(page).locator('[data-action="link.keep"]').click()
+    await expect(linkBar(page)).toHaveCount(0)
+    const panel = page.locator('.hoist-title-wrapper .web-embed-keep-panel')
+    await expect(panel).toBeVisible()
+    const archive = panel.getByLabel('Send to the Wayback Machine')
+    if (await archive.isChecked()) await archive.uncheck()
+    await panel.getByRole('button', { name: 'Keep' }).click()
+    await expect(panel.locator('.web-embed-keep-line', { hasText: 'Page' })).toContainText('done · kept in the Library')
+    await panel.getByRole('button', { name: 'Done' }).click()
+    await expect(panel).toHaveCount(0)
+
+    // The next press offers Open page, not Show page, and it opens the kept page.
+    await title.locator('.web-link').click()
+    await expect(linkBar(page).locator('[data-action="link.page"]')).toHaveCount(0)
+    await linkBar(page).locator('[data-action="link.open-page"]').click()
+    await expect(page.locator(`${main} .hoist-title`)).toHaveText(['On keeping pages'])
   } finally {
     await ws.close()
   }

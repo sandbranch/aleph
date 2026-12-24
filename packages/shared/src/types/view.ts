@@ -181,6 +181,23 @@ export function isNoView(view: BlockView | null | undefined): boolean {
 }
 
 /**
+ * Whether a change of a list's view lets its rows travel on the row spring
+ * (design-system motion rule 2): a new order or grouping moves the rows the
+ * list keeps, as an edit does. A change of which rows show (the filter,
+ * Completed) puts the rows in place, and so does every other setting, since
+ * it moves no row (D125, D134).
+ */
+export function viewChangeTravels(before: BlockView | null | undefined, after: BlockView | null | undefined): boolean {
+  const was = before ?? NO_VIEW
+  const now = after ?? NO_VIEW
+  if (formatViewWhere(was.where) !== formatViewWhere(now.where) || was.hideDone !== now.hideDone) return false
+  const sameSort = was.sort === null || now.sort === null
+    ? was.sort === now.sort
+    : was.sort.by === now.sort.by && was.sort.propertyId === now.sort.propertyId && was.sort.desc === now.sort.desc
+  return !sameSort || was.groupPropertyId !== now.groupPropertyId
+}
+
+/**
  * The Library's view at rest: Created, newest first, which a load gives it
  * (EA12c). Its View button shows no dot on it, and Clear brings it back
  * (your answer of 2026-11-13).

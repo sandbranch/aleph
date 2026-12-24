@@ -9,14 +9,15 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { dayBlockId, present } from '@aleph/shared'
-import { fileHolding, gotoSection, launchWith, workspaceText } from './workspace.js'
+import { fileHolding, gotoSection, launchOn, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
 import { editorWithText } from './rows.js'
 import { chooseDayTag } from './day-tag.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -29,13 +30,13 @@ const TOMORROW = 'cd000000-0000-4000-a000-000000000003'
 
 /** Today's day, by its id. */
 function today(): string {
-  const d = new Date()
+  const d = new Date(NOW)
   return dayBlockId(d.getFullYear(), d.getMonth() + 1, d.getDate())
 }
 
 /** A datetree holding one row today. */
 function calendar(): string {
-  const d = new Date()
+  const d = new Date(NOW)
   const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${present(DAYS[d.getDay()])}`
   return `*** ${d.getFullYear()}\n**** ${d.getFullYear()}-${pad(d.getMonth() + 1)} ${present(MONTHS[d.getMonth()])}\n***** ${day}\n****** written today\n`
 }
@@ -58,7 +59,7 @@ ${drawer('00000000-0000-0000-0000-000000000005')}`
 const rowTexts = (page: Page) => page.locator('.app-main .outline-item-row .block-editor-input').allInnerTexts()
 
 test('a day draws its tag’s Template rows, writes none, and makes a copy of the row you type in as one undo step', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   let page = ws.page
   try {
     await gotoSection(page, 'Calendar')
@@ -113,7 +114,7 @@ test('a day draws its tag’s Template rows, writes none, and makes a copy of th
 })
 
 test('a drawn row takes Enter, a tick and a delete: each writes the day, and the deleted row stays out', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   let page = ws.page
   try {
     await gotoSection(page, 'Calendar')
@@ -176,7 +177,7 @@ test('a drawn row takes Enter, a tick and a delete: each writes the day, and the
 })
 
 test('opening a drawn row makes its copy first: the page has a block to show', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const page = ws.page
   try {
     await gotoSection(page, 'Calendar')
@@ -199,7 +200,7 @@ test('opening a drawn row makes its copy first: the page has a block to show', a
 })
 
 test('a deleted drawn row comes back with undo, drawn again, and the file as it was', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const page = ws.page
   try {
     await gotoSection(page, 'Calendar')
@@ -232,7 +233,7 @@ const ORG_WITH_SEARCH = ORG.replace('*** a home row\n', '*** a home row\n*** Cal
 )
 
 test('a search in the day’s Template is drawn, lists its results while the day shows, and becomes the day’s own when changed', async () => {
-  const ws = await launchWith(ORG_WITH_SEARCH)
+  const ws = await launch(ORG_WITH_SEARCH)
   const page = ws.page
   try {
     await gotoSection(page, 'Calendar')

@@ -1,11 +1,18 @@
 import { dayBlockId, monthBlockId, present } from '@aleph/shared'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { scanHeadings } from './cut.js'
 import { parse } from './parse.js'
 import { readInPart } from './part.js'
 import { seeded } from '../test-support/org-tests.js'
+
+// The parser as it is, its calls counted: the read in part parses a heading
+// only when its shape leaves no other way to know it (backlog #1974).
+vi.mock('./parse.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('./parse.js')>()
+  return { ...real, parse: vi.fn(real.parse) }
+})
 
 const row = (stars: number, id: string, text: string, more = '') => `${'*'.repeat(stars)} ${text}\n:PROPERTIES:\n:ID: ${id}\n:END:\n${more}`
 const page = (id: string, rows: number) => row(1, id, `Page ${id}`) + Array.from({ length: rows }, (_, i) => row(2, `${id}-${i}`, `row ${i} of ${id}`) + row(3, `${id}-${i}-a`, 'under it')).join('')
@@ -85,6 +92,26 @@ describe('a changed file read in part (EA15b part 4)', () => {
       held(before, part.before)
       held(after, part.after)
     }
+  })
+
+  // A Library month holds a Properties outline under thousands of its
+  // headings. Each one parsed, on both sides, took a live reload of the
+  // grown budget workspace's largest month from 13 to 60 ms (backlog #1974):
+  // one written as Aleph writes it is known by its drawer alone.
+  it('parses no Properties outline written as Aleph writes one', () => {
+    const outline = (id: string, word: string) =>
+      `${row(1, id, `Page ${id}`)}** Properties\n:PROPERTIES:\n:KIND: properties\n:CREATED: [2026-01-02 Fri 10:00]\n:END:\n*** mood\n**** ${word}\n${row(2, `${id}-r`, 'a row')}`
+    const text = (word: string) => Array.from({ length: 50 }, (_, i) => outline(`p${i}`, i === 7 ? word : 'calm')).join('')
+    const before = text('calm')
+    const after = text('tense')
+    const counted = vi.mocked(parse)
+    counted.mockClear()
+    const part = readInPart(before, after)
+    expect(counted).not.toHaveBeenCalled()
+    const page7 = (t: string) => present(parse(t, 'UTC').find(b => b.id === 'p7'))
+    expect(page7(part.after).properties).toEqual([['mood', 'tense']])
+    expect(page7(part.before).properties).toEqual([['mood', 'calm']])
+    held(after, part.after)
   })
 
   it('keeps nothing of two texts that are alike', () => {

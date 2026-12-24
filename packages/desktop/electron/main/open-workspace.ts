@@ -33,7 +33,7 @@ import type { Database } from 'better-sqlite3'
 import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { HOME_FILE, joinFolder, namedByLayout } from '@aleph/org'
-import { CLOUD_ONLY_CODE, ONLINE_ONLY_CODE, present } from '@aleph/shared'
+import { CLOUD_ONLY_CODE, ONLINE_ONLY_CODE, present, now as clockNow } from '@aleph/shared'
 import { DB_FILENAME, INDEX_VERSION, IndexVersionMismatch, openDatabase, removeIndex } from './db/index.js'
 import { BASELINE_VERSION } from './db/schema.js'
 import { DocumentTriggers } from './document/triggers.js'
@@ -105,6 +105,7 @@ import {
   withChanges,
   withOnlineOnly,
   writeOrgFiles,
+  type FileMark,
   type FolderChanges,
   type FolderListing,
   type FolderTexts,
@@ -340,6 +341,8 @@ interface KeptRun {
   state: OrgFileState | null
   readonly records: ReturnType<typeof readOrgFileRecords>
   readonly changed: ReturnType<typeof changedFiles>
+  /** What each changed file's written mark says (#1845). */
+  readonly marks: ReadonlyMap<string, FileMark>
   readonly heldChanged: boolean
   trashLeft: boolean
   matches: boolean
@@ -353,7 +356,7 @@ type Listed = { ok: true; listing: FolderListing } | { ok: false; error: unknown
 /** Open the index in `dir` for the workspace folder `folder`. */
 export function openWorkspaceIndex(dir: string, folder: string, opts: OpenOptions): OpenedWorkspace {
   const start = performance.now()
-  const now = opts.now ?? Date.now
+  const now = opts.now ?? clockNow
   const staging = orgWriteStaging(dir)
   const copies = new LastWritten(lastWrittenDir(dir))
   const hold = opts.named?.leave === true
@@ -460,7 +463,8 @@ function catchUpKept(run: OpenRun, kept: Database): OpenedWorkspace | null {
   const state = readOrgFileState(kept)
   const records = readOrgFileRecords(kept)
   // The files whose text differs from what the index recorded, read; those that won't read are unread (#1345), and so is one whose bytes a sync service keeps online only, which a read here would download (#1399).
-  const changed = changedFiles(folder, records, namedByLayout, withOnlineOnly(folder, run.listing, () => records, namedByLayout), undefined, undefined, undefined, unread)
+  const marks = new Map<string, FileMark>()
+  const changed = changedFiles(folder, records, namedByLayout, withOnlineOnly(folder, run.listing, () => records, namedByLayout), undefined, undefined, undefined, unread, marks)
   for (const [key, code] of unread) {
     console.error(
       `[startup] ${key === '' ? 'the workspace folder' : key} could not be read (${code}): its rows stay as the index holds them, and the session reads it again`,
@@ -468,7 +472,7 @@ function catchUpKept(run: OpenRun, kept: Database): OpenedWorkspace | null {
   }
   // A file held back that changed outside Aleph: the index holds an edit the files lack, and the file wins through a rebuild.
   const heldChanged = !run.hold && changed.size > 0 && readAheadIfAny(kept).some(path => changed.has(path))
-  const k: KeptRun = { kept, state, records, changed, heldChanged, trashLeft: false, matches: false, path: 'kept', serves: false, version: opts.loadVersion }
+  const k: KeptRun = { kept, state, records, changed, marks, heldChanged, trashLeft: false, matches: false, path: 'kept', serves: false, version: opts.loadVersion }
   adoptNamed(run, k)
   // What Aleph last wrote to each file, kept beside the index: a file
   // still as Aleph wrote it gives its copy when the copy is missing.
@@ -489,8 +493,9 @@ function catchUpKept(run: OpenRun, kept: Database): OpenedWorkspace | null {
 }
 
 /**
- * Those another computer wrote, recorded as written; with another writing
- * now, those changed outside Aleph left to it (EA13b).
+ * Those another computer wrote, recorded as written: named by a writer, or
+ * by their written mark (#1845); with another writing now, those changed
+ * outside Aleph left to it (EA13b).
  */
 function adoptNamed(run: OpenRun, k: KeptRun): void {
   const { named } = run.opts
@@ -502,20 +507,51 @@ function adoptNamed(run: OpenRun, k: KeptRun): void {
 type Named = NonNullable<OpenOptions['named']>
 
 function adoptFiles(run: OpenRun, k: KeptRun, named: Named): void {
-  const { kept, changed, records } = k
-  const found = new Map<string, OrgFileRecord>()
-  const gone: string[] = []
+  const { kept, changed } = k
+  const taken: Taken = { found: new Map(), gone: [] }
+  /** Those adopted by their mark alone: their rows come by the writer's log, and the index may render them otherwise. */
+  const marked = new Map<string, string>()
   for (const [path, text] of [...changed]) {
-    if (named.file(path, text === null ? null : blobId(text))) {
-      if (text === null) gone.push(path)
-      else found.set(path, recordOf(run.folder, path, text))
-      run.copies.write(new Map([[path, text]]))
-      records.delete(path)
-      if (text !== null) records.set(path, present(found.get(path)))
-      changed.delete(path)
-    } else if (named.leave) changed.delete(path)
+    const by = adoptedBy(k, named, path, text)
+    if (by === null) {
+      if (named.leave) changed.delete(path)
+      continue
+    }
+    if (by === 'mark' && text !== null) marked.set(path, text)
+    adoptOne(run, k, path, text, taken)
   }
-  if (found.size > 0 || gone.length > 0) recordFound(kept, found, gone)
+  if (taken.found.size > 0 || taken.gone.length > 0) recordFound(kept, taken.found, taken.gone)
+  holdBackMarked(kept, marked)
+}
+
+/** The files an open adopts, recorded together. */
+interface Taken {
+  found: Map<string, OrgFileRecord>
+  gone: string[]
+}
+
+/** Why the open adopts a changed file as another Aleph's write: a writer named it, or its mark names its text (#1845); null for neither. */
+function adoptedBy(k: KeptRun, named: Named, path: string, text: string | null): 'name' | 'mark' | null {
+  if (named.file(path, text === null ? null : blobId(text))) return 'name'
+  return text !== null && k.marks.get(path)?.valid === true ? 'mark' : null
+}
+
+/** A file recorded as written: its copy, its record, and no longer a change. */
+function adoptOne(run: OpenRun, k: KeptRun, path: string, text: string | null, taken: Taken): void {
+  if (text === null) taken.gone.push(path)
+  else taken.found.set(path, recordOf(run.folder, path, text))
+  run.copies.write(new Map([[path, text]]))
+  k.records.delete(path)
+  if (text !== null) k.records.set(path, present(taken.found.get(path)))
+  k.changed.delete(path)
+}
+
+/** A file this index renders otherwise, adopted by its mark: the index holds rows the file lacks, written once this computer writes the files. */
+function holdBackMarked(kept: Database, marked: ReadonlyMap<string, string>): void {
+  if (marked.size === 0) return
+  const { files } = renderFolder(kept)
+  const behind = [...marked].filter(([path, text]) => files.get(path) !== text).map(([path]) => path)
+  if (behind.length > 0) holdBack(kept, behind)
 }
 
 function adoptNamedTrash(run: OpenRun, k: KeptRun, named: Named): void {

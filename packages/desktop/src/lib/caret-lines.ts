@@ -79,9 +79,10 @@ function pointRect(node: Node, offset: number): DOMRect | null {
  * before it ends the line above, and the caret is drawn on one of them by
  * what moved it (`useDrawnCaret`): measured by the character after alone, a
  * caret at the end of a row's first line read as on its second, and ↓ left
- * a two-line row from its first line (your Inbox, 2026-10-24).
+ * a two-line row from its first line (your Inbox, 2026-10-24). Writing
+ * mode's typewriter scroll holds this line at its height.
  */
-function caretRect(el: HTMLElement, node: Node, offset: number): DOMRect | null {
+export function caretRect(el: HTMLElement, node: Node, offset: number): DOMRect | null {
   const after = sideRect(node, offset, 'after')
   const before = sideRect(node, offset, 'before')
   if (!after || !before) return after ?? before

@@ -16,13 +16,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { launchWith, type Workspace } from './workspace.js'
 import { elementInk, textInk, type Ink } from './ink.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { madeAt } from '../test-support/org-headings.js'
-
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EC7).
-await awayFromMidnight()
 
 interface FaceMeasures {
   /** How far below its digits' middle the line reads as centred. */
@@ -79,29 +73,6 @@ ${drawer('00000000-0000-0000-0000-000000000008')}** Calendar
 ${drawer('00000000-0000-0000-0000-000000000003')}`
 
 /**
- * Sets the app's clock, the main process's and the page's, to `at`, and
- * loads the page again on it, so a test can stand on a day of its choosing.
- */
-async function setClock(ws: Workspace, at: Date): Promise<void> {
-  await ws.app.evaluate((_electron, time) => {
-    const Real = Date
-    const offset = time - Real.now()
-    const Fake = new Proxy(Real, {
-      construct: (target, args: unknown[], newTarget: new () => object): object => {
-        const made: unknown = Reflect.construct(target, args.length === 0 ? [Real.now() + offset] : args, newTarget)
-        if (!(made instanceof Real)) throw new Error('no date')
-        return made
-      },
-      get: (target, key, receiver): unknown => (key === 'now' ? () => Real.now() + offset : Reflect.get(target, key, receiver)),
-    })
-    Object.defineProperty(globalThis, 'Date', { value: Fake, configurable: true, writable: true })
-  }, at.getTime())
-  await ws.page.clock.setFixedTime(at)
-  await ws.page.reload()
-  await ws.page.waitForSelector('.sidebar-item-label', { timeout: 30_000 })
-}
-
-/**
  * Today's marker against its date, on the title and then on the continuous
  * Calendar's heading, in both themes.
  */
@@ -139,10 +110,12 @@ async function markerOnItsDate(ws: Workspace, day: string): Promise<void> {
   }
 }
 
+// The app's clock starts on the 18th (docs/plans/app-clock.md), so the day's
+// number the marker is read against is fixed.
 test("today's marker stands centred on its date's line, on the page and on the Calendar's heading", async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launchWith(ORG, { now: '2026-03-18T12:00:00' })
   try {
-    await markerOnItsDate(ws, String(new Date().getDate()))
+    await markerOnItsDate(ws, '18')
   } finally {
     await ws.close()
   }
@@ -152,10 +125,8 @@ test("today's marker stands centred on its date's line, on the page and on the C
 // figures, where the heading's marker, centred on its line, read 1px above
 // the ink and 0.85px above the digits' middle (backlog #1371).
 test("today's marker stands centred on its date on the 15th, whose figures' ink sits lowest", async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launchWith(ORG, { now: '2026-03-15T12:00:00' })
   try {
-    const now = new Date()
-    await setClock(ws, new Date(now.getFullYear(), now.getMonth(), 15, 12))
     await expect(ws.page.locator('.section-title')).toContainText('15')
     await markerOnItsDate(ws, '15')
   } finally {

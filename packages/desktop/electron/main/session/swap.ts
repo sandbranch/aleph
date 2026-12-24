@@ -15,10 +15,8 @@ import { ChangeSets } from '../change-sets.js'
 import { carryLocalState, replaceIndex } from '../open-workspace.js'
 import { LOAD_STAMP } from '../org-sync/load-version.js'
 import { holdsBack, readIndexZone, readOrgFileRecords } from '../org-file-state.js'
-import { WorkspaceCopies } from '../workspace-files.js'
-import { TrashFile } from '../workspace-trash.js'
-import { TrashHeldWatch } from '../services/trash-held.js'
 import { ORG_FLUSH_DEBOUNCE_MS, type SessionOpen } from './context.js'
+import { installBesideIndex } from './copies.js'
 
 /** How long the swap of an index built behind the window waits before it asks again whether a large write has ended (EA15b part 3). */
 const SWAP_RETRY_MS = 100
@@ -59,11 +57,7 @@ export function installSwap(s: SessionOpen): void {
     s.changes.install()
     setChangeSource(s.keeping(s.changes))
     s.clearKept()
-    s.copies = new WorkspaceCopies(s.db, s.folder, s.copiesRole, s.placesOf(s.db))
-    s.copies.install()
-    s.trashFile = new TrashFile(s.db, s.folder)
-    s.trashHeld = new TrashHeldWatch(s.db)
-    s.trashHeld.install()
+    installBesideIndex(s)
     // The document reads the new index whole: it was built from the files.
     s.document?.reopened(s.db, intoIndex)
     if (s.current !== null) s.current.ctx = { ...s.current.ctx, db: s.db }

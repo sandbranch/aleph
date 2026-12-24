@@ -7,11 +7,11 @@
 // stays with it through every rename. Which one carries a role is read in
 // `own-role-reads.ts`; this file gives roles.
 
-import { OWN_FIELDS, TAGS_BLOCK_ID, type OwnFieldRole, type OwnTagRole } from '@aleph/shared'
+import { OWN_FIELDS, TAGS_BLOCK_ID, type OwnFieldRole, type OwnTagRole, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { addTag } from './tag-edits.js'
 import { createPropertyDefinition } from './property-definitions.js'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { ownFieldId, ownTagBlock, ownTagName } from './own-role-reads.js'
 
 /**
@@ -38,7 +38,7 @@ export function addOwnTag(ctx: Ctx, blockId: string, role: OwnTagRole): string {
  * loses it. A replace hands it on, and its undo hands it back.
  */
 export function setOwnTagRole(ctx: Ctx, role: OwnTagRole, tagId: string | null): void {
-  const now = nowMs()
+  const now = clockNow()
   ctx.db.transaction(() => {
     const had = statement(
       ctx.db,
@@ -73,6 +73,6 @@ export function ownField(ctx: Ctx, role: OwnFieldRole): string {
 
 /** Gives a tag or a field its role: its drawer gains the line, so it is edited. */
 function setRole(ctx: Ctx, id: string, role: OwnTagRole | OwnFieldRole): void {
-  ctx.db.prepare('UPDATE blocks SET role = ?, updated_at = ? WHERE id = ?').run(role, nowMs(), id)
+  ctx.db.prepare('UPDATE blocks SET role = ?, updated_at = ? WHERE id = ?').run(role, clockNow(), id)
   ctx.requestOrgSync()
 }

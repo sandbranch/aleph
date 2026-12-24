@@ -13,11 +13,12 @@
 // `00` for a month.
 
 import { readDayHeading, readMonthHeading } from './calendar-names.js'
+import { now } from './clock.js'
 
 const hex = (b: number): string => b.toString(16).padStart(2, '0')
 
 /** A new block's id, a UUIDv7 holding `at`, the time it is made. */
-export function newBlockId(at: number = Date.now()): string {
+export function newBlockId(at: number = now()): string {
   const bytes = new Uint8Array(16)
   crypto.getRandomValues(bytes)
   let ms = Math.max(0, Math.floor(Number.isFinite(at) ? at : 0))

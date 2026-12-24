@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readInPart } from '@aleph/org'
+import { readInPart, writtenMarkLine } from '@aleph/org'
 import { runFoundJob, type FoundJob } from './found-job.js'
 import { createGit } from './history/git.js'
 import { blobId } from './org-file-state.js'
@@ -129,5 +129,49 @@ describe('the files changed outside Aleph, read for a reload', () => {
     // Read again against that blob, it is no change.
     const again = runFoundJob({ ...job, label: 'f2', files: [{ path: 'library/2026-10.org', blob: blobId(text), inPart: true }] })
     expect(again.map(f => f.state)).toEqual(['same'])
+  })
+})
+
+describe("a file's written mark, taken off as the jobs process reads it (#1845)", () => {
+  const MONTH = 'library/2026-10.org'
+  const marked = (text: string) => text + writtenMarkLine(blobId(text))
+
+  it('reads as the text without it: its blob, its cut, its text in hand and its staged copy, which holds no mark', () => {
+    const was = month(4)
+    const is = was.replace('Page 2', 'Page two')
+    put(MONTH, was, marked(is))
+    const [found] = runFoundJob({ ...job, files: [{ path: MONTH, blob: blobId(was), inPart: true }] })
+    if (found?.state !== 'found') throw new Error('not found')
+    expect(found.record.blob).toBe(blobId(is))
+    expect(found.part).toEqual(readInPart(was, is, { window: true }))
+    expect(readFileSync(present(found.copy), 'utf8')).toBe(is)
+    const [here] = runFoundJob({ ...job, label: 'f2', here: true, files: [{ path: MONTH, blob: blobId(was), inPart: true }] })
+    expect(here).toMatchObject({ state: 'found', text: is, base: was, copy: null })
+  })
+
+  it('is no change where the file only gained a mark that names its text', () => {
+    const text = month(3)
+    put(MONTH, text, marked(text))
+    const found = runFoundJob({ ...job, files: [{ path: MONTH, blob: blobId(text), inPart: true }] })
+    expect(found).toEqual([{ path: MONTH, state: 'same', record: { blob: blobId(text), size: Buffer.byteLength(marked(text)), mtimeMs: expect.any(Number) as number } }])
+  })
+
+  it('says a changed file is a write of Aleph’s where its mark names its text', () => {
+    const was = month(3)
+    const is = was.replace('Page 1', 'Page one')
+    put(MONTH, was, marked(is))
+    const [found] = runFoundJob({ ...job, files: [{ path: MONTH, blob: blobId(was), inPart: true }] })
+    expect(found).toMatchObject({ state: 'found', mark: { base: blobId(is), valid: true } })
+  })
+
+  it('says a marked file edited after was edited outside Aleph, from the version its mark names', () => {
+    const was = month(3)
+    const is = was.replace('Page 1', 'Page one')
+    put(MONTH, was, `${marked(is)}* Added in Emacs\n`)
+    const [found] = runFoundJob({ ...job, files: [{ path: MONTH, blob: blobId(was), inPart: true }] })
+    if (found?.state !== 'found') throw new Error('not found')
+    expect(found.record.blob).toBe(blobId(`${is}* Added in Emacs\n`))
+    expect(found.mark).toEqual({ base: blobId(is), valid: false })
+    expect(readFileSync(present(found.copy), 'utf8')).toBe(`${is}* Added in Emacs\n`)
   })
 })

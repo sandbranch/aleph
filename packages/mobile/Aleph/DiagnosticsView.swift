@@ -8,8 +8,8 @@ struct DiagnosticsView: View {
 
     var body: some View {
         List {
-            if case .failed(let why) = graph.state {
-                Section { Text(why).foregroundStyle(.red) }
+            if case .failed(let error) = graph.state {
+                Section { Text(ReadWords.sentence(error)).foregroundStyle(.red) }
             }
             if let r = graph.reading {
                 Section("Snapshot") {
@@ -23,9 +23,13 @@ struct DiagnosticsView: View {
                     LabeledContent("Read", value: ms(r.readMs))
                     LabeledContent("Decode", value: ms(r.decodeMs))
                     LabeledContent("Nodes", value: "\(r.snapshot.nodes.count)")
+                    LabeledContent("Reads", value: "\(graph.reads)")
                     LabeledContent("Days", value: "\(r.snapshot.days.count)")
                     if let mb = graph.footprintMB {
                         LabeledContent("Memory", value: String(format: "%.0f MB", mb))
+                    }
+                    if let mb = graph.peakMB {
+                        LabeledContent("Memory at most", value: String(format: "%.0f MB", mb))
                     }
                 }
             }
@@ -54,7 +58,9 @@ struct DiagnosticsView: View {
             }
         }
         .navigationTitle("Diagnostics")
-        .refreshable { await graph.refresh() }
+        .navigationBarTitleDisplayMode(.inline)
+        .staleLine()
+        .refreshable { await graph.refresh(force: true) }
     }
 
     private func ms(_ v: Double) -> String {

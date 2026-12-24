@@ -8,7 +8,7 @@
 // copy alone, which the delete then takes out of the node for good
 // (`:TEMPLATE_DELETED:`).
 
-import { drawnRowMade, listKey, present, type BlockWithPlacement, type DrawnOp, type OutlineOp } from '@aleph/shared'
+import { drawnAroundPlace, drawnRowMade, listKey, present, type BlockWithPlacement, type DrawnOp, type OutlineOp, now } from '@aleph/shared'
 import { anyDrawn, drawnEntry, drawnUnder, type DrawnEntry } from '../lib/drawn-rows.js'
 import { bridgeLandEdit, bridgeSettleEdit, bridgeShownList } from './data-version-bridge.js'
 import { historyStore } from './history/history-store.js'
@@ -56,11 +56,10 @@ function gather(): { add: (e: DrawnEntry, above: boolean) => void; placed: (pare
   // A row put above a drawn row: the drawn rows before its place, and the
   // one right after it, so the row stays where it was put between them. A
   // row put below every drawn row makes none: they keep their place above.
+  // A connection's write follows the same rule (`drawnAroundPlace`).
   const placed = (parentId: string | null, position: string): void => {
     if (parentId === null) return
-    const siblings = drawnUnder(parentId).filter(waits)
-    const next = siblings.findIndex((s) => s.row.placement.position >= position)
-    for (const sibling of next === -1 ? [] : siblings.slice(0, next + 1)) add(sibling, false)
+    for (const sibling of drawnAroundPlace(drawnUnder(parentId).filter(waits), position)) add(sibling, false)
   }
   return { add, placed, out }
 }
@@ -141,7 +140,7 @@ function needed(named: Iterable<Named>, at: number): DrawnAhead | null {
  * The drawn ops `ops` need ahead of them: null when they name no drawn row,
  * which with no row drawn in the window is known at once.
  */
-export function drawnAhead(ops: readonly OutlineOp[], at: number = Date.now()): DrawnAhead | null {
+export function drawnAhead(ops: readonly OutlineOp[], at: number = now()): DrawnAhead | null {
   return anyDrawn() ? needed(ops.map(namedBy), at) : null
 }
 
@@ -176,7 +175,7 @@ export async function makeDrawn(ids: Iterable<string>, how: Making = {}): Promis
 function aheadFor(ids: Iterable<string>, how: Making): DrawnAhead | null {
   if (!anyDrawn()) return null
   const places = how.places ?? []
-  return needed([how.alone === true ? { ids: [], alone: ids, places } : { ids, places }], Date.now())
+  return needed([how.alone === true ? { ids: [], alone: ids, places } : { ids, places }], now())
 }
 
 /** The copies landed at the key, recorded and sent: resolved once the main process holds them. */

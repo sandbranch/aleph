@@ -7,16 +7,10 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { madeAt } from '../test-support/org-headings.js'
 import { rowWithText } from './rows.js'
 import { textInk } from './ink.js'
 import { present } from '@aleph/shared'
-
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
 
 const STAMP = '[2026-10-08 Thu 09:00]'
 const { drawer } = madeAt(STAMP, STAMP)
@@ -132,6 +126,49 @@ test('a page as it was, read-only, and Restore inside it', async () => {
 // A row left is a version (the answer, 2026-10-18): two rows edited one
 // after the other are two versions, there as soon as History opens, with no
 // quit and no thirty seconds of quiet.
+test('Tab from a row reaches the bar, and Shift+Tab goes back to the row', async () => {
+  const ws = await launchWith(SOURCE)
+  try {
+    let page = ws.page
+    await openProject(page)
+    const budget = () => page.locator(`.app-main .outline-item-row[data-row-block-id="${BUDGET}"] .block-editor-input`)
+    for (const typed of [' one', ' two']) {
+      await budget().click()
+      await page.keyboard.press('ControlOrMeta+ArrowRight')
+      await page.keyboard.type(typed)
+      await page.waitForTimeout(1_500)
+      page = await ws.relaunch()
+      await expect(page.locator('.hoist-title')).toContainText('Project')
+    }
+    await page.locator('.hoist-title').click({ button: 'right' })
+    await page.locator('.block-context-menu-item', { hasText: 'History' }).click()
+    await expect(rowWithText(page, 'Budget one two')).toHaveClass(/is-history-changed/)
+    const older = page.locator('.history-bar .btn', { hasText: 'Older' })
+    const newer = page.locator('.history-bar .btn', { hasText: 'Newer' })
+
+    await budget().click()
+    await expect(budget()).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(older).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
+    await expect(budget()).toBeFocused()
+
+    // The bar works from the keyboard: Older shows the version before, and Tab goes on along it.
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('Enter')
+    await expect(rowWithText(page, 'Budget one two')).toHaveCount(0)
+    await expect(rowWithText(page, 'Budget one')).toBeVisible()
+    await expect(newer).toBeEnabled()
+    await budget().click()
+    await page.keyboard.press('Tab')
+    await expect(page.locator('.history-bar button:focus')).toHaveCount(1)
+    // Nothing moved: Tab indented no row.
+    expect(org(ws)).toMatch(/^\*{4} Budget one two$/mu)
+  } finally {
+    await ws.close()
+  }
+})
+
 test('each row left is a version of its own, there when History opens', async () => {
   const ws = await launchWith(SOURCE)
   try {
@@ -234,8 +271,8 @@ test('a link followed in a past page: Older and Newer step the page it opened', 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const pad2 = (n: number) => String(n).padStart(2, '0')
-const dayAt = (offset: number) => {
-  const d = new Date()
+const dayAt = (now: string, offset: number) => {
+  const d = new Date(now)
   d.setHours(12, 0, 0, 0)
   d.setDate(d.getDate() + offset)
   return d
@@ -243,12 +280,15 @@ const dayAt = (offset: number) => {
 const dayHeading = (d: Date) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())} ${String(DAY_NAMES[d.getDay()])}`
 const dayLabel = (d: Date) => `${String(DAY_NAMES[d.getDay()])}, ${d.getDate()} ${String(MONTH_NAMES[d.getMonth()])}`
 
-test('a past version reaches only its own days, names what it lacks by today’s name, and Close lands on a live page', async () => {
+// The app's clock starts on the month's second day, where two days ago sits in
+// the month before, and then on its 15th (docs/plans/app-clock.md).
+const pastDays = (now: string) => async () => {
+  const dayOf = (offset: number) => dayAt(now, offset)
   // Two days ago, and today's month: today's day is made as the Calendar
   // opens, after history starts, as yours was (two days ago may sit in the
   // month before).
-  const before = dayAt(-2)
-  const today = dayAt(0)
+  const before = dayOf(-2)
+  const today = dayOf(0)
   const year = (d: Date) => `*** ${d.getFullYear()}\n${drawer(`h3000000-0000-4000-a000-00000000${d.getFullYear()}`)}`
   const month = (d: Date, id: string) => `**** ${d.getFullYear()}-${pad2(d.getMonth() + 1)} ${String(MONTH_NAMES[d.getMonth()])}\n${drawer(id)}`
   const sameMonth = before.getMonth() === today.getMonth()
@@ -256,7 +296,7 @@ test('a past version reaches only its own days, names what it lacks by today’s
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}** Calendar
 ${drawer('00000000-0000-0000-0000-000000000003')}${year(today)}${sameMonth ? '' : month(before, 'h3000000-0000-4000-a000-000000000020')}${sameMonth ? '' : `***** ${dayHeading(before)}\n${drawer('h3000000-0000-4000-a000-000000000021')}****** two days ago\n${drawer('h3000000-0000-4000-a000-000000000022')}`}${month(today, 'h3000000-0000-4000-a000-000000000010')}${sameMonth ? `***** ${dayHeading(before)}\n${drawer('h3000000-0000-4000-a000-000000000021')}****** two days ago\n${drawer('h3000000-0000-4000-a000-000000000022')}` : ''}`
-  const ws = await launchWith(CAL)
+  const ws = await launchWith(CAL, { now })
   try {
     const { page } = ws
     await expect(page.locator('.section-title')).toHaveText(dayLabel(today))
@@ -301,7 +341,7 @@ ${drawer('00000000-0000-0000-0000-000000000003')}${year(today)}${sameMonth ? '' 
     // Yesterday's cell is greyed out whichever month it sits in: the picker opens
     // on the month of the page it is on, so when yesterday is in the month after
     // (today is a month's second day) it pages forward first.
-    const yesterday = dayAt(-1)
+    const yesterday = dayOf(-1)
     if (yesterday.getMonth() !== before.getMonth()) await page.locator('.calendar-date-picker').getByRole('button', { name: 'Next month' }).click()
     await expect(page.locator('.calendar-date-picker-cell:not(.is-empty)', { hasText: new RegExp(`^${yesterday.getDate()}$`) })).toHaveClass(/is-absent/)
     await page.keyboard.press('Escape')
@@ -314,4 +354,13 @@ ${drawer('00000000-0000-0000-0000-000000000003')}${year(today)}${sameMonth ? '' 
   } finally {
     await ws.close()
   }
-})
+}
+
+test(
+  'a past version reaches only its own days, names what it lacks by today’s name, and Close lands on a live page, on the 2nd',
+  pastDays('2026-03-02T10:00:00'),
+)
+test(
+  'a past version reaches only its own days, names what it lacks by today’s name, and Close lands on a live page, on the 15th',
+  pastDays('2026-03-15T10:00:00'),
+)

@@ -1,4 +1,4 @@
-import type { ConnectionStep, OriginChange, OwnTagRole, TagTextBy } from '@aleph/shared'
+import type { ConnectionStep, OriginChange, OutlineEditAnswer, OwnTagRole, RelinkedFromTrash, TagTextBy, TrashValueFrom } from '@aleph/shared'
 import type { BlockWithPlacement, PasteReceipt, RelabelReceipt, AddedTag, ClearedTemplateMark, FieldAddress, SetTagTaskResult, TaskBoxChange, TaskFieldSnapshot, RepeatReceipt, BlockKind, BoundFieldRow, DissolvedLibraryNode, TaskState, PromotedAdhocKey, NodeNames, PropertyDefinitionPatch, TagFieldSettingPatch, SearchQuery, BlockView, RestoreReceipt, HiddenBlockField, DateRepeatChange, RemovedRow, SetFieldReceipt, SetFieldRequest } from '@aleph/shared'
 
 // One user-facing mutation, with enough state to forward-apply and inverse-apply
@@ -57,7 +57,9 @@ export type Command =
   // An empty row the caret left, gone for good (it held nothing for the
   // Trash to keep): undo makes it again as it was; redo takes it again.
   // A block brought back from the Trash view (TV1): undo puts it back in the trash.
-  | { kind: 'restoreFromTrash'; blockId: string }
+  // With what it put back, its undo takes the links out again and keeps the
+  // row and field a value's entry left (docs/plans/restore-puts-links-back.md).
+  | { kind: 'restoreFromTrash'; blockId: string; relinked?: RelinkedFromTrash; from?: TrashValueFrom }
   | {
       kind: 'createPlacement'
       placementId: string
@@ -206,6 +208,9 @@ export type Command =
       after: BlockKind | null
       // A code block's header as it was (C3): leaving code clears it.
       beforeHeader?: string
+      // What the change's labels changed (backlog #1730), as `updateBlock`'s:
+      // undo puts back these; absent, it relabels backwards.
+      labels?: RelabelReceipt[]
     }
   // A code block's header (C3): its language, then what else it keeps.
   | { kind: 'setCodeHeader'; blockId: string; before: string | null; after: string | null }
@@ -364,4 +369,17 @@ export interface Batch {
    * undo or redo shows again at the key.
    */
   rows?: Map<string, BlockWithPlacement>
+  /**
+   * The lists under a row the step took away at the key, by key, as the
+   * window showed them, which its undo shows again with the row (#1958).
+   */
+  under?: ReadonlyMap<string, readonly BlockWithPlacement[]>
+}
+
+/** What a replay at the key takes besides its ops (`../outline-edit.ts`'s `replayAtKey`). */
+export interface ReplayExtras {
+  /** What the main process answered, which a redo learns its labels from (backlog #1837). */
+  answered?: (answer: OutlineEditAnswer) => void
+  /** The lists under a row an undo brings back, as the step kept them (#1958). */
+  under?: ReadonlyMap<string, readonly BlockWithPlacement[]> | undefined
 }

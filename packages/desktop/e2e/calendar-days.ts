@@ -1,4 +1,4 @@
-// What the continuous calendar's specs share: dates on the test's clock, a
+// What the continuous calendar's specs share: dates on the app's pinned clock, a
 // datetree to write them into, and the reads of the list (the day at the
 // trail's line, the headings, a press on the trail's buttons).
 
@@ -11,9 +11,12 @@ export const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Fr
 export const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 export const pad = (n: number) => String(n).padStart(2, '0')
 
-/** The date `offset` days from today, on the test's clock. */
+/** The time the app's clock starts at in these specs (`launchOn`, docs/plans/app-clock.md): `dated(0)` is its day. */
+export const CALENDAR_NOW = '2026-03-18T10:00:00'
+
+/** The date `offset` days from today, on the app's pinned clock. */
 export function dated(offset: number) {
-  const d = new Date()
+  const d = new Date(CALENDAR_NOW)
   d.setHours(12, 0, 0, 0)
   d.setDate(d.getDate() + offset)
   return { y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate(), weekday: present(DAYS[d.getDay()]) }
@@ -26,7 +29,7 @@ export function dated(offset: number) {
  */
 export function dayName(offset: number): string {
   const t = dated(offset)
-  const year = t.y === new Date().getFullYear() ? '' : ` ${String(t.y)}`
+  const year = t.y === new Date(CALENDAR_NOW).getFullYear() ? '' : ` ${String(t.y)}`
   return `${t.weekday}, ${t.d} ${String(MONTHS[t.m - 1])}${year}`
 }
 

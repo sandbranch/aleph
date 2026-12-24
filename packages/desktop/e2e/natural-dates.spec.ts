@@ -5,15 +5,13 @@
 
 import { expect, test } from '@playwright/test'
 import { MONTH_NAMES, dateValueLabel, dayHeading, formatDayLabel, monthHeading, present } from '@aleph/shared'
-import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, type Workspace, workspaceText } from './workspace.js'
 import { propertyTexts } from '../test-support/org-text.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EB6).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const MEETING = 'nd000000-0000-4000-a000-000000000001'
 const WHEN = 'nd000000-0000-4000-a000-000000000002'
@@ -31,7 +29,7 @@ const readOrg = (ws: Workspace) => workspaceText(ws.dir)
 const pad = (n: number) => String(n).padStart(2, '0')
 
 test('a Date cell takes a date in words', async () => {
-  const ws = await launchWith(SOURCE.replace(drawer(MEETING), drawer(MEETING, ':when: <2026-10-01 Thu>\n')))
+  const ws = await launch(SOURCE.replace(drawer(MEETING), drawer(MEETING, ':when: <2026-10-01 Thu>\n')))
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -42,7 +40,7 @@ test('a Date cell takes a date in words', async () => {
     const field = page.getByLabel('Type a date')
     await expect(field).toBeFocused()
     await field.fill('amanhã 15h')
-    const t = new Date()
+    const t = new Date(NOW)
     t.setDate(t.getDate() + 1)
     const label = dateValueLabel({ start: { y: t.getFullYear(), m: t.getMonth() + 1, d: t.getDate(), time: { h: 15, min: 0 } }, end: null })
     await expect(page.locator('.date-value-picker-guess')).toHaveText(label)
@@ -57,7 +55,7 @@ test('a Date cell takes a date in words', async () => {
 })
 
 test('@ offers a date in words first, and links its day', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -65,7 +63,7 @@ test('@ offers a date in words first, and links its day', async () => {
     await page.keyboard.press('ControlOrMeta+ArrowRight')
     await page.keyboard.type(' @next friday', { delay: 30 })
     // The coming Friday, a week on when today is one.
-    const t = new Date()
+    const t = new Date(NOW)
     t.setDate(t.getDate() + (((5 - t.getDay() + 7) % 7) || 7))
     const label = formatDayLabel(t.getDate(), present(MONTH_NAMES[t.getMonth()]), t.getFullYear())
     await expect(page.locator('.mention-autocomplete-item--selected')).toContainText(label)

@@ -11,13 +11,25 @@
 // snapshot is built on the main process, as it is in the tests.
 
 import type { Database } from 'better-sqlite3'
-import type { GraphSnapshot, SnapshotFilter, SnapshotFormula, SnapshotInline, SnapshotList } from '@aleph/shared'
+import type { GraphSnapshot, SnapshotCards, SnapshotFilter, SnapshotFormula, SnapshotInline, SnapshotList } from '@aleph/shared'
 import { readOrgFileState } from '../org-file-state.js'
 import { restartingThread } from '../threads.js'
 import { loadSerializeData } from './serialize-data.js'
-import { buildSnapshot, filteredListsOf, formulaNodesOf, snapshotLimit, snapshotStopped, withFormulas, withLists, withResults, writeSnapshot, writeSnapshotStopped } from './snapshot.js'
+import { buildSnapshot, filteredListsOf, snapshotLimit, snapshotStopped, withResults, writeSnapshot, writeSnapshotStopped } from './snapshot.js'
+import { formulaNodesOf, withFormulas, withLists } from './snapshot-formulas.js'
+import { loadGuesses, saveGuesses } from './snapshot-code.js'
 import { inlineNodesOf, withInline } from './snapshot-inline.js'
-import { computedAsks, computedFieldsOf, withComputed, type ComputedAsk, type ComputedColumn, type ComputedField, type ComputedValues } from './snapshot-computed.js'
+import { cardListsOf, withCards, type CardList, type CardsWorked } from './snapshot-cards.js'
+import { withWeb, type SnapshotWeb } from './snapshot-web.js'
+import {
+  computedAsks,
+  computedFieldsOf,
+  withComputed,
+  type ComputedAsk,
+  type ComputedColumn,
+  type ComputedField,
+  type ComputedValues,
+} from './snapshot-computed.js'
 
 /** A snapshot built: its search nodes, which the main process runs, and the file its index names. */
 export interface SnapshotBuilt {
@@ -30,17 +42,20 @@ export interface SnapshotBuilt {
   inlineNodes: string[]
   /** Its nodes' properties set by a formula, whose values the main process's keeper works out (FX4 2.16): the nodes by their blocks' rowids, their ids kept with the build. */
   computedFields: ComputedAsk[]
+  /** Its lists laid out as Cards, whose cards the main process works out after the searches (backlog #1773). */
+  cardLists: CardList[]
   orgSha256: string
   /** Past the limit (EA15b part 13): nothing was built, and the write writes the marker. */
   stopped?: { blocks: number; limit: number }
 }
 
-/** What the main process's keeper worked out for a snapshot: its formula nodes' results, the formulas in its sentences, its nodes' properties set by a formula, and the first items of its formulas' lists (FX6 D30). */
+/** What the main process's keeper worked out for a snapshot: its formula nodes' results, the formulas in its sentences, its nodes' properties set by a formula, the first items of its formulas' lists (FX6 D30), and its Cards lists' cards. */
 export interface SnapshotWorked {
   formulas: ReadonlyMap<string, SnapshotFormula>
   inline: ReadonlyMap<string, readonly SnapshotInline[]>
   computed: ComputedValues
   lists?: ReadonlyMap<string, SnapshotList>
+  cards?: CardsWorked
 }
 
 const NOTHING_WORKED: SnapshotWorked = { formulas: new Map(), inline: new Map(), computed: [] }
@@ -53,7 +68,8 @@ export type SnapshotRequest =
       id: number
       results: Array<[string, string[]]>
       sha: string
-      siteIcons: Record<string, string>
+      /** The sites' icons and the cards' pages, as app data keeps them (`snapshot-web.ts`). */
+      web: SnapshotWeb
       filters: Array<[string, SnapshotFilter]>
       formulas: Array<[string, SnapshotFormula]>
       inline: Array<[string, readonly SnapshotInline[]]>
@@ -61,6 +77,8 @@ export type SnapshotRequest =
       computed: ComputedColumn[]
       /** A formula's list: 200 ids or texts at most (FX6 D30). */
       lists: Array<[string, SnapshotList]>
+      /** Each Cards list's cards, by its node (backlog #1773). */
+      cards: Array<[string, SnapshotCards]>
     }
   /** The index was built again, under the same path. */
   | { type: 'reopen' }
@@ -75,11 +93,11 @@ export interface SnapshotReply {
 export interface SnapshotBuilds {
   /** Build the snapshot from the index as the last save left it; null with no record, or a write since. */
   build(): Promise<SnapshotBuilt | null>
-  /** Write the snapshot last built, its search nodes holding `results`, its lists `filters` and what the keeper `worked` out, run on the file `sha`, with the sites' icons. */
+  /** Write the snapshot last built, its search nodes holding `results`, its lists `filters` and what the keeper `worked` out, run on the file `sha`, with what it carries of the `web`. */
   write(
     results: ReadonlyMap<string, readonly string[]>,
     sha: string,
-    siteIcons: Readonly<Record<string, string>>,
+    web: Readonly<SnapshotWeb>,
     filters?: ReadonlyMap<string, SnapshotFilter>,
     worked?: SnapshotWorked,
   ): Promise<void>
@@ -101,7 +119,11 @@ export class SnapshotBuilder {
   constructor(
     private readonly folder: string,
     private readonly limit: number = snapshotLimit(),
-  ) {}
+    /** The app's data folder, which keeps the code guesses between launches. */
+    appDataDir: string | null = null,
+  ) {
+    loadGuesses(appDataDir)
+  }
 
   /**
    * The snapshot of what `db` holds, in one read: null when the index has
@@ -129,10 +151,13 @@ export class SnapshotBuilder {
       }
       return built
     })()
+    // The guesses this build made, to the file once; the write goes on while the snapshot does.
+    void saveGuesses()
     this.filtered = new Set(filteredLists)
     this.computed = computedFields
     this.stopped = stopped
-    if (stopped !== null) return { searchNodes: [], filteredLists: [], formulaNodes: [], inlineNodes: [], computedFields: [], orgSha256: sha, stopped }
+    if (stopped !== null)
+      return { searchNodes: [], filteredLists: [], formulaNodes: [], inlineNodes: [], computedFields: [], cardLists: [], orgSha256: sha, stopped }
     if (this.built === null) return null
     return {
       searchNodes: Object.entries(this.built.nodes).flatMap(([id, node]) => (node.kind === 'search' ? [id] : [])),
@@ -140,15 +165,16 @@ export class SnapshotBuilder {
       formulaNodes: formulaNodesOf(this.built),
       inlineNodes: inlineNodesOf(this.built),
       computedFields: computedAsks(computedFields),
+      cardLists: cardListsOf(this.built),
       orgSha256: this.built.orgSha256,
     }
   }
 
-  /** The snapshot built last, written with `results`, what the keeper worked out and the sites' icons; nothing without one. */
+  /** The snapshot built last, written with `results`, what the keeper worked out, its Cards lists' cards, the sites' icons and the cards' pages; nothing without one. */
   write(
     results: ReadonlyMap<string, readonly string[]>,
     sha: string,
-    siteIcons: Readonly<Record<string, string>> = {},
+    web: Readonly<SnapshotWeb> = {},
     filters: ReadonlyMap<string, SnapshotFilter> = new Map(),
     worked: SnapshotWorked = NOTHING_WORKED,
   ): void {
@@ -163,32 +189,39 @@ export class SnapshotBuilder {
     const listed = withResults(snapshot, results, sha, filters, this.filtered)
     const formulas = withLists(withFormulas(listed, worked.formulas), worked.lists ?? new Map())
     const written = withComputed(withInline(formulas, worked.inline), this.computed, worked.computed)
-    if (Object.keys(siteIcons).length > 0) written.siteIcons = { ...siteIcons }
-    writeSnapshot(this.folder, written)
+    writeSnapshot(this.folder, withWeb(withCards(written, worked.cards ?? new Map()), web))
   }
 }
 
 /** The snapshot built on the main process: the tests', and a session's past its thread's restarts. */
-export function snapshotsHere(folder: string, db: () => Database | null): SnapshotBuilds {
-  const builder = new SnapshotBuilder(folder)
+export function snapshotsHere(folder: string, db: () => Database | null, appDataDir: string | null = null): SnapshotBuilds {
+  const builder = new SnapshotBuilder(folder, undefined, appDataDir)
   return {
     build: async () => {
       const open = db()
       return open === null ? null : builder.build(open)
     },
-    write: async (results, sha, siteIcons, filters, worked) => { builder.write(results, sha, siteIcons, filters, worked) },
+    write: async (results, sha, web, filters, worked) => {
+      builder.write(results, sha, web, filters, worked)
+    },
     reopened: () => {},
     stop: () => {},
   }
 }
 
-export function startSnapshotThread(options: { workerPath: string; indexPath: string; folder: string; db: () => Database | null }): SnapshotBuilds {
+export function startSnapshotThread(options: {
+  workerPath: string
+  indexPath: string
+  folder: string
+  db: () => Database | null
+  appDataDir?: string
+}): SnapshotBuilds {
   const thread = restartingThread<Exclude<SnapshotRequest, { type: 'reopen' }>, SnapshotReply>({
     name: 'snapshot',
     workerPath: options.workerPath,
-    workerData: { indexPath: options.indexPath, folder: options.folder },
+    workerData: { indexPath: options.indexPath, folder: options.folder, appDataDir: options.appDataDir ?? null },
   })
-  const here = snapshotsHere(options.folder, options.db)
+  const here = snapshotsHere(options.folder, options.db, options.appDataDir ?? null)
   let stopped = false
   /** Built here, past the restarts: the write goes here too. */
   let builtHere = false
@@ -202,19 +235,20 @@ export function startSnapshotThread(options: { workerPath: string; indexPath: st
       if (reply.error !== undefined) throw new Error(reply.error)
       return reply.built ?? null
     },
-    async write(results, sha, siteIcons, filters = new Map(), worked = NOTHING_WORKED) {
-      if (builtHere) return here.write(results, sha, siteIcons, filters, worked)
+    async write(results, sha, web, filters = new Map(), worked = NOTHING_WORKED) {
+      if (builtHere) return here.write(results, sha, web, filters, worked)
       const reply = await thread.ask((id) => ({
         type: 'write',
         id,
         results: [...results].map(([nodeId, ids]) => [nodeId, [...ids]]),
         sha,
-        siteIcons: { ...siteIcons },
+        web: { ...web },
         filters: [...filters],
         formulas: [...worked.formulas],
         inline: [...worked.inline],
         computed: [...worked.computed],
         lists: [...(worked.lists ?? [])],
+        cards: [...(worked.cards ?? [])],
       }))
       if (reply?.error !== undefined) throw new Error(reply.error)
     },

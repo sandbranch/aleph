@@ -1,5 +1,6 @@
 import { createContext, type Context, type ContextType } from 'react'
 import type { LayoutGroupContext } from 'motion/react'
+import { shiftDroppedRows } from './drop-origin.js'
 
 // The outline's rows share one motion layout group, which the shell provides
 // through `LayoutGroupContext`, so an edit can take every row's layout
@@ -30,9 +31,13 @@ const nodes = new Set<ProjectionNode>()
 
 /** Every mounted row (and section) with a layout animation takes its snapshot now, before the DOM changes. */
 export function snapshotRowLayouts(): void {
+  // A drop's rows stand on its ghost while they are measured, so their
+  // travel starts there (lib/drop-origin.ts, U4 item D).
+  const onGhost = shiftDroppedRows()
   for (const node of nodes) {
     if (!node.isLayoutDirty) node.willUpdate(false)
   }
+  for (const item of onGhost) item.style.translate = ''
 }
 
 const rowLayoutGroup: Group = {

@@ -36,21 +36,21 @@ import { readTaggedWindow } from './tagged-window.js'
 import { findCalendarChild } from './calendar-blocks.js'
 import { batchPlaceCounts } from './clone-rule.js'
 import { holdersReady } from './holders-kept.js'
-import { idFromApp, noProperty, optionsOf, propertyNamed, queryForApp, queryFromApp, tagFromApp } from './connection-query.js'
+import { dayRef, idFromApp, noProperty, optionsOf, propertyNamed, queryForApp, queryFromApp, tagFromApp } from './connection-query.js'
 import { searchAll } from './global-search.js'
 import { tagCarrierCounts } from './kept-counts.js'
-import { convertToClone } from './clones.js'
 import { getBlockReferences } from './references.js'
 import { bareKeys } from './adhoc-properties.js'
-import { getChildren } from './child-rows.js'
+import { makingDrawnCopies, rowsWithDrawn } from './connection-drawn.js'
+import { fieldWriteStep } from './connection-field-step.js'
 import { buildAncestorPaths, pathParentId } from './ancestor-paths.js'
 import { stripOrgLinks } from './org-links.js'
-import { soleLinkTarget } from './canonical.js'
 import { executeSearchQuery, getPropertyValueCounts } from './search.js'
 import { getSearchQuery } from './search-queries.js'
 import { getTagExtends } from './tag-extends.js'
 import { getTagTask } from './tag-tasks.js'
 import { applyOp, placementOf } from './workspace-ops.js'
+import { placedLine, placeLinkRow } from './link-row-places.js'
 import { computedForApp, formulaOf, formulaValueForApp, inlineFormulasOf, propertyFormulaText, setByFormulaWords } from './connection-formulas.js'
 
 /** A tool as the MCP lists it: its name, its title, what it does, its arguments' schema, and what it touches. */
@@ -66,7 +66,7 @@ export interface ToolDef {
 export const GUIDE = `Aleph is an outliner. Everything a person writes in it is a node: a line of text, a book, a person, a day. A node has an id and its text, and may hold a note, tags, properties, a checkbox and child nodes. Every node opens as a page.
 
 How a workspace is organised:
-- The Calendar holds one day for each date. A day holds what the person wrote that day. A new node with no other home goes on today's day: give the parent "today", or a date as YYYY-MM-DD for another day. In the Calendar, only days hold nodes: a year or a month refuses them.
+- The Calendar holds one day for each date. A day holds what the person wrote that day. A new node with no other home goes on today's day: give the parent "today", or a date as YYYY-MM-DD for another day. In the Calendar, only days hold nodes: a year or a month refuses them. A day whose tag has a Template shows that Template's nodes until the person writes in them: today and read_node list each one, marked drawn, and a write that names it makes it the day's own. Use such a node before adding one of the same name.
 - Home is the person's own outline: the projects, areas and lists they built. Put a node there under the node they name.
 - The Library is kept by Aleph. It lists every tagged node, every node in two or more places, and nodes that only a link names. Never add or move a node into it. A tagged node made on a day stays on that day, and the Library lists it too: leave it where it is.
 - A tag, such as #book or #task, says what kind of thing a node is, and gives its nodes properties. A property is a named slot holding a value on one node: Author is “George Eliot”, Status is Active, Project is the node “Greenhouse rebuild”. A value is text, a number, a date, one of the property's options, or another node. tags_and_properties lists the workspace's tags and properties. Use the ones it has, spelt as it spells them. Any node can hold any property, whether or not one of its tags gives it. A node can also hold a key no property defines, written outside Aleph: read_node shows it, a search finds it by its name, and tags_and_properties lists it under keys. A tag named in a write that no node carries yet is made new; make one only when the person asks.
@@ -160,7 +160,7 @@ export const TOOLS: ToolDef[] = [
     name: 'read_node',
     title: 'Read a node',
     description:
-      "A node's page: its text, note, tags, task state, every property its tags give it with the values it holds, how many places it appears in, and its child nodes to a depth, each with its id, text, tags, task state and the nodes it mentions. A day by 'today' or its date; a day with nothing on it reads as empty. For a search node, its search and how many nodes it lists: read_search_node reads them. For a formula, its value next to its text, or its error, or that it is still being worked out. For a sentence that holds formulas, each with its value.",
+      "A node's page: its text, note, tags, task state, every property its tags give it with the values it holds, how many places it appears in, and its child nodes to a depth, each with its id, text, tags, task state and the nodes it mentions. A day by 'today' or its date; a day with nothing on it reads as empty, but for the nodes its tag's Template gives it. A day lists those it holds no copy of yet, each marked drawn, from before anything is on it, and a node copied from them lists those drawn under it: a write that names one makes it the day's own first. For a search node, its search and how many nodes it lists: read_search_node reads them. For a formula, its value next to its text, or its error, or that it is still being worked out. For a sentence that holds formulas, each with its value.",
     inputSchema: object({ id: ID, depth: { type: 'number', description: 'Levels of child nodes, 1 to 4; 2 by default.' } }, ['id']),
     annotations: READ,
   },
@@ -175,7 +175,8 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'today',
     title: 'Today',
-    description: "Today's day in the Calendar: its date and its child nodes. The same as read_node with 'today'.",
+    description:
+      "Today's day in the Calendar: its date and its child nodes, with the nodes its tag's Template gives it that it holds no copy of yet, marked drawn. The same as read_node with 'today'.",
     inputSchema: object({}),
     annotations: READ,
   },
@@ -321,23 +322,6 @@ const contentOf = (ctx: Ctx, id: string) => (ctx.db.prepare('SELECT content FROM
 
 // --- refs -----------------------------------------------------------------------------
 
-const DATE = /^(\d{4})-(\d{2})-(\d{2})$/
-
-/** A day the app names, by 'today' or its date; null when the ref names no day. */
-function dayRef(ref: string): { y: number; m: number; d: number; iso: string } | null {
-  if (ref === 'today') {
-    const now = new Date()
-    const [y, m, d] = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
-    return { y, m, d, iso: `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}` }
-  }
-  const match = DATE.exec(ref)
-  if (match === null) return null
-  const [y, m, d] = [Number(match[1]), Number(match[2]), Number(match[3])]
-  const date = new Date(Date.UTC(y, m - 1, d))
-  if (date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) throw AppError.invalidInput(`“${ref}” is no date in the Calendar: write YYYY-MM-DD.`)
-  return { y, m, d, iso: ref }
-}
-
 /** A day's block, found and never made: null while nothing is on that day. */
 function findDay(ctx: Ctx, day: { y: number; m: number; d: number }): string | null {
   const year = findCalendarChild(ctx.db, DAYS_BLOCK_ID, 1, String(day.y))
@@ -407,13 +391,8 @@ function rowOf(ctx: Ctx, row: { block: { id: string; content: string; task?: str
   }
 }
 
-function rowsUnder(ctx: Ctx, id: string, depth: number): unknown[] {
-  return getChildren(ctx, id).map((row) => ({
-    ...rowOf(ctx, row),
-    ...((row.facts?.places ?? 1) > 1 ? { places: present(row.facts).places } : {}),
-    ...(depth > 1 && (row.facts?.children ?? 1) > 0 ? { rows: rowsUnder(ctx, row.block.id, depth - 1) } : {}),
-  }))
-}
+/** The child nodes to a depth, a day's drawn nodes among them, and a day not made yet as it will draw them (#1737). */
+const rowsUnder = (ctx: Ctx, at: string | { date: string }, depth: number) => rowsWithDrawn(ctx, at, depth, (row) => rowOf(ctx, row))
 
 const CALENDAR_LEVELS = ['year', 'month', 'day'] as const
 
@@ -617,31 +596,9 @@ export function applyStepOps(ctx: Ctx, ops: WorkspaceOp[], app: string | null): 
   return ctx.db.transaction(() => {
     const named = new Map<string, string>()
     const done = ops.map((op) => applyOp(as, op, named))
-    for (const op of ops) if (op.op === 'add' && op.id !== undefined && !op.parent.startsWith('$')) asPlaceOf(as, op.id, op.parent)
+    for (const op of ops) if (op.op === 'add' && op.id !== undefined && !op.parent.startsWith('$')) placeLinkRow(as, op.id)
     return done
   })()
-}
-
-/**
- * A new node whose whole text is one link, with nothing under it, made a
- * place of the linked node when the clone rule allows it: the node it links
- * to, or null when it stays a node holding the link (a node in no other
- * place, a day, one this parent holds already). The new node goes.
- */
-function asPlaceOf(ctx: Ctx, id: string, parent: string): string | null {
-  const target = soleLinkTarget(contentOf(ctx, id).trim())
-  if (target === null) return null
-  const db = ctx.db
-  if (db.prepare('SELECT 1 FROM placements WHERE parent_id = ? LIMIT 1').get(id) !== undefined) return null
-  if (db.prepare('SELECT 1 FROM placements WHERE parent_id = ? AND block_id = ?').get(parent, target) !== undefined) return null
-  const place = db.prepare('SELECT id FROM placements WHERE block_id = ? AND parent_id = ?').pluck().get(id, parent) as string | undefined
-  if (place === undefined) return null
-  try {
-    return convertToClone(ctx, place, target).block.id
-  } catch (e) {
-    if (e instanceof AppError) return null
-    throw e
-  }
 }
 
 const DEEPEST = 4
@@ -695,11 +652,11 @@ function nodesAsOps(ctx: Ctx, given: unknown[], where: { parent: string; at: 'fi
 
 type Handler = (ctx: Ctx, app: string, x: Args) => ToolAnswer | Promise<ToolAnswer>
 
-const pageOfDay = (date: string): ToolAnswer => ({ text: json({ date, text: dayText(date), rows: [] }) })
+const pageOfDay = (ctx: Ctx, date: string, depth = 2): ToolAnswer => ({ text: json({ date, text: dayText(date), rows: rowsUnder(ctx, { date }, depth) }) })
 
 function readToday(ctx: Ctx): ToolAnswer {
   const found = readRef(ctx, 'today')
-  if (found.id === null) return pageOfDay(found.date)
+  if (found.id === null) return pageOfDay(ctx, found.date)
   const id = found.id
   getBlock(ctx, id)
   const date = dayDate(ctx, id)
@@ -708,7 +665,7 @@ function readToday(ctx: Ctx): ToolAnswer {
 
 async function readNode(ctx: Ctx, x: Args): Promise<ToolAnswer> {
   const found = readRef(ctx, str(x, 'id'))
-  if (found.id === null) return pageOfDay(found.date)
+  if (found.id === null) return pageOfDay(ctx, found.date, num(x, 'depth', 2, 4))
   const id = found.id
   const block = getBlock(ctx, id)
   const date = dayDate(ctx, id)
@@ -808,8 +765,8 @@ function addNodes(ctx: Ctx, app: string, x: Args): ToolAnswer {
     const out = new Map<string, string>()
     for (const op of ops) {
       if (op.op !== 'add' || op.id === undefined) continue
-      const target = asPlaceOf(as, op.id, op.parent)
-      if (target !== null) out.set(op.id, target)
+      const placed = placeLinkRow(as, op.id)
+      if (placed !== null) out.set(op.id, placed.node)
     }
     return out
   })()
@@ -834,7 +791,22 @@ function editNode(ctx: Ctx, app: string, x: Args): ToolAnswer {
     undo.push({ op: 'note', id, note: block.note ?? '' })
   }
   if (redo.length === 0) throw AppError.invalidInput('text or note is needed.')
-  return write(ctx, app, `edited ${labelOf(ctx, id)}`, { redo, undo })
+  const label = `${app}: edited ${labelOf(ctx, id)}`
+  // A text of one link to a node in another place puts a place of that
+  // node where the edited node stood, as the blur does (backlog #1914).
+  // Its undo takes the place away and brings the edited node back, and its
+  // redo makes the place again.
+  const as: Ctx = { ...ctx, actor: app }
+  const { done, placed } = ctx.db.transaction(() => {
+    const named = new Map<string, string>()
+    const lines = redo.map((op) => applyOp(as, op, named))
+    return { done: lines, placed: text === undefined ? null : placeLinkRow(as, id) }
+  })()
+  if (placed === null) return { text: done.join('\n'), step: { app, label, undo, redo } }
+  return {
+    text: [...done, placedLine(id, placed)].join('\n'),
+    step: { app, label, undo: [{ op: 'remove', id: placed.node, from: placed.parent }, { op: 'bring-back', id }, ...undo], redo: [...redo, { op: 'clone', id }] },
+  }
 }
 
 function moveNode(ctx: Ctx, app: string, x: Args): ToolAnswer {
@@ -888,9 +860,9 @@ const propertyTool =
     const slug = made ? slugifyPropertyName(field) : null
     const before = fieldValues(ctx, id, field, (p) => p.key === field || (p.propertyId === null && p.key === slug))
     const redo: WorkspaceOp[] = clear ? [{ op: 'unfield', id, field }] : propertyRedo(ctx, x, id, def)
-    const undo: WorkspaceOp[] = [{ op: 'unfield', id, field }, ...before]
     const first: WorkspaceOp[] = made ? [{ op: 'define', field, type: 'free', multi: true }, ...redo] : redo
-    return write(ctx, app, `${field} of ${labelOf(ctx, id)}`, { redo, undo, first })
+    // Its undo and redo follow the nodes the write made and put in the Trash (backlog #1852).
+    return fieldWriteStep(ctx.db, id, field, before, () => write(ctx, app, `${field} of ${labelOf(ctx, id)}`, { redo, undo: [], first }))
   }
 
 const tagTool =
@@ -988,7 +960,7 @@ function unknownToolError(name: string): AppError {
 export async function runTool(ctx: Ctx, app: string, name: string, x: Args): Promise<ToolAnswer> {
   const handler = Object.hasOwn(HANDLERS, name) ? HANDLERS[name] : undefined
   if (handler === undefined) throw unknownToolError(name)
-  return handler(ctx, app, x)
+  return makingDrawnCopies(ctx, TOOLS.find((t) => t.name === name), x, () => handler(ctx, app, x))
 }
 
 /** An id, or a day there already: a write to a day not made yet has nothing to change. */

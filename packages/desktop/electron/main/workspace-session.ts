@@ -25,8 +25,8 @@
 import type { Database } from 'better-sqlite3'
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { namedByLayout } from '@aleph/org'
-import { hostTimeZone, settingsEqual, type AssetCleanupHold, type OpeningProgress, type UnreadFile, type WorkspaceStatus, present } from '@aleph/shared'
+import { HOME_FILE, namedByLayout } from '@aleph/org'
+import { hostTimeZone, settingsEqual, type AssetCleanupHold, type OpeningProgress, type UnreadFile, type WorkspaceStatus, present, now, nowDate } from '@aleph/shared'
 import { loadBroadcast, loadFiles } from './org-sync/load-files.js'
 import { type BehindEntry } from './services/labels-behind.js'
 import { applyLibraryView } from './services/views.js'
@@ -48,7 +48,9 @@ import type { StartRebuild } from './rebuild-behind.js'
 import type { RunningJob, WorkspaceJobs } from './workspace-jobs.js'
 import { LOAD_STAMP } from './org-sync/load-version.js'
 import { createUnreadNotices, type UnreadListener } from './unread-notice.js'
-import { LastWritten, lastWrittenDir, listOrgFiles, orgWriteStaging } from './workspace-folder.js'
+import { LastWritten, holdsHome, lastWrittenDir, listOrgFiles, orgWriteStaging } from './workspace-folder.js'
+import { GONE_LOOK_MS, findMoved, movePointers, type GoneFolder } from './workspace-moved.js'
+import { canonicalPath } from './recents.js'
 import type { SaveBytes } from './save-bytes.js'
 import { workspaceIndexDir, workspaceKey } from './workspace-index.js'
 import { settleAllLabels } from './services/labels.js'
@@ -94,15 +96,28 @@ const BASE_POLL_MS = 1000
 export type LeftOutListener = (files: string[]) => boolean
 export type { UnreadListener }
 
+/** The opening state's phase while the folder holds its first read (`openOnceAnswered`). */
+const FOLDER_PHASE = 'folder'
+
 export interface WorkspaceSession {
   /** Null while no workspace is open: the setup screen runs without one. */
   getCtx(): Ctx | null
   getStatus(): WorkspaceStatus
+  /** The folder of the workspace open or opening, for what reads it: null while the folder doesn't answer (`openOnceAnswered`). */
+  getFolder(): string | null
   getOrgPath(): string
   /** Open the workspace `status` names, when it is ready, closing any other. */
   open(status: WorkspaceStatus, request?: OpenRequest): void
+  /**
+   * A folder that holds its first read (#34, `./folder-answer.ts`): the
+   * window shows the opening state until `answer`, then `next`'s workspace
+   * opens, unless another was opened meanwhile.
+   */
+  openOnceAnswered(dir: string, answer: Promise<void>, next: () => WorkspaceStatus): void
   /** Write the file now if the index has changed since the last write. */
   flush(): void
+  /** The final save, as `flush` makes it, and whether it succeeded: false when it failed. */
+  flushChecked(): boolean
   /** Flush, then close the index and let the file go. */
   close(): void
   /**
@@ -156,8 +171,14 @@ export function createWorkspaceSession(
   onLeftOut: LeftOutListener = () => false,
   /** The snapshot's thread; without it the main process builds the snapshot (tests). */
   startSnapshots?: StartSnapshots,
-  /** Takes away a sync service's copy of a version the logs hold (EA13b): the app puts it in the system's Trash. */
-  removeCopy: (file: string) => void = file => { rmSync(file, { force: true }) },
+  /**
+   * Takes away a sync service's copy of a version the logs hold (EA13b): the app puts it in the system's Trash.
+   * It settles once the copy is gone, and fails when the Trash refuses it (a volume with no Trash).
+   */
+  removeCopy: (file: string) => Promise<void> = file => {
+    rmSync(file, { force: true })
+    return Promise.resolve()
+  },
   /** The Graph's places' thread; without it the main process makes their texts (tests). */
   startPlaces?: StartPlaces,
   /**
@@ -173,6 +194,8 @@ export function createWorkspaceSession(
   startSaveBytes?: () => SaveBytes,
   /** Hears the files the session couldn't read; the app tells the windows. */
   onUnread: UnreadListener = () => false,
+  /** Hears the workspace followed to its folder renamed or moved beside itself (#1694); the app starts the windows over on it. */
+  onMoved: (status: WorkspaceStatus) => void = () => {},
 ): WorkspaceSession {
   let status: WorkspaceStatus = { path: null, dir: null, status: 'not_configured' }
   let current: OpenWorkspace | null = null
@@ -255,6 +278,25 @@ export function createWorkspaceSession(
     return true
   }
 
+  function openOnceAnswered(folder: string, answer: Promise<void>, next: () => WorkspaceStatus): void {
+    const held: WorkspaceStatus = { path: null, dir: folder, status: 'opening', progress: { phase: FOLDER_PHASE } }
+    status = held
+    void answer.then(() => {
+      if (status !== held) return
+      try {
+        open(next())
+      } catch (err) {
+        const detail = err instanceof Error ? (err.stack ?? err.message) : String(err)
+        console.error('[startup] the workspace failed to open once its folder answered:', detail)
+        writeStartupError(appDataDir, detail)
+        status = { path: null, dir: folder, status: 'unreadable' }
+      }
+      // Its folder found somewhere else, the windows start over on it, as `follow` has them.
+      if (status.movedFrom === undefined) onStatus(statusNow())
+      else onMoved(statusNow())
+    })
+  }
+
   /** The lock handed to a continuation, let go when the open did not take it. */
   function letHeldGo(): void {
     if (heldLock === null) return
@@ -329,6 +371,52 @@ export function createWorkspaceSession(
       goOn()
     })
     return true
+  }
+
+  /**
+   * Whether the open workspace's folder still holds `home.org` at its path,
+   * asked at each poll (#1694, `./workspace-moved.ts`). Gone, it is looked for
+   * beside itself at each poll and followed to the one folder there that
+   * holds it; after `GONE_LOOK_MS` with none, or with two, the window says
+   * Aleph can't find it.
+   */
+  function folderWatch(folder: string, dir: string): () => boolean {
+    const gone: GoneFolder = { from: folder, stood: canonicalPath(folder), index: dir }
+    let since: number | null = null
+    return () => {
+      if (holdsHome(folder)) {
+        since = null
+        return true
+      }
+      since ??= now()
+      const to = findMoved(gone)
+      if (to !== null) follow(gone, to)
+      else if (now() - since >= GONE_LOOK_MS) lose(folder)
+      return false
+    }
+  }
+
+  /** The workspace followed to `to`, where its folder stands now (#1694): closed, its pointers moved, opened there, and the windows start over on it. */
+  function follow(gone: GoneFolder, to: string): void {
+    console.warn(`[workspace] ${gone.from} is gone, and the workspace's folder is at ${to}: it opens there`)
+    close()
+    try {
+      movePointers(appDataDir, gone, to)
+    } catch (err) {
+      console.error(`[workspace] the workspace's pointers could not move to ${to}:`, err)
+      lose(gone.from)
+      return
+    }
+    open({ path: join(to, HOME_FILE), dir: to, status: 'ready', movedFrom: gone.from })
+    onMoved(statusNow())
+  }
+
+  /** The workspace's folder gone, with no one folder beside it holding it (#1694): closed, and the window says Aleph can't find it. */
+  function lose(folder: string): void {
+    console.warn(`[workspace] ${folder} is gone, and no one folder beside it holds the workspace`)
+    close()
+    status = { path: null, dir: folder, status: 'missing' }
+    onStatus(statusNow())
   }
 
   function open(next: WorkspaceStatus, request: OpenRequest = {}): void {
@@ -462,6 +550,7 @@ export function createWorkspaceSession(
       startSaveBytes,
       noticeLeftOut,
       noticeUnread: unreadNotices.note,
+      folderHere: folderWatch(folder, dir),
       get current() {
         return current
       },
@@ -547,7 +636,7 @@ export function createWorkspaceSession(
           {
             path: opened.path,
             ms: opened.ms,
-            at: new Date().toISOString(),
+            at: nowDate().toISOString(),
             ...(builtByJob === null ? {} : { job: { path: builtByJob.path, ms: builtByJob.ms } }),
           },
           null,
@@ -579,7 +668,7 @@ export function createWorkspaceSession(
     keepSettingsIn(folder, {
       read: () => settingsFromIndex(s.db),
       write: next => {
-        if (!writeSettingsToIndex(s.db, next, Date.now())) return
+        if (!writeSettingsToIndex(s.db, next, now())) return
         // A Calendar level's tag chosen or cleared: its nodes carry what the setting says now, and the windows read them again.
         settleCalendarTags(s.db)
         notifyGraphChanged()
@@ -593,7 +682,7 @@ export function createWorkspaceSession(
         if (was === null) return
         // An edit made in the file by hand, taken (backlog #1403): the Library's view follows its setting, as at an open (EA12c), and the document's log takes the rows.
         const { library, calendarTags } = settingsFromIndex(s.db)
-        if (!settingsEqual(was.library, library)) applyLibraryView(s.db, library, Date.now())
+        if (!settingsEqual(was.library, library)) applyLibraryView(s.db, library, now())
         if (!settingsEqual(was.calendarTags, calendarTags)) {
           settleCalendarTags(s.db)
           notifyGraphChanged()
@@ -632,7 +721,7 @@ export function createWorkspaceSession(
               devices: {
                 name: s.document.identity.name,
                 textFrom: (id: string) => present(s.document).textFrom(id),
-                list: () => ({ thisComputer: thisComputerWord(), devices: listDevices(s.role, present(s.document).folder, present(s.document).identity.name, Date.now()) }),
+                list: () => ({ thisComputer: thisComputerWord(), devices: listDevices(s.role, present(s.document).folder, present(s.document).identity.name, now()) }),
               },
             }),
         ...(s.history === null
@@ -657,6 +746,7 @@ export function createWorkspaceSession(
       changes: () => s.changes,
       copies: () => s.copies,
       trashHeld: () => s.trashHeld,
+      trashFile: () => s.trashFile,
       document: s.document,
       role: s.role,
       snapshots: s.snapshots,
@@ -691,8 +781,8 @@ export function createWorkspaceSession(
     sendEverything()
   }
 
-  function finalSave(): void {
-    if (current === null) return
+  function finalSave(): boolean {
+    if (current === null) return true
     try {
       // A large write of your own in slices ends first, holding the process
       // (EA15b part 3): a quit, a switch and a close write it whole.
@@ -701,8 +791,10 @@ export function createWorkspaceSession(
       // (docs/plans/other-names.md).
       settleAllLabels(current.ctx)
       current.flush()
+      return true
     } catch (err) {
       console.error('[org] final sync failed:', err)
+      return false
     }
   }
 
@@ -711,6 +803,11 @@ export function createWorkspaceSession(
     finalSave()
     // The phone's snapshot, after the final save.
     current.snapshots.flush()
+  }
+
+  /** The final save alone, for a caller that must know it landed before it moves the folder. */
+  function flushChecked(): boolean {
+    return finalSave()
   }
 
   async function quit(ms: number): Promise<void> {
@@ -747,6 +844,7 @@ export function createWorkspaceSession(
     const changes = current.changes()
     const copies = current.copies()
     const trashHeld = current.trashHeld()
+    const trashFile = current.trashFile()
     const document = current.document
     const role = current.role
     // The settings are the folder's file's again (EA13c).
@@ -778,6 +876,8 @@ export function createWorkspaceSession(
       // document, whose log takes what it holds.
       copies.close()
       document?.close()
+      // The trash file's last render, for the next launch's first save (#1988).
+      trashFile.keep()
       writer.uninstall()
       setChangeSource(null)
       changes.uninstall()
@@ -792,9 +892,12 @@ export function createWorkspaceSession(
   return {
     getCtx: () => current?.ctx ?? null,
     getStatus: statusNow,
+    getFolder: () => (status.progress?.phase === FOLDER_PHASE ? null : status.dir),
     getOrgPath: () => current?.homePath ?? '',
     open,
+    openOnceAnswered,
     flush,
+    flushChecked,
     close,
     quit,
     reportWindowMiss: (text: string) => {

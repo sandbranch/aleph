@@ -22,6 +22,9 @@ import { app, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 
 const isMac = IS_MAC
 
+/** The View menu's Writing Mode item, whose tick follows the window in front (`writing-mode.ts`). */
+export const WRITING_MODE_ITEM = 'writing-mode'
+
 export interface MenuActions {
   /** Build the open workspace's index again from its org file. */
   rebuildIndex: () => void
@@ -37,6 +40,8 @@ export interface MenuActions {
   closeTab: () => void
   /** Print the page in front, or export it (docs/plans/document-view.md, parts 3 and 4); the window knows which node it shows. */
   exportPage: (kind: 'print' | 'pdf' | 'markdown' | 'word') => void
+  /** Writing mode in the window in front (docs/plans/writing-mode.md); the window decides whether its page takes it. */
+  writingMode: () => void
 }
 
 export function buildAppMenu(actions: MenuActions): void {
@@ -117,6 +122,9 @@ export function buildAppMenu(actions: MenuActions): void {
       { role: 'zoomIn' },
       { role: 'zoomOut' },
       { type: 'separator' },
+      // No key here: the person gives it one in Settings › Shortcuts, which the
+      // window reads. The tick follows the window in front (`writing-mode.ts`).
+      { id: WRITING_MODE_ITEM, label: 'Writing Mode', type: 'checkbox', checked: false, click: () => { actions.writingMode() } },
       { role: 'togglefullscreen' },
     ],
   })

@@ -1,0 +1,242 @@
+{
+  "ed25519": {
+    "source": "RFC 8032 section 7.1, Test Vectors for Ed25519 (https://www.rfc-editor.org/rfc/rfc8032.txt). seed is the RFC's 32-byte private input, message is hex.",
+    "cases": [
+      {
+        "name": "RFC 8032 section 7.1, TEST 1",
+        "seed": "9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60",
+        "public": "d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a",
+        "message": "",
+        "signature": "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b"
+      },
+      {
+        "name": "RFC 8032 section 7.1, TEST 2",
+        "seed": "4ccd089b28ff96da9db6c346ec114e0f5b8a319f35aba624da8cf6ed4fb8a6fb",
+        "public": "3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c",
+        "message": "72",
+        "signature": "92a009a9f0d4cab8720e820b5f642540a2b27b5416503f8fb3762223ebdb69da085ac1e43e15996e458f3613d0f11d8c387b2eaeb4302aeeb00d291612bb0c00"
+      },
+      {
+        "name": "RFC 8032 section 7.1, TEST 3",
+        "seed": "c5aa8df43f9f837bedb7442f31dcb7b166d38535076f094b85ce3a2e0b4458f7",
+        "public": "fc51cd8e6218a1a38da47ed00230f0580816ed13ba3303ac5deb911548908025",
+        "message": "af82",
+        "signature": "6291d657deec24024827e69c3abe01a30ce548a284743a445e3680d7db5ac3ac18ff9b538d16f290ae67f760984dc6594a7c15e9716ed28dc027beceea1ec40a"
+      }
+    ]
+  },
+  "recovery": {
+    "source": "Trezor python-mnemonic vectors.json, the \"english\" entries with 256 bits of entropy (https://github.com/trezor/python-mnemonic/blob/master/vectors.json, MIT licence). The BIP-39 phrase of each entropy.",
+    "cases": [
+      {
+        "entropy": "0000000000000000000000000000000000000000000000000000000000000000",
+        "words": "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
+      },
+      {
+        "entropy": "7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f7f",
+        "words": "legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth useful legal winner thank year wave sausage worth title"
+      },
+      {
+        "entropy": "8080808080808080808080808080808080808080808080808080808080808080",
+        "words": "letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic avoid letter advice cage absurd amount doctor acoustic bless"
+      },
+      {
+        "entropy": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff",
+        "words": "zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo zoo vote"
+      },
+      {
+        "entropy": "68a79eaca2324873eacc50cb9c6eca8cc68ea5d936f98787c60c7ebc74e6ce7c",
+        "words": "hamster diagram private dutch cause delay private meat slide toddler razor book happy fancy gospel tennis maple dilemma loan word shrug inflict delay length"
+      },
+      {
+        "entropy": "9f6a2878b2520799a44ef18bc7df394e7061a224d2c33cd015b157d746869863",
+        "words": "panda eyebrow bullet gorilla call smoke muffin taste mesh discover soft ostrich alcohol speed nation flash devote level hobby quick inner drive ghost inside"
+      },
+      {
+        "entropy": "066dca1a2bb7e8a1db2832148ce9933eea0f3ac9548d793112d9a95c9407efad",
+        "words": "all hour make first leader extend hole alien behind guard gospel lava path output census museum junior mass reopen famous sing advance salt reform"
+      },
+      {
+        "entropy": "f585c11aec520db57dd353c69554b21a89b20fb0650966fa0a9d6f74fd989d8f",
+        "words": "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold"
+      }
+    ]
+  },
+  "canonicalJson": {
+    "source": "RFC 8785 (https://www.rfc-editor.org/rfc/rfc8785.txt). The sample is the input of section 3.2.2 (a JSON text), output is the canonical form of section 3.2.3, bytes its UTF-8 of section 3.2.4. numbers is Appendix B, Table 1: the IEEE 754 bits and the JSON text, with the NaN and Infinity rows left out because they are errors.",
+    "sample": {
+      "input": "{\"numbers\":[333333333.33333329, 1E30, 4.50, 2e-3, 0.000000000000000000000000001],\"string\":\"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\"literals\":[null, true, false]}",
+      "bytes": "7b226c69746572616c73223a5b6e756c6c2c747275652c66616c73655d2c226e756d62657273223a5b3333333333333333332e333333333333332c31652b33302c342e352c302e3030322c31652d32375d2c22737472696e67223a22e282ac245c75303030665c6e4127425c225c5c5c5c5c222f227d",
+      "output": "{\"literals\":[null,true,false],\"numbers\":[333333333.3333333,1e+30,4.5,0.002,1e-27],\"string\":\"€$\\u000f\\nA'B\\\"\\\\\\\\\\\"/\"}"
+    },
+    "numbers": [
+      {
+        "bits": "0000000000000000",
+        "json": "0"
+      },
+      {
+        "bits": "8000000000000000",
+        "json": "0"
+      },
+      {
+        "bits": "0000000000000001",
+        "json": "5e-324"
+      },
+      {
+        "bits": "8000000000000001",
+        "json": "-5e-324"
+      },
+      {
+        "bits": "7fefffffffffffff",
+        "json": "1.7976931348623157e+308"
+      },
+      {
+        "bits": "ffefffffffffffff",
+        "json": "-1.7976931348623157e+308"
+      },
+      {
+        "bits": "4340000000000000",
+        "json": "9007199254740992"
+      },
+      {
+        "bits": "c340000000000000",
+        "json": "-9007199254740992"
+      },
+      {
+        "bits": "4430000000000000",
+        "json": "295147905179352830000"
+      },
+      {
+        "bits": "44b52d02c7e14af5",
+        "json": "9.999999999999997e+22"
+      },
+      {
+        "bits": "44b52d02c7e14af6",
+        "json": "1e+23"
+      },
+      {
+        "bits": "44b52d02c7e14af7",
+        "json": "1.0000000000000001e+23"
+      },
+      {
+        "bits": "444b1ae4d6e2ef4e",
+        "json": "999999999999999700000"
+      },
+      {
+        "bits": "444b1ae4d6e2ef4f",
+        "json": "999999999999999900000"
+      },
+      {
+        "bits": "444b1ae4d6e2ef50",
+        "json": "1e+21"
+      },
+      {
+        "bits": "3eb0c6f7a0b5ed8c",
+        "json": "9.999999999999997e-7"
+      },
+      {
+        "bits": "3eb0c6f7a0b5ed8d",
+        "json": "0.000001"
+      },
+      {
+        "bits": "41b3de4355555553",
+        "json": "333333333.3333332"
+      },
+      {
+        "bits": "41b3de4355555554",
+        "json": "333333333.33333325"
+      },
+      {
+        "bits": "41b3de4355555555",
+        "json": "333333333.3333333"
+      },
+      {
+        "bits": "41b3de4355555556",
+        "json": "333333333.3333334"
+      },
+      {
+        "bits": "41b3de4355555557",
+        "json": "333333333.33333343"
+      },
+      {
+        "bits": "becbf647612f3696",
+        "json": "-0.0000033333333333333333"
+      },
+      {
+        "bits": "43143ff3c1cb0959",
+        "json": "1424953923781206.2"
+      }
+    ]
+  },
+  "documents": {
+    "source": "Made by packages/identity (N1, step 4) and held by its statements and approval tests. Each seed is the SHA-256 of the UTF-8 of its text. Every *_bytes field is the hex of the bytes a signature or an HMAC covers: aleph-sig-v1, a newline, the purpose, a newline, the RFC 8785 canonical JSON of the body. The request is the device's; the statement approves that device, the holder statement says that device holds the person's key, and the removal removes it; code is the PBKDF2 code of the request's words for that device; the seal is the HMAC of the whole statement under code.",
+    "person": {
+      "text": "aleph test person 1",
+      "seed": "30e22df823aa5408733099110551586dba73ff7544de7e5d989dc2d2f4de81c2",
+      "public": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013"
+    },
+    "device": {
+      "text": "aleph test device 1",
+      "seed": "8c33e9b9f2d5f57701040ec321221aef8362e89decd6bade1961f18d7c092837",
+      "public": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051"
+    },
+    "statement": {
+      "document": {
+        "v": 1,
+        "purpose": "device",
+        "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+        "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+        "issued_at": "2026-12-23T10:15:00Z",
+        "sig": "26c4b47e12cfc4615ff6250f27ffcacce02ec3cb6e5ed1c9b8040a60ae867ce3d43f2178a20293dda2aa6d49c06749bda477182d1af14244980fbad0c4d4c30d"
+      },
+      "signing_bytes": "616c6570682d7369672d76310a6465766963650a7b226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c22697373756572223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22707572706f7365223a22646576696365222c227375626a656374223a2261313965323433623638633839343936393631386465303861373366306230656232366361623462356538643664653366336664653133666432363338303531222c2276223a317d"
+    },
+    "removal": {
+      "document": {
+        "v": 1,
+        "purpose": "device-removal",
+        "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+        "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+        "issued_at": "2026-12-23T11:00:00Z",
+        "sig": "8decb8f45fd2c7182276dcf56f2610b3983904a0189ebacb054f4e2c8c6dfd46c2dd3121b0c93fee5a918bb54e292b2611b7e039bca7274728cd56fb050a060e"
+      },
+      "signing_bytes": "616c6570682d7369672d76310a6465766963652d72656d6f76616c0a7b226973737565645f6174223a22323032362d31322d32335431313a30303a30305a222c22697373756572223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22707572706f7365223a226465766963652d72656d6f76616c222c227375626a656374223a2261313965323433623638633839343936393631386465303861373366306230656232366361623462356538643664653366336664653133666432363338303531222c2276223a317d"
+    },
+    "holder": {
+      "document": {
+        "v": 1,
+        "purpose": "device-holder",
+        "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+        "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+        "issued_at": "2026-12-23T10:20:00Z",
+        "sig": "af8d469147becc0cfacf4591ea62758d34adcbefe61d39673bc86c5541015893aede526f2e0f7570ab1c71e9849701a1c943b56e24b40676a294a1469c37f700"
+      },
+      "signing_bytes": "616c6570682d7369672d76310a6465766963652d686f6c6465720a7b226973737565645f6174223a22323032362d31322d32335431303a32303a30305a222c22697373756572223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22707572706f7365223a226465766963652d686f6c646572222c227375626a656374223a2261313965323433623638633839343936393631386465303861373366306230656232366361623462356538643664653366336664653133666432363338303531222c2276223a317d"
+    },
+    "request": {
+      "words": [
+        "orbit",
+        "velvet",
+        "cactus",
+        "dolphin"
+      ],
+      "word": "happy",
+      "code": "92de35ab37228d835487e7583bc4853d5bd6b24370a6935063235e75ca74d029",
+      "document": {
+        "v": 1,
+        "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+        "name": "Bea’s laptop",
+        "platform": "linux",
+        "requested_at": "2026-12-23T10:12:00Z",
+        "proof": "c9a844925c157013f340e4ef3074595b3e86f5ec9d7403fcbba6f3c64a46d036",
+        "sig": "b260007ab50eed50972a4c2c90936da8a0101a8b4a2ce9a9c486fb7588d001dad80769d753495eb41a9c9245d47a22b132e6a2bd1b2fd9c8bfefc9dafd227c0d"
+      },
+      "proof_bytes": "616c6570682d7369672d76310a6465766963652d726571756573742d70726f6f660a7b22646576696365223a2261313965323433623638633839343936393631386465303861373366306230656232366361623462356538643664653366336664653133666432363338303531222c226e616d65223a22426561e2809973206c6170746f70222c22706c6174666f726d223a226c696e7578222c227265717565737465645f6174223a22323032362d31322d32335431303a31323a30305a222c2276223a317d",
+      "signing_bytes": "616c6570682d7369672d76310a6465766963652d726571756573740a7b22646576696365223a2261313965323433623638633839343936393631386465303861373366306230656232366361623462356538643664653366336664653133666432363338303531222c226e616d65223a22426561e2809973206c6170746f70222c22706c6174666f726d223a226c696e7578222c2270726f6f66223a2263396138343439323563313537303133663334306534656633303734353935623365383666356563396437343033666362626136663363363461343664303336222c227265717565737465645f6174223a22323032362d31322d32335431303a31323a30305a222c2276223a317d"
+    },
+    "seal": {
+      "seal_bytes": "616c6570682d7369672d76310a6465766963652d617070726f76616c2d7365616c0a7b226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c22697373756572223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22707572706f7365223a22646576696365222c22736967223a223236633462343765313263666334363135666636323530663237666663616363653032656333636236653565643163396238303430613630616538363763653364343366323137386132303239336464613261613664343963303637343962646134373731383264316166313432343439383066626164306334643463333064222c227375626a656374223a2261313965323433623638633839343936393631386465303861373366306230656232366361623462356538643664653366336664653133666432363338303531222c2276223a317d",
+      "seal": "838da09a84c57c0012abebe97a9ea1e5f8df6de7f9957e28c03db197773ded36"
+    }
+  }
+}

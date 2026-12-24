@@ -51,8 +51,15 @@ export function removeIndex(dir: string, name: string = DB_FILENAME): void {
  */
 export function openDatabase(dir: string, name: string = DB_FILENAME): Db {
   mkdirSync(dir, { recursive: true })
-  const db = new Database(join(dir, name))
+  return prepareDatabase(new Database(join(dir, name)))
+}
 
+/** The index held in memory, with no file to leave behind: for a tool that builds one and drops it. */
+export function openMemoryDatabase(): Db {
+  return prepareDatabase(new Database(':memory:'))
+}
+
+function prepareDatabase(db: Db): Db {
   db.pragma('journal_mode = WAL')
   db.pragma('foreign_keys = ON')
   // A write that replaces a row (INSERT OR REPLACE) deletes the old one

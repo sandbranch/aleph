@@ -10,6 +10,7 @@ import { DocumentFolder } from './document/folder.js'
 import { lineageStands } from './document/role.js'
 import type { OpenedByJob } from './open-job.js'
 import type { JobResult, RunningJob } from './workspace-jobs.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 /** What the folder says of the workspace's base, for a computer about to open it. */
 export type BaseComing = { kind: 'whole' } | { kind: 'arriving'; here: number; total: number | null } | { kind: 'devices' } | { kind: 'none' }
@@ -20,7 +21,7 @@ export type BaseComing = { kind: 'whole' } | { kind: 'arriving'; here: number; t
  * `device`'s, this computer's own (`lineageStands`: it runs, or its file names
  * a base; a phone never does); else `none`. Anything unreadable answers `none`.
  */
-export function baseComing(dir: string, folder: string, device: string, now = Date.now()): BaseComing {
+export function baseComing(dir: string, folder: string, device: string, now = clockNow()): BaseComing {
   try {
     if (documentSeeded(dir)) return { kind: 'none' }
     const probe = new DocumentFolder(folder, device)

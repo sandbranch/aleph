@@ -12,10 +12,10 @@ import { randomUUID } from 'node:crypto'
 import type { Database } from 'better-sqlite3'
 import { statement } from '../db/statements.js'
 import { rawAll, pluckGet } from './sql-rows.js'
-import { newBlockId, CODE_KIND, QUOTE_KIND, TRAIL_KIND, type BlockTag } from '@aleph/shared'
+import { newBlockId, CODE_KIND, QUOTE_KIND, TRAIL_KIND, type BlockTag, now as clockNow } from '@aleph/shared'
 import { TAGS_BLOCK_ID, FIELDS_KIND, TEMPLATE_KIND } from '@aleph/org'
 import { copyTrailQuestion } from './trail-question.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { positionAfterLast, positionBeforeFirst } from './positions.js'
 import { ensureTagColors } from './tag-colors.js'
 import { blocksAtOrBelow, lineageOf } from './tag-lineage.js'
@@ -61,10 +61,16 @@ export function findOrCreateTagBlock(ctx: Ctx, tag: string, now: number): string
     return existing
   }
   const blockId = newBlockId(now)
-  db.prepare('INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)').run(blockId, tag, now, now)
+  statement(db, 'INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)').run(blockId, tag, now, now)
   const placementId = randomUUID()
   const pos = positionAfterLast(db, TAGS_BLOCK_ID)
-  db.prepare('INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)').run(placementId, blockId, TAGS_BLOCK_ID, pos, now)
+  statement(db, 'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    placementId,
+    blockId,
+    TAGS_BLOCK_ID,
+    pos,
+    now,
+  )
   // A tag takes its colour when it comes to exist (docs/plans/tag-colours.md),
   // and its Fields, shown from the start, empty until a field is added.
   ensureTagColors(db)
@@ -213,7 +219,7 @@ export function ensureTagContainer(ctx: Ctx, tagBlockId: string, kind: string, n
   if (existing !== null) return existing
   const { db } = ctx
   const id = newBlockId(now)
-  db.prepare('INSERT INTO blocks (id, content, type, kind, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?)').run(
+  statement(db, 'INSERT INTO blocks (id, content, type, kind, created_at, updated_at) VALUES (?, ?, NULL, ?, ?, ?)').run(
     id,
     kind === FIELDS_KIND ? 'Fields' : 'Template',
     kind,
@@ -223,7 +229,13 @@ export function ensureTagContainer(ctx: Ctx, tagBlockId: string, kind: string, n
   // Fields sorts before Template, which is the reading order of a tag page:
   // what the tag records, then what it seeds.
   const position = kind === FIELDS_KIND ? positionBeforeFirst(db, tagBlockId) : positionAfterLast(db, tagBlockId)
-  db.prepare('INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)').run(randomUUID(), id, tagBlockId, position, now)
+  statement(db, 'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    randomUUID(),
+    id,
+    tagBlockId,
+    position,
+    now,
+  )
   return id
 }
 
@@ -274,7 +286,7 @@ export function seedLineageTemplates(ctx: Ctx, blockId: string, tag: string, now
  * can mount/unmount freely.
  */
 export function getOrCreateTagBlock(ctx: Ctx, tag: string): string {
-  const now = nowMs()
+  const now = clockNow()
   const id = findOrCreateTagBlock(ctx, tag, now)
   ctx.requestOrgSync()
   return id

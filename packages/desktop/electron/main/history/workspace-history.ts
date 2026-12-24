@@ -94,7 +94,7 @@ const BUILD = {
  * close commits reads its own texts.
  */
 const TEXT = { background: 'history-background', close: 'history-close' }
-import { hostTimeZone, wallTime, type HistoryWriter, present } from '@aleph/shared'
+import { hostTimeZone, wallTime, type HistoryWriter, present, now } from '@aleph/shared'
 export type { HistoryWriter }
 
 /** The workspace folder's copy of its history: a bundle a month. */
@@ -326,7 +326,7 @@ export class WorkspaceHistory implements HistoryPort {
     this.git = git
     this.upkeepGit = createGit(opts.gitPath, join(opts.dir, HISTORY_REPO))
     this.opts = opts
-    this.now = opts.now ?? Date.now
+    this.now = opts.now ?? now
   }
 
   /**

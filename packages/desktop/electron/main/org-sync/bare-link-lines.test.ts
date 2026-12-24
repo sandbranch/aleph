@@ -134,3 +134,74 @@ describe('a bare line and the Library', () => {
     expect(libraryOf(workspace(`**** [[id:${PAGE}]]\n`))).toBe(libraryOf(workspace(`**** [[id:${PAGE}][A garden plan]]\n`)))
   })
 })
+
+// A value line with no label in a Properties outline, naming an id no block
+// has (backlog #104): there is no name for the empty label to follow, so the
+// line stays the text it was typed as, as a bare link in a drawer value does.
+describe('a value line with no label naming an id no block has', () => {
+  const FILM = id(20)
+  const SUMMARY = id(21)
+  const summary = (value: string) => `**** Properties\n:PROPERTIES:\n:KIND: properties\n:END:\n***** [[id:${SUMMARY}][summary]]\n****** ${value}\n`
+  const film = (value: string, another?: string) =>
+    h(1, 'Root', ROOT) +
+    h(2, 'Home', HOME) +
+    h(3, 'A film', FILM) +
+    summary(value) +
+    (another === undefined ? '' : h(3, 'Another film', id(22)) + summary(another)) +
+    h(2, 'Properties', PROPERTIES) +
+    h(3, 'summary', SUMMARY, ':TYPE: free\n')
+  const read = (text: string) =>
+    withIndex(text, db => ({
+      nameless: db.prepare("SELECT COUNT(*) FROM blocks WHERE content = ''").pluck().get() as number,
+      named: db.prepare('SELECT COUNT(*) FROM blocks WHERE id = ?').pluck().get(NOBODY) as number,
+      name: db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(NOBODY) as string | undefined,
+      values: db.prepare('SELECT b.content FROM block_property_values v JOIN blocks b ON b.id = v.ref_block_id').pluck().all() as string[],
+      rendered: renderWorkspace(db).text,
+    }))
+
+  it('makes no node with no name, and keeps the line as typed through a save', () => {
+    const first = read(film(`[[id:${NOBODY}]]`))
+    expect(first.nameless).toBe(0)
+    expect(first.named).toBe(0)
+    expect(first.values).toEqual([`[[id:${NOBODY}]]`])
+    expect(first.rendered).toContain(`****** [[id:${NOBODY}]]\n`)
+    expect(first.rendered).not.toContain(`:ID: ${NOBODY}`)
+    const second = read(first.rendered)
+    expect(second.values).toEqual(first.values)
+    expect(second.rendered).toBe(first.rendered)
+  })
+
+  // Backlog #1830: the outline hands a bare line on as `[[id:X][]]`, the form
+  // an older file's drawer holds an empty value in when its node has no
+  // heading, and #104's rule turned that value into the text `[[id:X]]`.
+  it("leaves a drawer's value written with an empty label an empty value, its node made", () => {
+    const drawn =
+      h(1, 'Root', ROOT) +
+      h(2, 'Home', HOME) +
+      h(3, 'A film', FILM, `:summary: [[id:${NOBODY}][]]\n`) +
+      h(2, 'Properties', PROPERTIES) +
+      h(3, 'summary', SUMMARY, ':TYPE: free\n')
+    const built = read(drawn)
+    expect(built.named).toBe(1)
+    expect(built.name).toBe('')
+    expect(built.values).toEqual([''])
+    expect(read(built.rendered).rendered).toBe(built.rendered)
+  })
+
+  it('a labelled line still makes the node with its label as its name', () => {
+    const built = read(film(`[[id:${NOBODY}][Gone]]`))
+    expect(built.named).toBe(1)
+    expect(built.nameless).toBe(0)
+  })
+
+  // Backlog #1783: the load kept the first line's label for the id, so a
+  // bare line read first named the node with nothing.
+  it('a bare line and a labelled one naming it: the node takes the label, whichever comes first', () => {
+    for (const [first, second] of [[`[[id:${NOBODY}]]`, `[[id:${NOBODY}][Gone]]`], [`[[id:${NOBODY}][Gone]]`, `[[id:${NOBODY}]]`]] as const) {
+      const built = read(film(first, second))
+      expect(built.name).toBe('Gone')
+      expect(built.nameless).toBe(0)
+      expect(read(built.rendered).rendered).toBe(built.rendered)
+    }
+  })
+})

@@ -19,7 +19,7 @@ import { addOwnTag, ownField } from './own-roles.js'
 import { ownFieldId, ownTagName } from './own-role-reads.js'
 import { fieldRowId } from './tag-fields.js'
 import { parseGeo } from './place-pins.js'
-import { FIELDS_KIND, OPTIONS_KIND, TAGS_BLOCK_ID, TEMPLATE_KIND, type AddedPlace, type WorldGrain, type WorldPlace } from '@aleph/shared'
+import { FIELDS_KIND, OPTIONS_KIND, TAGS_BLOCK_ID, TEMPLATE_KIND, type AddedPlace, type WorldGrain, type WorldPlace, now } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 
 /** How fine a place a note records: a street address, a neighbourhood, a city. */
@@ -316,7 +316,7 @@ export function namePlaceHere(ctx: Ctx, name: string, reading: Reading, radius: 
 
 /** A named place keeps notes made inside it out (`quiet`), or links them. */
 export function setPlaceQuiet(ctx: Ctx, id: string, quiet: boolean): void {
-  ctx.db.prepare('UPDATE blocks SET place_quiet = ?, updated_at = ? WHERE id = ?').run(quiet ? 1 : null, Date.now(), id)
+  ctx.db.prepare('UPDATE blocks SET place_quiet = ?, updated_at = ? WHERE id = ?').run(quiet ? 1 : null, now(), id)
   ctx.requestOrgSync()
 }
 

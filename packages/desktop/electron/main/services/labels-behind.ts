@@ -20,7 +20,7 @@
 import type { Database } from 'better-sqlite3'
 import { statement } from '../db/statements.js'
 import { inField } from './node-places.js'
-import { deferredLabelsFrom } from './labels.js'
+import { deferredIds, deferredLabelsFrom } from './labels.js'
 import { labelIsName, nodeValueLabel } from './value-labels.js'
 
 /** A node whose holders' files are behind: the name they are to show, and the names a file may still hold. */
@@ -39,13 +39,37 @@ export function writtenName(db: Database, id: string): string | null {
 /**
  * Each listed node's name as a holder rendered now would take it, kept
  * among its names: the writer calls it at every render, so the table holds
- * every name a render wrote into a holder's file.
+ * every name a render wrote into a holder's file. A node whose holders take
+ * a name its text no longer has is listed first (`listDeferred`).
  */
 export function recordWrittenNames(db: Database): void {
+  listDeferred(db)
   const ids = statement(db, 'SELECT id FROM labels_behind', { pluck: true }).all() as string[]
   for (const id of ids) {
     const name = writtenName(db, id)
     if (name !== null) statement(db, 'INSERT OR IGNORE INTO labels_behind_names (id, name) VALUES (?, ?)').run(id, name)
+  }
+}
+
+/**
+ * Each node a typing defers the labels of, listed when a value follows it
+ * and the name its holders take, the one from before the typing, is no
+ * longer its text's (backlog #91). A value that came to follow it during
+ * the typing is rendered with that name, and the trigger that lists a
+ * rename (migration v40) saw no write of its text after the value came:
+ * listed, the note names it while the typing goes on, and its end catches
+ * the holders up.
+ */
+function listDeferred(db: Database): void {
+  for (const id of deferredIds(db)) {
+    if (statement(db, 'SELECT 1 FROM labels_behind WHERE id = ?', { pluck: true }).get(id) !== undefined) continue
+    const row = statement(db, 'SELECT content, kind FROM blocks WHERE id = ?').get(id) as { content: string; kind: string | null } | undefined
+    const from = deferredLabelsFrom(db, id)
+    if (row === undefined || from === undefined) continue
+    const was = nodeValueLabel(from, row.kind)
+    if (was === nodeValueLabel(row.content, row.kind)) continue
+    if (statement(db, "SELECT 1 FROM block_property_values WHERE ref_block_id = ? AND value = '' LIMIT 1", { pluck: true }).get(id) === undefined) continue
+    listBehind(db, id, was)
   }
 }
 

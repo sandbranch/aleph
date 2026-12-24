@@ -10,6 +10,8 @@ import { join } from 'node:path'
 import type { Page } from 'playwright'
 import type { Session } from './harness.js'
 import type { Targets } from './targets.js'
+import { generateKeyBetween, generateNKeysBetween, present } from '@aleph/shared'
+import { keyAfterLast } from '../test-support/in-app.js'
 
 interface StepOptions {
   prepare?: () => Promise<void>
@@ -26,9 +28,14 @@ export interface StepKit {
   step: (name: string, act: () => Promise<void>, opts?: StepOptions) => Promise<void>
   call: <R>(channel: string, args: Record<string, unknown>) => Promise<R>
   /** `AUDIT_ONLY`'s names, or null for every step. */
-  only: Set<string> | null
+  only: StepFilter | null
   openUrl: (s: Session, url: string) => Promise<void>
   pause: (page: Page, ms: number) => Promise<void>
+}
+
+/** Which steps `AUDIT_ONLY` names. */
+export interface StepFilter {
+  has: (name: string) => boolean
 }
 
 export async function pageSteps({ s, t, step, call, only: ONLY, openUrl, pause }: StepKit): Promise<void> {
@@ -48,13 +55,17 @@ export async function pageSteps({ s, t, step, call, only: ONLY, openUrl, pause }
   const setUpShelf = async (): Promise<Shelf> => {
     const make = async (content: string, parentId: string, position: string) =>
       (await call<{ block: { id: string } }>('create_block', { content, blockType: null, parentId, position })).block.id
-    const shelf = await make('Audit shelf', t.day.id, 'zzzw')
+    // The long page goes above the shelf, as it always has: two keys after the day's last row.
+    const longKey = await keyAfterLast(s.page, t.day.id)
+    const shelf = await make('Audit shelf', t.day.id, generateKeyBetween(longKey, null))
+    const tabKeys = generateNKeysBetween(null, null, 3)
     for (const [i, word] of ['one', 'two', 'three'].entries()) {
-      const tab = await make(`Audit tab ${word}`, shelf, `a000${String(i)}`)
-      await make(`Audit tab ${word} row`, tab, 'a0000')
+      const tab = await make(`Audit tab ${word}`, shelf, present(tabKeys[i]))
+      await make(`Audit tab ${word} row`, tab, 'a0')
     }
-    const long = await make('Audit long page', t.day.id, 'zzzv')
-    for (let i = 0; i < 260; i++) await make(`Audit paragraph ${String(i + 1)}`, long, `a${String(i).padStart(4, '0')}`)
+    const long = await make('Audit long page', t.day.id, longKey)
+    const paragraphKeys = generateNKeysBetween(null, null, 260)
+    for (let i = 0; i < 260; i++) await make(`Audit paragraph ${String(i + 1)}`, long, present(paragraphKeys[i]))
     return { shelf, long }
   }
   let shelves: Shelf | null = null

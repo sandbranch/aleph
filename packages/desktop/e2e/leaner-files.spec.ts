@@ -6,13 +6,11 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { gotoSection, launchWith, ONE_PROPERTY_ONE_TAG, workspaceText } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn, ONE_PROPERTY_ONE_TAG, workspaceText } from './workspace.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EB6).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -21,10 +19,10 @@ function row(page: Page, text: RegExp) {
 }
 
 test("a day's drawer holds its id alone, and a property heading is one link line, through a relaunch", async () => {
-  const ws = await launchWith(ONE_PROPERTY_ONE_TAG)
+  const ws = await launch(ONE_PROPERTY_ONE_TAG)
   const { page } = ws
   try {
-    const now = new Date()
+    const now = new Date(NOW)
     const month = join(ws.dir, 'calendar', `${now.getFullYear()}-${pad(now.getMonth() + 1)}.org`)
     const day = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 

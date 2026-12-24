@@ -21,7 +21,23 @@ export {
 } from './folder.js'
 export { CutSet, CutTrace, HeadingCut, fileTopNode, restar, scanHeadings, type CutSource, type Headings } from './cut.js'
 export { readInPart, type PartOptions, type PartRead } from './part.js'
-export { formatTrashPlace, graftTrash, parseTrashPlace, type GraftedTrash, type TrashPlace } from './trash.js'
+export { WRITTEN_MARK_PREFIX, splitWrittenMark, splitWrittenMarkBytes, writtenMarkLine, type WrittenSplit } from './written-mark.js'
+export {
+  formatTrashField,
+  formatTrashPlace,
+  formatTrashUnlinked,
+  graftTrash,
+  ownLabel,
+  parseTrashField,
+  parseTrashPlace,
+  parseTrashUnlinked,
+  readUnlinked,
+  readValueFrom,
+  unlinkedColumn,
+  valueFromColumn,
+  type GraftedTrash,
+  type TrashPlace,
+} from './trash.js'
 export { parseFragment, textFragmentRoots, type Fragment, type FragmentNode } from './fragment.js'
 export {
   emptySerializeData,
@@ -70,6 +86,7 @@ export {
 export {
   escapeOrgLabel,
   flattenOrgLabel,
+  labelAsText,
   parseOrgLink,
   parsePlacementLine,
   parseSolePlacementHeading,

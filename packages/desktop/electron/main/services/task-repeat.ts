@@ -5,9 +5,9 @@
 // not written.
 
 import type { Database } from 'better-sqlite3'
-import { formatDateValue, parseOrgDate, repeatOrgDates, type RepeatReceipt, present } from '@aleph/shared'
+import { formatDateValue, parseOrgDate, repeatOrgDates, type RepeatReceipt, present, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 
 /**
  * Move the task's repeating stamps on, at `now`. Null when none repeats,
@@ -64,7 +64,7 @@ export function repeatTask(db: Database, blockId: string, now: number): RepeatRe
 /** Put back what a repeating tick moved. The task's state is the caller's. */
 export function undoRepeat(ctx: Ctx, receipt: RepeatReceipt): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   statement(db, 'UPDATE blocks SET planning = ?, note = ?, last_repeat = ?, updated_at = ? WHERE id = ?').run(
     receipt.planning,
     receipt.note,

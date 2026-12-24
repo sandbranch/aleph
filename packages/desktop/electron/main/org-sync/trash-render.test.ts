@@ -20,9 +20,14 @@ import { restoreRemovedRow } from '../services/removed-rows.js'
 import { createPlacement, removePlacement } from '../services/placement-edits.js'
 import { restoreBlock, trashBlock } from '../services/trash.js'
 import { setBlockView } from '../services/views.js'
+import { dissolveLibraryNode } from '../services/library-dissolve.js'
+import { createPropertyDefinition } from '../services/property-definitions.js'
+import { keepValueFrom, removeValue } from '../services/value-removal.js'
+import { CANONICAL_ORDER } from '../services/node-places.js'
 import { loadWorkspace } from './load.js'
 import { renderWorkspace } from './sync.js'
 import { renderTrash } from './trash-render.js'
+import { reloadByHeading } from './reload-plan.js'
 import { writtenValues } from '../../../test-support/org-text.js'
 
 const STAMP = '[2026-10-22 Thu 12:00]'
@@ -82,6 +87,9 @@ function roundTrip(ctx: Ctx, again: (trash: string, main: string) => Database) {
   const back = renderWorkspace(loaded)
   return { main: main.text, trash: trash.text, loaded, back: back.text, trashBack: renderTrash(loaded, back.written).text }
 }
+
+/** The parents of `id`'s places in the canonical order, the Library first, then the order they were made in. */
+const placesOf = (db: Database, id: string) => db.prepare(`SELECT parent_id FROM placements WHERE block_id = ? ORDER BY ${CANONICAL_ORDER}`).pluck().all(id)
 
 /**
  * Whether a load of `main` and `trash` writes them back unchanged: every
@@ -201,6 +209,26 @@ describe('the trash file', () => {
     })
   })
 
+  // A node placed by reference under a trashed row, and trashed itself, kept
+  // the reference in the index and lost it in the trash file, whose line read
+  // `[[id:…]]`: a load made it a plain place (backlog #1815, found by #50's
+  // load walk, seed 0, step 274).
+  for (const order of ['the node first', 'the row first'] as const) {
+    it(`writes a node placed by reference under a trashed row, trashed too, by reference (${order})`, () => {
+      withIndex((ctx, again) => {
+        const holder = createBlock(ctx, 'Holder', null, HOME, 'zz').block.id
+        createPlacement(ctx, FIRST, holder, 'a0', { isReference: true })
+        createBlock(ctx, 'after it', null, holder, 'a1')
+        for (const id of order === 'the node first' ? [FIRST, holder] : [holder, FIRST]) trashBlock(ctx, id)
+        const { trash, main, back, trashBack } = roundTrip(ctx, again)
+        expect(trash).toContain(`[[ref:${FIRST}][First]]`)
+        expect(trash).not.toContain(`[[id:${FIRST}][First]]\n`)
+        expect(back).toBe(main)
+        expect(trashBack).toBe(trash)
+      })
+    })
+  }
+
   // A row whose text starts with a space (a split at a space leaves one) was
   // written to the trash file as `***  sad` and read back as `*** sad`, so
   // the files were not as Aleph writes them (#1690).
@@ -250,6 +278,60 @@ describe('the trash file', () => {
     })
   })
 
+  /**
+   * A node made under Third and placed under First, which the Library files,
+   * then deleted while First was in the Trash, so its entry left the Library,
+   * and First restored: two places and no Library entry, as the long walk's
+   * seed 5 left one. Its entry's lines name Third first.
+   */
+  const deletedInTwoPlaces = (ctx: Ctx): string => {
+    const node = createBlock(ctx, 'Made under the third', null, THIRD, 'a0').block.id
+    createPlacement(ctx, node, FIRST, 'a0')
+    trashBlock(ctx, FIRST)
+    trashBlock(ctx, node)
+    restoreBlock(ctx, FIRST)
+    return node
+  }
+  const THIRD_FIRST = `:TRASHED_FROM: [[id:${THIRD}][Third]]\n:TRASHED_FROM+: [[id:${FIRST}][First]]\n`
+
+  // A node in the Trash with two places keeps them in the order they were
+  // made, which its entry's lines give, home first. A load made them in the
+  // order the files hold them, so a place whose parent stands higher in the
+  // files came first: the trash file put the node's heading there at the
+  // next save, and the place a node's path runs through moved (backlog
+  // #1841, the long walk's seed 5).
+  it("keeps a deleted node's places through a load in the order its entry names them, before a Restore and after it", () => {
+    withIndex((ctx, again) => {
+      const node = deletedInTwoPlaces(ctx)
+      const { trash, loaded, trashBack } = roundTrip(ctx, again)
+      expect(placesOf(ctx.db, node)).toEqual([THIRD, FIRST])
+      expect(trash).toContain(THIRD_FIRST)
+      expect(placesOf(loaded, node)).toEqual(placesOf(ctx.db, node))
+      expect(trashBack).toBe(trash)
+      // Restored in both, the node's places read alike, and so do the files.
+      restoreBlock(ctx, node)
+      restoreBlock({ db: loaded, requestOrgSync: () => {} }, node)
+      expect(placesOf(ctx.db, node)).toEqual([LIBRARY, THIRD, FIRST])
+      expect(placesOf(loaded, node)).toEqual(placesOf(ctx.db, node))
+      expect(renderWorkspace(loaded).text).toBe(renderWorkspace(ctx.db).text)
+    })
+  })
+
+  // A reload places them again in the order its read names, which follows the entry's lines too: in the outline's
+  // order it put First first, where a load of the same files puts Third first (#1841).
+  it("gives a deleted node's places the order its entry names them in a reload that places them again, as a load does", () => {
+    withIndex((ctx, again) => {
+      const node = deletedInTwoPlaces(ctx)
+      const { main, trash } = roundTrip(ctx, again)
+      const swapped = trash.replace(THIRD_FIRST, `:TRASHED_FROM: [[id:${FIRST}][First]]\n:TRASHED_FROM+: [[id:${THIRD}][Third]]\n`)
+      expect(swapped).not.toBe(trash)
+      const reloaded = again(swapped, main)
+      expect(reloadByHeading(reloaded, { text: main, trash: swapped }, { text: main, trash }).ok).toBe(true)
+      expect(placesOf(again(trash, main), node)).toEqual([THIRD, FIRST])
+      expect(placesOf(reloaded, node)).toEqual([THIRD, FIRST])
+    })
+  })
+
   it('writes a deleted tag as a tag, and loads it back under Tags, in the trash', () => {
     withIndex((ctx, again) => {
       deleteTag(ctx, 'book')
@@ -285,6 +367,42 @@ describe('the trash file', () => {
       expect(trash.entries.map(e => e.id)).toContain(SECOND)
       const loaded = again(trash.text, main.text)
       expect(loaded.prepare('SELECT sort_property_id FROM block_views WHERE block_id = ?').pluck().get(SECOND)).toBe(RATING)
+    })
+  })
+})
+
+// What an entry's going changed, after its places (docs/plans/restore-puts-links-back.md).
+describe('the trash file’s records', () => {
+  const recordsOf = (db: Database, id: string) => db.prepare('SELECT unlinked, value_from FROM trash WHERE block_id = ? AND root_id IS NULL').get(id)
+
+  it('an entry deleted everywhere writes what the delete changed after its places, loads back to the same record, and renders the same text', () => {
+    withIndex((ctx, again) => {
+      addTag(ctx, FIRST, 'book')
+      // Its text ends at its last character (#1739), and so does the record of it.
+      const mention = createBlock(ctx, `read [[id:${FIRST}][First]] soon  `, null, HOME, 'zz').block.id
+      dissolveLibraryNode(ctx, FIRST)
+      const { trash, loaded, trashBack } = roundTrip(ctx, again)
+      const places = trash.lastIndexOf(':TRASHED_FROM')
+      expect(trash.indexOf(`:TRASHED_MENTION: [[id:${mention}]] read [[id:${FIRST}][First]] soon\n`)).toBeGreaterThan(places)
+      expect(recordsOf(loaded, FIRST)).toEqual(recordsOf(ctx.db, FIRST))
+      expect(trashBack).toBe(trash)
+    })
+  })
+
+  it('a value taken out of its field writes its row and field after its places, for a field and for a loose key, loads back to the same record, and renders the same text', () => {
+    withIndex((ctx, again) => {
+      const who = createPropertyDefinition(ctx, 'who', 'free', true).id
+      const node = createBlock(ctx, 'Second thoughts', null, null, '').block.id
+      const value = addPropertyValue(ctx, { id: '', blockId: THIRD, propertyId: who }, 'Second thoughts', node).id
+      removeValue(ctx, value, true)
+      // A loose key, as a field of its own names it.
+      trashBlock(ctx, UNDER)
+      keepValueFrom(ctx.db, UNDER, { holderId: SECOND, fieldId: null, key: 'mood' })
+      const { trash, loaded, trashBack } = roundTrip(ctx, again)
+      expect(trash).toContain(`:TRASHED_FIELD: [[id:${THIRD}]] [[id:${who}]]\n:END:`)
+      expect(trash).toContain(`:TRASHED_FIELD: [[id:${SECOND}]] mood\n:END:`)
+      for (const id of [node, UNDER]) expect(recordsOf(loaded, id)).toEqual(recordsOf(ctx.db, id))
+      expect(trashBack).toBe(trash)
     })
   })
 })

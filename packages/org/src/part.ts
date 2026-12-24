@@ -35,7 +35,7 @@
 // them.
 
 import { fileTopNode, scanHeadings, type Headings } from './cut.js'
-import { parse } from './parse.js'
+import { parse, propertiesHeadingAsWritten } from './parse.js'
 import { isPropertiesNode } from './properties-outline.js'
 import { present } from '@aleph/shared'
 
@@ -88,7 +88,8 @@ interface Cut {
  * opens anywhere among them, so each heading whose lines hold a `:KIND:` key
  * is read by the parser itself, and none other can be one (backlog #1654: a
  * drawer that opens below a line typed outside, or below a `:END:` moved
- * there, is the load's outline still).
+ * there, is the load's outline still). One written as Aleph writes it is
+ * known by its drawer alone (`propertiesHeadingAsWritten`, backlog #1974).
  */
 function propertiesNodes(text: string, h: Headings): Set<number> {
   const found = new Set<number>()
@@ -99,8 +100,11 @@ function propertiesNodes(text: string, h: Headings): Set<number> {
   while (at !== -1) {
     while (k + 1 < n && present(h.starts[k + 1]) <= at) k++
     const end = k + 1 < n ? present(h.starts[k + 1]) : text.length
-    const read = parse(text.slice(h.starts[k], end), 'UTC')[0]
-    if (read !== undefined && isPropertiesNode(read)) found.add(k)
+    const own = text.slice(h.starts[k], end)
+    // The shape Aleph writes is known by its drawer; any other the parser reads (backlog #1974).
+    const known = propertiesHeadingAsWritten(own)
+    const read = known === null ? parse(own, 'UTC')[0] : undefined
+    if (known === true || (read !== undefined && isPropertiesNode(read))) found.add(k)
     at = text.indexOf(KIND_KEY, end)
   }
   return found

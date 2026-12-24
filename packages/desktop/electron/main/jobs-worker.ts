@@ -3,6 +3,8 @@
 // own, forked for one job, which it runs, answers, and exits. The job reads
 // what it needs from the disk itself.
 
+// The app's clock, set before any module below reads the time (./clock-start.ts).
+import './clock-start.js'
 import { runCheckJob } from './check-job.js'
 import { runRejoinImport } from './document/rejoin.js'
 import { runTakeImport } from './document/take-import.js'

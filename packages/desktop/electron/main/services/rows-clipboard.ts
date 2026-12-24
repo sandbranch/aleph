@@ -7,7 +7,7 @@
 // tagged node, which the Library files, or a node placed twice) goes in as a
 // placement line, so a paste keeps it the same node; the rest is copied.
 
-import { hostTimeZone, newBlockId, present } from '@aleph/shared'
+import { hostTimeZone, newBlockId, present, now } from '@aleph/shared'
 import {
   CODE_KIND,
   CONTAINER_KINDS,
@@ -35,7 +35,7 @@ import {
 } from '@aleph/org'
 import type { Database } from 'better-sqlite3'
 import { SerializeModel } from '../org-sync/serialize-data.js'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { isClonePlacement } from './complete-rows.js'
 
 const ANCHORS = new Set<string>(ANCHOR_IDS)
@@ -126,7 +126,7 @@ function flavours(ctx: Ctx, copied: CopiedRoot[], mode: 'copy' | 'cut'): CopiedR
       // A day copies as a row holding its date link, the shape a load gives
       // a day's clone, with its rows under it.
       const link = formatOrgLink(c.dayId, c.label)
-      org.push(`* ${link}\n:PROPERTIES:\n:ID: ${newBlockId(nowMs())}\n:END:\n`)
+      org.push(`* ${link}\n:PROPERTIES:\n:ID: ${newBlockId(now())}\n:END:\n`)
       plain.push(`* ${link}\n`)
       placements.push(null)
       rows.push({ placementId: c.placementId, blockId: c.dayId, clone: false })

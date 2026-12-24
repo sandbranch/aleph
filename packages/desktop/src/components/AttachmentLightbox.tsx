@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { figureKindOf, type NoterPlace } from '@aleph/shared'
+import { useEscapeLayer } from '../hooks/useEscapeLayer.js'
 import { useZoomPan } from '../hooks/useZoomPan.js'
 import { isQuickLookSpace } from '../lib/quick-look.js'
 import { assetUrl } from '../lib/render-links.js'
@@ -38,10 +39,7 @@ export function AttachmentLightbox({ path, label, hostId, place, passage, onClip
   useEffect(() => {
     if (isPdf) return
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.stopPropagation()
-        onClose()
-      } else if (spaceCloses && isQuickLookSpace(e)) {
+      if (spaceCloses && isQuickLookSpace(e)) {
         e.stopPropagation()
         e.preventDefault()
         onClose()
@@ -63,6 +61,9 @@ export function AttachmentLightbox({ path, label, hostId, place, passage, onClip
 
 /** An image, whole in the window, zoomed and panned (`useZoomPan`). */
 function ImageViewer({ path, label, onClose }: { path: string; label: string; onClose: () => void }) {
+  // Escape goes to the topmost overlay alone, through the stack: a dialog
+  // opened over the image closes first.
+  useEscapeLayer(onClose)
   const surface = useRef<HTMLDivElement>(null)
   const img = useRef<HTMLImageElement>(null)
   const zoom = useZoomPan(surface)

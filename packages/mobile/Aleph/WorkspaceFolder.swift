@@ -13,7 +13,7 @@ final class WorkspaceFolder {
     private(set) var failure: String?
 
     init() {
-        #if DEBUG
+        #if DEBUG || ALEPH_PROBE
         // `-AlephFolder <path>` opens a folder on the Mac's disk, to check pages in the simulator.
         if let path = UserDefaults.standard.string(forKey: "AlephFolder") {
             url = URL(fileURLWithPath: path)

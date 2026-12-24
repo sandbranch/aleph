@@ -18,7 +18,7 @@
 // `list-filter.test.ts` ("the Library's filter") holds the kept set to a
 // fresh build after each write of the writer's walk.
 
-import { LIBRARY_BLOCK_ID, formatViewWhere, parseViewWhere, type ChangeSet, type FilterNode } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, formatViewWhere, parseViewWhere, type ChangeSet, type FilterNode, editedIds } from '@aleph/shared'
 import type { Ctx, LibraryFilterPort } from './context.js'
 import { statement } from '../db/statements.js'
 import { countChildRows } from './child-rows.js'
@@ -173,6 +173,8 @@ export class LibraryFilter implements LibraryFilterPort {
     const candidates = [
       ...new Set([
         ...body.blocks,
+        // An edited time that moved alone: a clause on `edited` tests it again (#1910).
+        ...editedIds(body),
         ...body.tags,
         ...body.fields,
         ...body.refs,

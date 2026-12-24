@@ -15,6 +15,8 @@ export interface WorkspaceConfig {
   workspaceDir: string
   /** Most recent first, the current workspace included. Folder paths. */
   recentWorkspaces: string[]
+  /** A rename of the workspace's folder under way (#1694, `workspace-rename.ts`): it ends with the config's paths written, which drop this. */
+  moving?: { from: string; to: string }
 }
 
 function configPath(appDataDir: string): string {
@@ -46,7 +48,15 @@ export function loadConfig(appDataDir: string): WorkspaceConfig | null {
   if (raw === null) return null
   const dir = raw['workspaceDir']
   if (typeof dir !== 'string' || dir === '') return null
-  return { workspaceDir: dir, recentWorkspaces: readRecents(raw) }
+  const moving = raw['moving']
+  const m = typeof moving === 'object' && moving !== null ? (moving as Record<string, unknown>) : null
+  const from = m?.['from']
+  const to = m?.['to']
+  return {
+    workspaceDir: dir,
+    recentWorkspaces: readRecents(raw),
+    ...(typeof from === 'string' && typeof to === 'string' && from !== '' && to !== '' ? { moving: { from, to } } : {}),
+  }
 }
 
 export function saveConfig(appDataDir: string, cfg: WorkspaceConfig): void {

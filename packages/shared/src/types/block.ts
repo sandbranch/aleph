@@ -5,6 +5,7 @@ import type { BlockView, ViewPlace } from './view.js'
 import type { SearchQuery } from './search.js'
 import type { RowFacts } from './row-facts.js'
 import type { AncestorEntry } from './ancestor.js'
+import type { TrashFrom } from './trash.js'
 import type { NodeCover } from './node-look.js'
 import type { DateShow } from '../date-value.js'
 /**
@@ -590,7 +591,8 @@ export interface AddedTagSlotRow {
 
 /**
  * A field taken off a block ("Remove from this block"): its row and values as
- * they were, and whether a tag's binding hid it. Undo puts them back.
+ * they were, whether a tag's binding hid it, and the nodes it put in the
+ * Trash. Undo puts them back.
  */
 export interface HiddenBlockField {
   blockId: string
@@ -601,6 +603,8 @@ export interface HiddenBlockField {
   values: Array<Record<string, unknown>>
   /** The hide marked the field hidden on the block (a tag binds it). */
   hidden: boolean
+  /** The nodes its values named that the hide put in the Trash, as a removed value's (backlog #1840). Undo brings them back. */
+  trashed: string[]
 }
 
 // What deleting a tag would cost, for the confirmation that precedes it.
@@ -781,11 +785,6 @@ export interface ConvertedToClone extends BlockWithPlacement {
 export interface LibraryNodeUsage {
   /** Places outside the Library: its rows there and the rows that stand for it. */
   places: number
-  /**
-   * Of those, the places Keep it where it is gives a copy: every one but the
-   * home place, which keeps the node (docs/plans/keep-plain-copies.md).
-   */
-  copies: number
   /** Blocks whose text links to it: Delete everywhere leaves each the plain label. */
   mentions: number
   /** Property values that name it, each given a plain block. */
@@ -814,48 +813,21 @@ export interface AddedTag {
 
 /**
  * What deleting a Library row did (O7, `dissolveLibraryNode`), in enough
- * detail to undo it exactly.
+ * detail to undo it exactly. The node went to the Trash keeping every place
+ * it held (the user's answers of 2026-11-14 and 2026-11-15).
  */
 export interface DissolvedLibraryNode {
   blockId: string
-  /**
-   * A copy at each place the node held outside the Library but its home
-   * (Keep it where it is, docs/plans/keep-plain-copies.md). The place keeps
-   * its placement row, pointed at the copy, so undo points it back.
-   */
-  copies: Array<{ copyId: string; placementId: string; isReference: boolean }>
-  /**
-   * Keep it where it is: the home place that keeps the node, whether it was
-   * a place made with @, and the tags taken off it with the times they were
-   * put on, which undo puts back. Absent when the node had no row of its own
-   * outside the Library (it went to the Trash), and for Delete everywhere.
-   */
-  kept?: {
-    placementId: string
-    wasReference: boolean
-    tags: Array<{ tag: string; createdAt: number }>
-    /** Its Library entry as it stood, which undo puts back in its place. */
-    library: { placementId: string; position: string; createdAt: number } | null
-  }
-  /**
-   * Rows that stood for it, with the text they had and the text the dissolve
-   * gave them: an undo or redo shows each in the rows open in an editor.
-   */
-  standIns: Array<{ blockId: string; before: string; after: string }>
+  /** The rows that stood for it, gone to the Trash with their rows. */
+  standIns: string[]
   /** Blocks whose text linked to it, with the text they had and the plain text they took. */
   mentions: Array<{ blockId: string; before: string; after: string }>
-  /** Values that named it, and the plain block each now names. */
-  values: Array<{ valueId: string; plainId: string }>
   /**
-   * Delete everywhere (2026-11-14): the node goes to the Trash keeping
-   * every place it held (2026-11-15), where Keep it where it is keeps it
-   * at its home and leaves a copy at each other (`copies` empty then); and
-   * the rows that stood for it, gone to the Trash with their rows, where
-   * Keep it where it is gives them its text. Absent for Keep it where it is.
+   * Values that named it, the plain block each now names, and the label each
+   * stored before (its own, or empty when it followed the node), which undo
+   * puts back: the value's label follows its plain block meanwhile.
    */
-  everywhere?: {
-    standIns: string[]
-  }
+  values: Array<{ valueId: string; plainId: string; label: string }>
 }
 
 export interface DeletedTag {
@@ -999,11 +971,14 @@ export interface ReboundValue {
  * what the cell held when it was entered, which the value it replaces goes to
  * the Trash's list with, when it is not empty and nothing else holds the
  * value. `back`, on an undo or redo that brings a node out of the Trash: the
- * text it held before a pick listed it (`ReboundValue.replaced`).
+ * text it held before a pick listed it (`ReboundValue.replaced`). `exact`, on
+ * an undo: the value takes back the node it held as it stands, even while its
+ * text is one link, which the step's typing then takes back (backlog #1928).
  */
 export interface RebindText {
   entered?: string | null
   back?: string | null
+  exact?: boolean
 }
 
 export interface PropertyValue {
@@ -1184,6 +1159,8 @@ export interface TrashEntry {
   ids: string[]
   trashedAt: number
   entry: ReferenceEntry
+  /** A value's entry: the row and the field it came from (`trash.value_from`); null for any other. */
+  from: TrashFrom | null
 }
 
 /**

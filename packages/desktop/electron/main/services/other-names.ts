@@ -2,12 +2,12 @@
 // editor, swapped with the main name by "Make main", and put back by undo.
 // How the labels follow them is ./labels.ts.
 
-import { ANCHOR_BLOCK_IDS, CODE_KIND, CONTAINER_KINDS, type BlockKind, type NodeNames } from '@aleph/shared'
+import { ANCHOR_BLOCK_IDS, CODE_KIND, CONTAINER_KINDS, type BlockKind, type NodeNames, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { updateBlock } from './block-edits.js'
 import { isCalendarBlock } from './calendar-blocks.js'
 import { blockLabel } from './code-blocks.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { followRenamedLabels, rewriteMentionLabels, rewriteTrailLabels, rewriteValueLabels, settleLabels } from './labels.js'
 import { namesColumn, normalizeNames, readNames } from './names.js'
 import { isPropertyDefinition } from './properties-anchor.js'
@@ -60,7 +60,7 @@ export function setOtherNames(
   const before = readNames(row.aliases)
   const next = normalizeNames(names, blockLabel(row.content, row.kind))
   if (JSON.stringify(next) === JSON.stringify(before)) return next
-  const now = nowMs()
+  const now = clockNow()
   ctx.db.transaction(() => {
     statement(ctx.db, 'UPDATE blocks SET aliases = ?, updated_at = ? WHERE id = ?').run(namesColumn(next), now, id)
     for (const { from, to } of renamed) {
@@ -106,7 +106,7 @@ export function restoreNames(ctx: Ctx, id: string, content: string, names: reado
     // main name follows it, as a load of the files reads them.
     const before = nodeValueLabel(was, wasKind)
     if (nodeValueLabel(block.content, block.kind) !== before) {
-      const now = nowMs()
+      const now = clockNow()
       statement(ctx.db, "UPDATE block_property_values SET value = ?, updated_at = ? WHERE ref_block_id = ? AND value = ''").run(before, now, id)
       followRenamedLabels(ctx.db, id, block.content, block.kind, now)
     }

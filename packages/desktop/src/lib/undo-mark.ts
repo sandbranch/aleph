@@ -8,8 +8,11 @@
 //
 // A Web Animation, so the CSS animations on the same element (the breathing
 // caret on a focused title, the bell on a row) keep running. Its one
-// keyframe is where it starts: it ends on whatever background the element
-// has, a selected row's included. It changes colour alone, so reduced motion
+// keyframe sits at offset 0, the wash at full strength in the first painted
+// frame; a lone keyframe with no offset would land at 1 and play backwards.
+// With no keyframe at 1 the animation ends on the element's own background,
+// a selected row's included, so it fades to whatever the row rests on in
+// either theme. It changes colour alone, so reduced motion
 // keeps it at its length; at `quick` it would be gone before the eye found
 // it. `data-undo-mark` says a mark is playing, for the specs.
 
@@ -35,7 +38,7 @@ export function markTouched(touched: { blocks: readonly string[]; placements: re
     // A mark still playing gives way to this one.
     for (const a of row.getAnimations()) if (a.id === MARK_ID) a.cancel()
     row.setAttribute('data-undo-mark', '')
-    const mark = row.animate([{ backgroundColor: wash }], { duration, easing })
+    const mark = row.animate([{ backgroundColor: wash, offset: 0 }], { duration, easing })
     const done = () => {
       // A newer mark on the same row owns the attribute now.
       if (row.getAnimations().some((a) => a !== mark && a.id === MARK_ID && a.playState === 'running')) return

@@ -229,6 +229,19 @@
   border-radius: var(--radius-md);
 }
 
+/* The field's multi-line form (TextArea): the boxed field's look, as tall as
+   its lines (`rows`) and its padding, the text wrapping; it scrolls past its
+   lines and has no resize handle. */
+.input--lines {
+  display: block;
+  height: auto;
+  padding: var(--space-3) var(--space-4);
+  line-height: var(--type-body-leading);
+  resize: none;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
 /* A search field: the magnifier inside the box's start, the input filling
    the rest. The box is the field; the input inside draws nothing of its own.
    Its position is at no weight, so a caller's box class can make it sticky
@@ -283,7 +296,7 @@
 
 .input::placeholder,
 .input-box-control::placeholder {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .input:hover:not(:focus):not(:disabled),
@@ -325,7 +338,7 @@
 .input--floating:focus,
 .input--floating:focus-within {
   background-color: var(--overlay-glass);
-  background-image: linear-gradient(var(--field-fill-focus), var(--field-fill-focus));
+  background-image: linear-gradient(var(--field-fill-focus-floating), var(--field-fill-focus-floating));
 }
 
 /* No box: its container is the field (Cmd+F's bar, a tag typed in a row).
@@ -343,7 +356,7 @@
 }
 
 .input--bare::placeholder {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .input--bare:focus-visible {
@@ -370,7 +383,7 @@
 }
 
 .input--inline::placeholder {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 .input--inline:focus-visible {
@@ -413,7 +426,7 @@
 }
 
 .input--word:focus::placeholder {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 
@@ -515,7 +528,7 @@
 .block-tag {
   --tag-wash: color-mix(in oklab, var(--tag-tint, var(--accent)) var(--tag-wash-mix), var(--surface));
   background: var(--tag-wash);
-  color: var(--tag-tint, var(--accent));
+  color: var(--tag-ink, var(--tag-ink-default));
 }
 
 /* A tag chip opens its tag from anywhere on it. On hover the remove cross
@@ -597,7 +610,7 @@
   align-items: flex-start;
   gap: var(--space-3);
   padding: var(--space-6) 0;
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-body-size);
   /* Never italic. It was used once for a placeholder here and reads as an
      apology rather than an invitation. */
@@ -781,7 +794,7 @@
 .toast-action-keys {
   font: inherit;
   font-weight: var(--weight-regular);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* A status's action that has left (a large write's `Cancel` past its last
@@ -967,8 +980,8 @@
 
 /* Reference counts sit in a column at the right of the measure, which makes
    them scannable down the page. They stay quiet until the row is under the
-   cursor, so the column reads as texture. The brightening is instant, like
-   the row's highlight (design-system.md, rule 3). Open, it wears the pressed
+   cursor, so the column reads as texture. The brightening fades over `quick`
+   with the bullet (design-system.md, rule 2). Open, it wears the pressed
    look (D146). */
 .outline-item-row .block-reference-count {
   opacity: 0.55;
@@ -1243,7 +1256,7 @@
    that treatment is harder to read than what it replaces. */
 .app-menu-label {
   padding: var(--space-2) var(--space-4) var(--space-3);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
 }
 
@@ -1355,7 +1368,7 @@
 }
 
 .recent-workspace-dir {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   font-size: var(--type-caption-size);
 }
 
@@ -1577,7 +1590,7 @@
   flex: none;
   border-radius: var(--radius-sm);
   background: var(--tag-wash);
-  color: var(--tag-tint, var(--accent));
+  color: var(--tag-ink, var(--tag-ink-default));
   font-size: var(--type-body-size);
   font-weight: var(--weight-medium);
 }
@@ -1702,16 +1715,17 @@
   border-radius: var(--radius-xs);
   font: inherit;
   font-size: var(--type-caption-size);
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
   cursor: pointer;
-  /* The row's hover darkens the word, so its colour switches instantly
-     (rule 3); the wash of pointing at the word itself fades. */
-  transition: background var(--motion-quick) var(--ease-out);
+  /* The row's hover darkens the word and pointing at the word itself washes
+     it: both fade over `quick` (rule 2). */
+  transition: background var(--motion-quick) var(--ease-out),
+              color var(--motion-quick) var(--ease-out);
 }
 
 .outline-item-row:hover .binding-required-word,
 .property-table-row:hover .binding-required-word {
-  color: var(--ink-muted);
+  color: var(--ink);
 }
 
 .binding-required-word:hover {
@@ -2250,6 +2264,151 @@
   flex: 1;
 }
 
+/* Settings › Identity and its dialogs (docs/plans/n1-identity.md, 4.6): built
+   from the layout's rows and ConfirmDialog, on the existing tokens. */
+
+/* The key's start, in fours: the code face, its digits even. */
+.settings-item-value.identity-key {
+  font-family: var(--font-code);
+  color: var(--ink);
+}
+
+/* The waiting computer's four words, in the row's label: they fade in at
+   `base` as they arrive, and again when new words replace them. */
+.identity-words {
+  font-family: var(--font-code);
+  font-weight: var(--weight-semibold);
+  word-spacing: 0.5em;
+  animation: aleph-fade-in var(--motion-base) var(--ease-out);
+}
+
+/* A device row in a wrapper that fades it in and out (motion): the rule
+   between two rows is the layout's, restated across the wrappers. */
+.identity-list-row + .identity-list-row > .settings-item {
+  border-top: 1px solid var(--rule);
+}
+
+/* A dialog's labelled fields, under its sentence. */
+.identity-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  margin-top: var(--space-5);
+}
+
+.identity-fields--row {
+  flex-direction: row;
+}
+
+.identity-fields--row > .identity-field {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.identity-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.identity-field-label {
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  color: var(--ink);
+}
+
+.identity-field .input {
+  width: 100%;
+}
+
+/* A field's hint, and the recovery sheet's count under its field. */
+.identity-hint {
+  margin: 0;
+  font-size: var(--type-caption-size);
+  line-height: var(--type-caption-leading);
+  color: var(--ink-muted);
+}
+
+.identity-count {
+  margin-top: calc(-1 * var(--space-2));
+  font-variant-numeric: tabular-nums;
+}
+
+/* An error line appears at `quick` (4.6, Motion). */
+.identity-error {
+  margin: var(--space-4) 0 0;
+  color: var(--danger);
+  animation: aleph-fade-in var(--motion-quick) var(--ease-out);
+}
+
+/* The set-up dialog's steps cross-fade at `base`, with no slide; reduced
+   motion shortens the token and keeps the fade. */
+.identity-step {
+  animation: aleph-fade-in var(--motion-base) var(--ease-out);
+}
+
+/* The two keys a recovery that made another identity shows, one to a line, the
+   keys in the code face. */
+.identity-key-lines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: var(--space-4) 0;
+  color: var(--ink);
+}
+
+.identity-key-value {
+  font-family: var(--font-code);
+}
+
+/* The recovery sheet: four columns of six, read down each column, a word's
+   number before it in the same face and size on the same baseline, so the
+   two share their capitals' centre. The words can't be selected (D14). The
+   title line and the date show on paper alone (print.css). */
+.recovery-sheet {
+  margin-top: var(--space-5);
+  user-select: none;
+}
+
+.recovery-sheet-print-head {
+  display: none;
+}
+
+.recovery-sheet-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(6, auto);
+  grid-auto-flow: column;
+  column-gap: var(--space-6);
+  row-gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-5) 0;
+  list-style: none;
+  border-block: 1px solid var(--rule);
+}
+
+.recovery-sheet-word {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  min-width: 0;
+  font-size: var(--type-body-size);
+  line-height: var(--type-body-leading);
+}
+
+.recovery-sheet-number {
+  flex: none;
+  min-width: 2ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-muted);
+}
+
+.recovery-sheet-text {
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
 /* Settings › Shortcuts (K2): an action's keys are a button that records new
    ones, Reset beside it once they're changed. */
 .btn.shortcut-keys {
@@ -2258,7 +2417,7 @@
 }
 
 .btn.shortcut-keys.is-none {
-  color: var(--ink-faint);
+  color: var(--ink-muted);
 }
 
 /* Which action lost its keys, in the page's lead, read as news. */

@@ -44,8 +44,8 @@ private func formulaRow(_ snapshot: GraphSnapshot, _ title: String) -> SnapshotN
 @Test func theBudgetsRowsAreAllInTheSnapshot() throws {
     let snapshot = try fixture()
     let formulas = snapshot.nodes.values.filter { $0.kind == "formula" }
-    // The budget's seven, the two invoices' Notes (FX4), and the three whose value is a list (FX6).
-    #expect(formulas.count == 12)
+    // The budget's seven, the two invoices' Notes and Total's own formula (FX4), and the three whose value is a list (FX6).
+    #expect(formulas.count == 13)
     #expect(formulas.allSatisfy { $0.formula != nil })
 }
 
@@ -74,11 +74,14 @@ private func formulaRow(_ snapshot: GraphSnapshot, _ title: String) -> SnapshotN
 @Test func aFormulaValueDrawsItsResultAndAComputedPropertyItsValue() throws {
     let snapshot = try fixture()
     let invoice = formulaRow(snapshot, "Invoice 7")
-    let fields = try #require(invoice.fields)
-    #expect(fields.map { snapshot.fields[$0.field]?.name } == ["total", "note"])
-    #expect(fields.flatMap { $0.values.map { FieldsView.shown($0, in: snapshot) } } == [.text("36"), .result("24")])
-    let inError = try #require(formulaRow(snapshot, "Invoice 8").fields)
-    #expect(inError.flatMap { $0.values.map { FieldsView.shown($0, in: snapshot) } } == [.text("#REF!"), .error("#DIV/0!")])
+    // Each field's values as drawn, by the field's name.
+    func shown(_ node: SnapshotNode) throws -> [String: [FieldsView.Shown]] {
+        let fields = try #require(node.fields)
+        return Dictionary(uniqueKeysWithValues: fields.map { (snapshot.fields[$0.field]?.name ?? $0.field, $0.values.map { FieldsView.shown($0, in: snapshot) }) })
+    }
+    #expect(try shown(invoice) == ["total": [.text("36")], "note": [.result("24")]])
+    // A Note in error: the Total that reads it holds the error's token, as text.
+    #expect(try shown(formulaRow(snapshot, "Invoice 8")) == ["total": [.text("#DIV/0!")], "note": [.error("#DIV/0!")]])
     // A value that is a node and no formula: its title.
     let project = formulaRow(snapshot, "Project")
     let status = try #require(project.fields?.first)

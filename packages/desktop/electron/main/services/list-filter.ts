@@ -17,7 +17,7 @@
 // `list-filter.test.ts` holds the shown rows to a whole run of the query
 // over the list's rows, after each write of a walk.
 
-import { LIBRARY_BLOCK_ID, formatViewWhere, parseViewWhere, type ChangeSet, type SnapshotFilter, present } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, formatViewWhere, parseViewWhere, type ChangeSet, type SnapshotFilter, editedIds, present } from '@aleph/shared'
 import type { Ctx, FiltersPort } from './context.js'
 import { statement } from '../db/statements.js'
 import { LibraryFilter } from './library-filter.js'
@@ -248,7 +248,7 @@ export class ListFilters implements FiltersPort {
         body.lists.some((id) => id === kept.list || (id !== null && kept.blocks.has(id))) ||
         body.places.some((id) => kept.blocks.has(id)) ||
         body.globals.includes('trash')
-      const touched = [...new Set([...body.blocks, ...body.tags, ...body.fields, ...body.refs])].filter((id) => kept.blocks.has(id))
+      const touched = [...new Set([...body.blocks, ...editedIds(body), ...body.tags, ...body.fields, ...body.refs])].filter((id) => kept.blocks.has(id))
       if (!moved && touched.length === 0) continue
       const before = kept.shown
       const beforeRows = kept.rows

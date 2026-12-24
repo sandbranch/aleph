@@ -22,16 +22,14 @@
 // row the Tags page shows.
 
 import { expect, test } from '@playwright/test'
-import { gotoSection, IDS, launchWith, ONE_PROPERTY_ONE_TAG } from './workspace.js'
+import { gotoSection, IDS, launchOn, ONE_PROPERTY_ONE_TAG } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { present } from '@aleph/shared'
 import { madeAt } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EB6).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const ORG = ONE_PROPERTY_ONE_TAG.replace(
   '*** in progress',
@@ -39,7 +37,7 @@ const ORG = ONE_PROPERTY_ONE_TAG.replace(
 )
 
 test('Cmd+Opt+→ reaches a grandchild beside an open properties table', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await gotoSection(page, 'Library')
@@ -59,7 +57,7 @@ test('Cmd+Opt+→ reaches a grandchild beside an open properties table', async (
 })
 
 test('Cmd+←/→ move the caret to the ends of the line and expand nothing', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await gotoSection(page, 'Library')
@@ -90,7 +88,7 @@ ${drawer('c1000000-0000-4000-a000-00000000000b')}**** [[id:${ALPHA}][alpha]]
 `
 
 test('Cmd+Opt+← closes a clone while its source stays open, and the next press closes the next level', async () => {
-  const ws = await launchWith(CLONE)
+  const ws = await launch(CLONE)
   const { page } = ws
   try {
     await page.locator('.sidebar-item-label', { hasText: 'Notebook' }).first().click()
@@ -115,7 +113,7 @@ test('Cmd+Opt+← closes a clone while its source stays open, and the next press
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const pad = (n: number) => String(n).padStart(2, '0')
-const now = new Date()
+const now = new Date(NOW)
 const CALENDAR = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}** Calendar
@@ -128,7 +126,7 @@ ${drawer('00000000-0000-0000-0000-000000000003')}*** ${now.getFullYear()}
 const CALENDAR_STATE = 'aleph:outliner-expanded:00000000-0000-0000-0000-000000000003'
 
 test('in the continuous calendar Cmd+Opt+← stops at the days, and leaves a day open on its month page', async () => {
-  const ws = await launchWith(CALENDAR)
+  const ws = await launch(CALENDAR)
   const { page } = ws
   try {
     await page.evaluate(() => window.aleph.setWorkspaceSettings({ calendar: { continuous: true } }))
@@ -165,7 +163,7 @@ const WITH_OPTION = ONE_PROPERTY_ONE_TAG.replace(
 )
 
 test('on the Tags page Cmd+Opt+← closes an open field, then each level above it, and Cmd+Opt+→ opens the field', async () => {
-  const ws = await launchWith(WITH_OPTION)
+  const ws = await launch(WITH_OPTION)
   const { page } = ws
   try {
     await gotoSection(page, 'Tags')
@@ -226,7 +224,7 @@ ${D('b1000000-0000-4000-a000-0000000000a2', ':KIND: options\n')}***** an author
 ${D('b1000000-0000-4000-a000-0000000000a3')}`
 
 test('on the Tags page Cmd+Opt+← closes one level a press, back to the tags, whatever kind of row is open, with the caret in a row or nothing focused', async () => {
-  const ws = await launchWith(EVERY_KIND)
+  const ws = await launch(EVERY_KIND)
   const { page } = ws
   try {
     await gotoSection(page, 'Tags')
@@ -307,7 +305,7 @@ ${D('00000000-0000-0000-0000-000000000005')}*** email
 ${D(PANELS_EMAIL, ':TYPE: free\n:MULTI: false\n')}`
 
 test('Cmd+Opt+← closes a search node whole and a row\'s Properties with their row\'s level, each panel keeping its state', async () => {
-  const ws = await launchWith(PANELS)
+  const ws = await launch(PANELS)
   const { page } = ws
   try {
     await page.locator('.sidebar-item-label', { hasText: 'Notebook' }).first().click()
@@ -365,7 +363,7 @@ test('Cmd+↓ opens one more level of the caret\'s row at each press, and rings 
   // The Inbox of 2026-11-19: Cmd+↓ opened the row's children, and nothing
   // under them. Each press now opens the next level of that row alone, as
   // Cmd+Opt+→ does across the view.
-  const ws = await launchWith(BRANCH)
+  const ws = await launch(BRANCH)
   const { page } = ws
   try {
     await page.locator('.sidebar-item-label', { hasText: 'Notebook' }).first().click()

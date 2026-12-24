@@ -39,6 +39,23 @@
       (delete-file file))))
 (ert-deftest a-title-never-breaks-its-link () (should (equal (aleph--plain "see [[id:x][A b]] [1]") "see A b (1)")))
 
+(ert-deftest a-value-shows-its-own-label ()
+  "A node written under a field that names it otherwise is drawn as the field names it."
+  (with-current-buffer (find-file-noselect (expand-file-name "library/2026-01.org" (at-root)))
+    (unwind-protect
+        (cl-flet ((drawn (title)
+                    (goto-char (point-min)) (search-forward title)
+                    (seq-some (lambda (o) (and (stringp (overlay-get o 'display)) (> (overlay-end o) (1+ (overlay-start o)))
+                                               (substring-no-properties (overlay-get o 'display))))
+                              (overlays-at (match-beginning 0)))))
+          (setq aleph-root (at-root))
+          (aleph--decorate)
+          (should (equal (drawn "Nina Holt") "skipper [1]"))
+          (should-not (drawn "Porto"))
+          (should-not (buffer-modified-p)))
+      (kill-buffer)))
+  (should (equal (aleph--value-label (make-aleph-row :props '(("VALUE_LABEL" . "a\u200b\u200bb")))) "a\u200bb")))
+
 (ert-deftest an-id-holds-its-time ()
   (should (equal (format-time-string "%F %T" (aleph--id-time "01a288e8-3bec-73cb-9874-fa742e5263c5") t) "2026-12-18 11:27:30"))
   (should-not (aleph--id-time "aa000000-0000-4000-a000-000000000010")))

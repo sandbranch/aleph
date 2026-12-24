@@ -45,6 +45,30 @@ export async function waitForText(page: Page, pageNumber: number, text: string) 
 }
 
 /**
+ * Select the whole text of the span holding `text` by a range, which lands on
+ * it whatever the font metrics. On screen, as text a person selects is: with
+ * `scroll`, the span is scrolled to the pane's centre first.
+ */
+export async function selectText(page: Page, pageNumber: number, text: string, scroll = true) {
+  await waitForText(page, pageNumber, text)
+  await page.evaluate(
+    ({ pageNumber, text, scroll }) => {
+      const inPage = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error('expected a value'); return v }
+      const spans = [...document.querySelectorAll<HTMLElement>(`.pdf-viewer-pane .page[data-page-number="${pageNumber}"] .textLayer span`)]
+      const span = spans.find(s => s.textContent.includes(text))
+      if (!span) throw new Error(`no span holding ${text}`)
+      if (scroll) span.scrollIntoView({ block: 'center' })
+      const range = document.createRange()
+      range.selectNodeContents(span)
+      const sel = inPage(window.getSelection())
+      sel.removeAllRanges()
+      sel.addRange(range)
+    },
+    { pageNumber, text, scroll },
+  )
+}
+
+/**
  * Select the text layer's span holding `text` and clip it: by a drag of the
  * mouse across it when `drag` is set, which is what a person does and what
  * the outliner's row sweep once took for its own (2026-10-15); by a range
@@ -61,22 +85,7 @@ export async function clip(page: Page, pageNumber: number, text: string, drag = 
     await page.mouse.up()
     await expect.poll(() => page.evaluate(() => window.getSelection()?.toString().trim() ?? '')).toContain(text.slice(0, 12))
   } else {
-    await page.evaluate(
-      ({ pageNumber, text }) => {
-        const inPage = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error('expected a value'); return v }
-        const spans = [...document.querySelectorAll<HTMLElement>(`.pdf-viewer-pane .page[data-page-number="${pageNumber}"] .textLayer span`)]
-        const span = spans.find(s => s.textContent.includes(text))
-        if (!span) throw new Error(`no span holding ${text}`)
-        // On screen, as text a person selects is.
-        span.scrollIntoView({ block: 'center' })
-        const range = document.createRange()
-        range.selectNodeContents(span)
-        const sel = inPage(window.getSelection())
-        sel.removeAllRanges()
-        sel.addRange(range)
-      },
-      { pageNumber, text },
-    )
+    await selectText(page, pageNumber, text)
   }
   const button = page.locator('.pdf-clip-button')
   await expect(button).toBeVisible()

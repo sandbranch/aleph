@@ -17,7 +17,7 @@ import type { AddedTag, TaskBoxChange, TagBackItem, TagUsage, DeletedTag, Tagged
 import { TAGS_BLOCK_ID } from '@aleph/org'
 import { applyFieldDefaults } from './field-defaults.js'
 import { fillFromParent } from './field-from-parent.js'
-import { nowMs, AppError, type Ctx, type WriteSteps } from './context.js'
+import { AppError, type Ctx, type WriteSteps } from './context.js'
 import { joinTag } from './tag-join.js'
 import { reconcileLibraryFiling, reconcileLibraryFilingOf } from './library-filing.js'
 import { settleTrashHeld } from './trash-held.js'
@@ -27,7 +27,7 @@ import { undeclineForTag, restoreTemplateDeclines } from './template-declines.js
 import { beginTaking, takeAwayMade } from './take-away.js'
 import { makesTaskNow, taskStateOf, reconcileBoxes, undoTagTaskSteps, STEP_ROWS } from './tag-tasks.js'
 import { asRelabel } from '../db/relabel.js'
-import { present } from '@aleph/shared'
+import { present, now as clockNow } from '@aleph/shared'
 import { isCalendarTag, settleCalendarTags, settleCalendarTagsOf } from './calendar-tags.js'
 
 /**
@@ -37,7 +37,7 @@ import { isCalendarTag, settleCalendarTags, settleCalendarTagsOf } from './calen
  */
 export function addTag(ctx: Ctx, blockId: string, tag: string, opts: { keepDeclines?: boolean; keepBox?: boolean } = {}): AddedTag {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const wasTask = makesTaskNow(db, [blockId])
   const carried = statement(db, 'SELECT tag FROM block_tags WHERE block_id = ?', { pluck: true }).all(blockId) as string[]
   // Put on afresh, the tag gives the block every row of its Templates: the
@@ -88,7 +88,7 @@ export function addTag(ctx: Ctx, blockId: string, tag: string, opts: { keepDecli
 
 export function removeTag(ctx: Ctx, blockId: string, tag: string): TaskBoxChange[] {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const wasTask = makesTaskNow(db, [blockId])
   db.prepare('DELETE FROM block_tags WHERE block_id = ? AND tag = ? AND implied = 0').run(blockId, tag)
   // A day whose level gives this tag carries it on, by the setting alone (./calendar-tags.ts).
@@ -234,7 +234,7 @@ export function renameTag(ctx: Ctx, oldName: string, newName: string): void {
   }
 
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
 
   // Collision guard: refuse if anything already uses newName.
   const collision =
@@ -388,7 +388,7 @@ export function deleteTagSteps(ctx: Ctx, tag: string, rows: number = STEP_ROWS):
   // each pass whole, after the one before it. The tests hold the steps to it.
   const size = Math.max(1, rows)
   function* steps(): Generator<number, DeletedTag, void> {
-    const now = nowMs()
+    const now = clockNow()
 
     const carriers = db.prepare('SELECT block_id FROM block_tags WHERE tag = ? AND implied = 0').pluck().all(tag) as string[]
     const bindings = db.prepare('SELECT property_id FROM tag_properties WHERE tag = ? ORDER BY position ASC').pluck().all(tag) as string[]

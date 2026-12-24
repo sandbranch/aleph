@@ -12,6 +12,7 @@ import { colourDistance, mainColour, pixelsDiffer, textInk, type Rgb } from './i
 import { gotoSection, launchWith, ONE_PROPERTY_ONE_TAG } from './workspace.js'
 import { present } from '@aleph/shared'
 import { madeAt } from '../test-support/org-headings.js'
+import { keyAfterLast } from '../test-support/in-app.js'
 
 /** A stand-in for OpenFreeMap: the tiles' index, and an empty answer for every piece. */
 async function standIn(): Promise<{ url: string; asked: IncomingMessage[]; close: () => Promise<void> }> {
@@ -345,15 +346,16 @@ test('every place is a pin with its notes, opened by a click beside the map and 
       .toBeGreaterThan(0)
 
     // A note written beside the open map moves Casa's count.
+    const after = await keyAfterLast(page, HOME)
     await page.evaluate(
-      ([home, casa]) =>
+      ([home, casa, at]) =>
         (window as unknown as { aleph: { invoke: (c: string, a: unknown) => Promise<unknown> } }).aleph.invoke('create_block', {
           content: `Dinner back at [[id:${String(casa)}][Casa]]`,
           blockType: null,
           parentId: home,
-          position: 'z0',
+          position: at,
         }),
-      [HOME, CASA],
+      [HOME, CASA, after],
     )
     await expect(pin(page, CASA)).toHaveText('3')
 

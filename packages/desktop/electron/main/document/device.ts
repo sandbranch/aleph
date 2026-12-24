@@ -44,6 +44,21 @@ export function deviceIdentity(dir: string): DeviceIdentity {
   return { id, name }
 }
 
+/**
+ * The id this computer has for the workspace whose index lives in `dir`, as
+ * `deviceIdentity` made it, read with nothing made: null before its first
+ * open, or where the file won't read.
+ */
+export function deviceIdIn(dir: string): string | null {
+  try {
+    const read = JSON.parse(readFileSync(join(dir, 'device.json'), 'utf8')) as Partial<DeviceIdentity>
+    return typeof read.id === 'string' ? read.id : null
+  } catch {
+    // why: no file, or one that won't read, names no id, and no folder can be told this workspace's by it.
+    return null
+  }
+}
+
 // The platform's own word for the computer you're on (EA13c, Platforms), from ../platform.ts.
 export { thisComputerWord } from '../platform.js'
 

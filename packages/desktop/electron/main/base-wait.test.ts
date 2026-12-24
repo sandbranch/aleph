@@ -2,7 +2,7 @@
 // computer's folder is a sign of a base only while its lineage stands, that is it runs or its file names a base.
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { baseComing } from './base-wait.js'
@@ -22,6 +22,8 @@ describe('what the folder says of a base coming (#1435)', () => {
     folder = join(root, 'workspace')
     app = join(root, 'app')
     mkdirSync(folder, { recursive: true })
+    // A workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+    writeFileSync(join(folder, 'home.org'), '')
     mkdirSync(app, { recursive: true })
   })
   afterEach(() => {

@@ -5,8 +5,8 @@ import { formatOrgLink, present } from '@aleph/shared'
 import { describe, expect, it } from 'vitest'
 import { parse } from './parse.js'
 import { parsePropertyValues } from './property-values.js'
-import { serialize } from './serialize.js'
-import { emptySerializeData } from './serialize-types.js'
+import { serialize, serializeTrash } from './serialize.js'
+import { emptySerializeData, type TrashNode } from './serialize-types.js'
 import { ROOT_BLOCK_ID } from './types.js'
 
 const d = (id: string, extra = '') => `:PROPERTIES:\n:ID: ${id}\n:CREATED: [2026-11-24 Tue 09:00]\n${extra}:END:\n`
@@ -217,6 +217,23 @@ describe('a Properties outline, written', () => {
     expect(present(blocks.find(b => b.id === CUP)).properties).toEqual([['material', `[[id:${SHARED}][glass]]`]])
   })
 
+  it('keeps a label of the value’s own on the node it writes in full, in the org file and the trash file, and reads it back (#1862)', () => {
+    const data = film()
+    // The vase shows its material, the node `glass`, as `clear [glass]`: the heading holds the node's text.
+    data.propertyValues.set(VASE, [{ property: null, name: 'material', values: [[formatOrgLink(SHARED, 'clear [glass]'), SHARED, 'clear [glass]']] }])
+    const node = (stars: string) => `${stars} glass\n:PROPERTIES:\n:ID: ${SHARED}\n:CREATED: [2026-11-24 Tue 09:00]\n:VALUE_LABEL: clear [glass]\u200B\n:END:\n`
+    const text = serialize(data)
+    expect(text).toContain(`** A vase\n${d(VASE)}*** Properties\n:PROPERTIES:\n:KIND: properties\n:END:\n**** material\n${node('*****')}`)
+    const blocks = parse(text, ZONE)
+    expect(parsePropertyValues(present(present(blocks.find(b => b.id === VASE)).properties[0])[1])).toEqual([['clear [glass]', SHARED]])
+    // The cup's line names the node by its name, as before.
+    expect(present(blocks.find(b => b.id === CUP)).properties).toEqual([['material', `[[id:${SHARED}][glass]]`]])
+    const shared: TrashNode = { blockId: SHARED, parentId: VASE, asLink: false, as: 'value', marks: [], children: [] }
+    const trash = serializeTrash(data, [{ blockId: VASE, parentId: ROOT, asLink: false, as: 'block', marks: [':TRASHED: [2026-11-25 Wed 10:00]'], children: [shared] }])
+    expect(trash).toContain(`*** material\n${node('****')}`)
+    expect(present(parse(trash, ZONE)[0]).properties.map(([, line]) => parsePropertyValues(line))).toEqual([[['clear [glass]', SHARED]]])
+  })
+
   it('reads back a value heading whose title ends in a bracket as one value, its node kept', () => {
     const [film] = parse(`* A film\n${d(FILM)}${props(`*** note\n**** Q1 [draft]\n${d(DUE)}`)}`, ZONE)
     const [line] = present(film).properties
@@ -233,6 +250,15 @@ describe('a Properties outline, written', () => {
       ZONE,
     )
     expect(present(film).properties.map(([, line]) => parsePropertyValues(line))).toEqual([[[file, DUE]], [[mention, RATING]]])
+  })
+
+  it('labels a formula or a code value with the label its node goes by, so the value follows the node (#1930)', () => {
+    const code = `${d(LENA, ':KIND: code\n')}#+begin_src python\nprint("hello")\n#+end_src\n`
+    const [film] = parse(
+      `* A film\n${d(FILM)}${props(`*** rent\n**** Rent =800\n${d(DUE, ':KIND: formula\n')}*** rating\n**** =2*3\n${d(RATING, ':KIND: formula\n')}*** script\n****\n${code}`)}`,
+      ZONE,
+    )
+    expect(present(film).properties.map(([, line]) => parsePropertyValues(line))).toEqual([[['Rent', DUE]], [['2*3', RATING]], [['print("hello")', LENA]]])
   })
 
   it('reads a title with no definition as its key, as written, as a drawer key is read', () => {

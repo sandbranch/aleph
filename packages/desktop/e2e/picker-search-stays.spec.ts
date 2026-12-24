@@ -4,8 +4,9 @@
 import { expect, test } from '@playwright/test'
 import { present } from '@aleph/shared'
 import { gotoSection, launchWith } from './workspace.js'
-import { drawer } from '../test-support/org-headings.js'
+import { drawer, heading } from '../test-support/org-headings.js'
 import { rowWithText } from './rows.js'
+import { PICKER_PADDING, pickerFit } from './picker-geometry.js'
 
 const MANY = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -94,6 +95,74 @@ test('the picker keeps its size and its field in place as the results narrow (#1
     // Roomy by default: a 380 px popover, a 32 px field.
     expect(before.popover.width).toBeGreaterThanOrEqual(379)
     expect(before.field.height).toBeGreaterThanOrEqual(31.5)
+  } finally {
+    await ws.close()
+  }
+})
+
+const FEW = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** Moving row
+*** Alpha
+*** Beta
+`
+
+test('a picker of a few rows is as tall as they are, and a long list keeps its full height (#1938)', async () => {
+  const short = await launchWith(FEW)
+  try {
+    await gotoSection(short.page, 'Notebook')
+    await rowWithText(short.page, 'Moving row').click({ button: 'right' })
+    await short.page.locator('.block-context-menu-item', { hasText: 'Move to…' }).click()
+    await expect(short.page.locator('.picker-item').nth(2)).toBeVisible()
+    const fit = await pickerFit(short.page)
+    expect(fit.rows).toBeLessThanOrEqual(6)
+    expect(fit.below, 'the last row ends within the popover padding of its bottom edge').toBeLessThanOrEqual(PICKER_PADDING + 1)
+    expect(fit.popover.height).toBeLessThan(300)
+  } finally {
+    await short.close()
+  }
+  const long = await launchWith(MANY)
+  try {
+    await gotoSection(long.page, 'Notebook')
+    await rowWithText(long.page, 'Moving row').click({ button: 'right' })
+    await long.page.locator('.block-context-menu-item', { hasText: 'Move to…' }).click()
+    await expect(long.page.locator('.picker-item').nth(8)).toBeVisible()
+    const fit = await pickerFit(long.page)
+    expect(fit.popover.height).toBeCloseTo(320, 0)
+  } finally {
+    await long.close()
+  }
+})
+
+// Moving row sits under eight rows of searches, which Move to never offers, so it is low in the window and its list is short.
+const LOW = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}${Array.from({ length: 8 }, (_, n) => heading(3, `Filler ${n}`, `00000000-0000-0000-0000-0000000001${String(n).padStart(2, '0')}`, ':KIND: search\n:QUERY: {"filter":{"kind":"all","children":[]}}\n')).join('')}*** Moving row
+*** Alpha
+`
+
+test('a short picker that opens above its anchor keeps its bottom edge by it (#1938)', async () => {
+  const ws = await launchWith(LOW)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    const row = rowWithText(page, 'Moving row')
+    const rowBox = present(await row.boundingBox())
+    // A window with little room under the row, and plenty over it.
+    await ws.app.evaluate(({ BrowserWindow }, bottom) => {
+      const win = BrowserWindow.getAllWindows()[0]
+      if (win) win.setContentSize(win.getContentSize()[0] ?? 1200, Math.round(bottom + 60))
+    }, rowBox.y + rowBox.height)
+    await page.waitForTimeout(500)
+    await row.click({ button: 'right' })
+    await page.locator('.block-context-menu-item', { hasText: 'Move to…' }).click()
+    await expect(page.locator('.picker-item').nth(1)).toBeVisible()
+    const fit = await pickerFit(page)
+    const anchor = present(await row.boundingBox())
+    expect(fit.popover.y + fit.popover.height, 'the popover sits above its anchor').toBeLessThanOrEqual(anchor.y + anchor.height + 1)
+    expect(fit.popover.y + fit.popover.height, 'and its bottom edge is by the anchor').toBeGreaterThanOrEqual(anchor.y - 40)
+    expect(fit.below).toBeLessThanOrEqual(PICKER_PADDING + 1)
+    expect(fit.popover.height).toBeLessThan(300)
   } finally {
     await ws.close()
   }

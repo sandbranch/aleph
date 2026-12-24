@@ -9,7 +9,7 @@
 // for the length of one run and remove again.
 
 import { execFileSync, spawnSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -23,6 +23,12 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..')
 const hooks = path.join(root, '.claude/hooks')
 const NO_OVERRIDE = { ALEPH_GATES_OVERRIDE: '' }
 
+/** The state folder every hook run without one of its own writes into (the edited-files lists), removed when the file's tests end. */
+const defaultState = mkdtempSync(path.join(tmpdir(), 'aleph-hooks-state-'))
+afterAll(() => {
+  rmSync(defaultState, { recursive: true, force: true })
+})
+
 function hook(
   script: string,
   input: unknown,
@@ -32,7 +38,7 @@ function hook(
     cwd: opts.cwd ?? root,
     input: opts.raw ?? JSON.stringify(input),
     encoding: 'utf8',
-    env: { ...process.env, ...NO_OVERRIDE, ...opts.env },
+    env: { ...process.env, ALEPH_STOP_STATE_DIR: defaultState, ...NO_OVERRIDE, ...opts.env },
   })
   return { status: r.status ?? -1, stdout: r.stdout, stderr: r.stderr }
 }
@@ -480,15 +486,73 @@ describe('Stop', () => {
   })
 })
 
-// The session board's hook reads the latest unit-test run on main (backlog #1453).
-// A stand-in `gh` on the PATH answers each call from a table, so no network is touched.
-describe('the session board: a red run', () => {
-  const made: string[] = []
-  afterAll(() => {
-    for (const d of made) rmSync(d, { recursive: true, force: true })
-  })
+// The session board's hook (backlog #1453 for the red run). A stand-in `gh` on the
+// PATH answers each call from a table, so no network is touched, and a stand-in
+// `pnpm` answers the Inbox read.
+const boardDirs: string[] = []
+afterAll(() => {
+  for (const d of boardDirs) rmSync(d, { recursive: true, force: true })
+})
 
-  type Table = { notes: unknown[]; runs: unknown[]; jobs: unknown[]; annotations: unknown[] }
+type Table = { notes: unknown[]; runs: unknown[]; jobs: unknown[]; annotations: unknown[] }
+
+/** Runs the hook once for `event` against `table`; `state` is the session record dir, reused across calls. */
+function board(table: Table, event: string, state: string, bin: string, extra: Record<string, string> = {}): string {
+  const r = spawnSync(process.execPath, [path.join(hooks, 'session-board.mjs')], {
+    cwd: root,
+    input: JSON.stringify({ hook_event_name: event, session_id: 'red-run-test' }),
+    encoding: 'utf8',
+    env: {
+      ...process.env,
+      ...NO_OVERRIDE,
+      PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
+      FAKE_GH: JSON.stringify(table),
+      ALEPH_BOARD_STATE_DIR: state,
+      CLAUDE_PROJECT_DIR: state, // why: no workspace here; the stand-in pnpm answers the Inbox read
+      ...extra,
+    },
+  })
+  expect(r.status).toBe(0)
+  return r.stdout === '' ? '' : (JSON.parse(r.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext
+}
+
+function setup(): { state: string; bin: string } {
+  const state = mkdtempSync(path.join(tmpdir(), 'aleph-board-state-'))
+  const bin = mkdtempSync(path.join(tmpdir(), 'aleph-board-bin-'))
+  boardDirs.push(state, bin)
+  writeFileSync(
+    path.join(bin, 'gh'),
+    `#!${process.execPath}
+const a = process.argv.slice(2).join(' ')
+const t = JSON.parse(process.env.FAKE_GH)
+const out = (v) => process.stdout.write(JSON.stringify(v))
+if (a.startsWith('auth token')) process.exit(1)
+else if (a.includes('aleph-backlog/issues')) out(t.notes)
+else if (a.includes('/workflows/unit.yml/runs')) out({ workflow_runs: t.runs })
+else if (/\\/actions\\/runs\\/\\d+\\/jobs/.test(a)) out({ jobs: t.jobs })
+else if (a.includes('/annotations')) out(t.annotations)
+else process.exit(1)
+`,
+    { mode: 0o755 },
+  )
+  // The Inbox read: counts its starts, waits for a gate file when given one, then prints FAKE_INBOX (none: it fails).
+  writeFileSync(
+    path.join(bin, 'pnpm'),
+    `#!${process.execPath}
+const { appendFileSync, existsSync } = require('node:fs')
+const e = process.env
+if (e.FAKE_INBOX_STARTS) appendFileSync(e.FAKE_INBOX_STARTS, 'read\\n')
+if (e.FAKE_INBOX === undefined) process.exit(1)
+const end = Date.now() + 20000
+while (e.FAKE_INBOX_GATE && !existsSync(e.FAKE_INBOX_GATE) && Date.now() < end) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50)
+process.stdout.write(e.FAKE_INBOX)
+`,
+    { mode: 0o755 },
+  )
+  return { state, bin }
+}
+
+describe('the session board: a red run', () => {
   const run = (id: number, conclusion: string, extra: Record<string, unknown> = {}): unknown => ({
     id,
     conclusion,
@@ -504,47 +568,6 @@ describe('the session board: a red run', () => {
     message,
     annotation_level: level,
   })
-
-  /** Runs the hook once for `event` against `table`; `state` is the session record dir, reused across calls. */
-  function board(table: Table, event: string, state: string, bin: string): string {
-    const r = spawnSync(process.execPath, [path.join(hooks, 'session-board.mjs')], {
-      cwd: root,
-      input: JSON.stringify({ hook_event_name: event, session_id: 'red-run-test' }),
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        ...NO_OVERRIDE,
-        PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-        FAKE_GH: JSON.stringify(table),
-        ALEPH_BOARD_STATE_DIR: state,
-        CLAUDE_PROJECT_DIR: state, // why: no workspace here, so the Inbox read stays silent
-      },
-    })
-    expect(r.status).toBe(0)
-    return r.stdout === '' ? '' : (JSON.parse(r.stdout) as { hookSpecificOutput: { additionalContext: string } }).hookSpecificOutput.additionalContext
-  }
-
-  function setup(): { state: string; bin: string } {
-    const state = mkdtempSync(path.join(tmpdir(), 'aleph-board-state-'))
-    const bin = mkdtempSync(path.join(tmpdir(), 'aleph-board-bin-'))
-    made.push(state, bin)
-    writeFileSync(
-      path.join(bin, 'gh'),
-      `#!${process.execPath}
-const a = process.argv.slice(2).join(' ')
-const t = JSON.parse(process.env.FAKE_GH)
-const out = (v) => process.stdout.write(JSON.stringify(v))
-if (a.startsWith('auth token')) process.exit(1)
-else if (a.includes('aleph-backlog/issues')) out(t.notes)
-else if (a.includes('/workflows/unit.yml/runs')) out({ workflow_runs: t.runs })
-else if (/\\/actions\\/runs\\/\\d+\\/jobs/.test(a)) out({ jobs: t.jobs })
-else if (a.includes('/annotations')) out(t.annotations)
-else process.exit(1)
-`,
-      { mode: 0o755 },
-    )
-    return { state, bin }
-  }
 
   const red: Table = {
     notes: [],
@@ -607,4 +630,76 @@ else process.exit(1)
     const table: Table = { ...red, runs: [run(905, 'cancelled'), run(904, 'failure', { event: 'pull_request' }), run(900, 'failure')] }
     expect(board(table, 'SessionStart', state, bin)).toContain('run 900')
   })
+})
+
+// The board's Inbox read runs in the background and fills a copy every session
+// shares, so the hook never waits on loading the workspace (6 to 10 s on a busy
+// Mac, longer than the hook's own limit).
+describe('the session board: the Inbox', () => {
+  const quiet: Table = { notes: [], runs: [], jobs: [], annotations: [] }
+  const copy = (state: string): string => path.join(state, 'inbox.json')
+  const lock = (state: string): string => path.join(state, 'inbox.lock')
+  const writeCopy = (state: string, ageMs: number, rows: Record<string, string> | null): void =>
+    writeFileSync(copy(state), JSON.stringify({ read: Date.now() - ageMs, rows }))
+  const readCopy = (state: string): { rows: Record<string, string> | null } | null => {
+    try {
+      return JSON.parse(readFileSync(copy(state), 'utf8')) as { rows: Record<string, string> | null }
+    } catch {
+      return null // why: the background read has not finished
+    }
+  }
+  /** Waits for the background read, which outlives the hook by design. */
+  async function until(done: () => boolean): Promise<void> {
+    const end = Date.now() + 20_000
+    while (!done()) {
+      if (Date.now() > end) throw new Error('the background read never finished')
+      await new Promise((r) => setTimeout(r, 50))
+    }
+  }
+
+  it("names a fresh copy's rows once, and starts no read", () => {
+    const { state, bin } = setup()
+    const starts = path.join(state, 'starts.txt')
+    writeCopy(state, 0, { '01a1b2c3': 'an invented row' })
+    const first = board(quiet, 'SessionStart', state, bin, { FAKE_INBOX_STARTS: starts })
+    expect(first).toContain('Inbox: 1 row(s) the user wrote that this session has not seen.')
+    expect(first).toContain('- 01a1b2c3 an invented row')
+    expect(board(quiet, 'UserPromptSubmit', state, bin, { FAKE_INBOX_STARTS: starts })).not.toContain('Inbox:')
+    expect(existsSync(starts)).toBe(false)
+  })
+
+  it('reads in the background, one read at a time, and names its rows at the next look', async () => {
+    const { state, bin } = setup()
+    const gate = path.join(state, 'gate')
+    const starts = path.join(state, 'starts.txt')
+    const env = { FAKE_INBOX: '01d4e5f6 a row read in the background\n', FAKE_INBOX_GATE: gate, FAKE_INBOX_STARTS: starts }
+    try {
+      expect(board(quiet, 'SessionStart', state, bin, env)).not.toContain('Inbox:')
+      await until(() => existsSync(starts))
+      // the hook came back while the read waits on the gate, and a second look starts no second read
+      expect(readCopy(state)).toBeNull()
+      expect(board(quiet, 'UserPromptSubmit', state, bin, env)).not.toContain('Inbox:')
+    } finally {
+      writeFileSync(gate, '')
+    }
+    await until(() => readCopy(state) !== null && !existsSync(lock(state)))
+    expect(readFileSync(starts, 'utf8')).toBe('read\n')
+    expect(board(quiet, 'UserPromptSubmit', state, bin, env)).toContain('- 01d4e5f6 a row read in the background')
+  }, 30_000)
+
+  it('names no rows from a stale copy, and a failed read leaves the rows unknown', async () => {
+    const { state, bin } = setup()
+    writeCopy(state, 11 * 60_000, { '01a1b2c3': 'a row filed since' })
+    expect(board(quiet, 'SessionStart', state, bin)).not.toContain('Inbox:')
+    await until(() => readCopy(state)?.rows === null && !existsSync(lock(state)))
+  }, 30_000)
+
+  it("takes back a killed read's lock", async () => {
+    const { state, bin } = setup()
+    writeFileSync(lock(state), '')
+    const old = new Date(Date.now() - 10 * 60_000)
+    utimesSync(lock(state), old, old)
+    board(quiet, 'SessionStart', state, bin, { FAKE_INBOX: '01a1b2c3 a row after a killed read\n' })
+    await until(() => readCopy(state)?.rows?.['01a1b2c3'] === 'a row after a killed read' && !existsSync(lock(state)))
+  }, 30_000)
 })

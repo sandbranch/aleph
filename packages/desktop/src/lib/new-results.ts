@@ -5,6 +5,8 @@
 // this computer's local storage, per node, out of the workspace's files.
 
 /** Past this many results nothing is kept, and nothing is marked. */
+import { now as clockNow } from '@aleph/shared/clock'
+
 export const MOST_SEEN = 5000
 
 const keyOf = (nodeId: string) => `aleph:search-seen:${nodeId}`
@@ -47,7 +49,7 @@ export function readSeen(nodeId: string): ReadonlySet<string> | null {
 function keep(nodeId: string, ids: ReadonlySet<string>): void {
   try {
     if (ids.size > MOST_SEEN) localStorage.removeItem(keyOf(nodeId))
-    else localStorage.setItem(keyOf(nodeId), JSON.stringify({ at: Date.now(), ids: [...ids] }))
+    else localStorage.setItem(keyOf(nodeId), JSON.stringify({ at: clockNow(), ids: [...ids] }))
   } catch {
     // why: out of reach: the look goes unkept, and the next one marks as this one did.
   }

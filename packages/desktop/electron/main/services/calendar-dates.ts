@@ -15,10 +15,12 @@ import {
   readMonthHeading,
   monthBlockId,
   dayBlockId,
+  nowDate,
   type CalendarPath,
+  now as clockNow,
 } from '@aleph/shared'
 import { DAYS_BLOCK_ID } from '@aleph/org'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { findCalendarChild, calendarPosition } from './calendar-blocks.js'
 import { settleCalendarTagsOf } from './calendar-tags.js'
 import { settleTrashHeld } from './trash-held.js'
@@ -54,7 +56,7 @@ export function peekToday(ctx: Ctx): CalendarPath | null {
 }
 
 /** A date's year, month and day blocks, if all three exist; nothing is made. */
-function findDate(ctx: Ctx, year: number, month: number, day: number): CalendarPath | null {
+export function findDate(ctx: Ctx, year: number, month: number, day: number): CalendarPath | null {
   const { db } = ctx
   const [yearText, monthText, dayText] = calendarHeadings(year, month, day)
 
@@ -82,7 +84,7 @@ export function getOrCreateDate(ctx: Ctx, year: number, month: number, day: numb
     if (found === null) throw AppError.notFound(`${year}-${month}-${day}, not in this version`)
     return found
   }
-  const now = nowMs()
+  const now = clockNow()
   const [yearText, monthText, dayText] = calendarHeadings(year, month, day)
 
   const yearNode = findOrCreateCalendarChild(ctx.db, DAYS_BLOCK_ID, 1, yearText, now)
@@ -101,7 +103,7 @@ export function getOrCreateDate(ctx: Ctx, year: number, month: number, day: numb
  * the day's title, the Today button and search's `today` read.
  */
 function localToday(): [number, number, number] {
-  const now = new Date()
+  const now = nowDate()
   return [now.getFullYear(), now.getMonth() + 1, now.getDate()]
 }
 

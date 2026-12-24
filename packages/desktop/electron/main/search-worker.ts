@@ -13,6 +13,8 @@
 // list's rows (FX4), and a long list read from the graph (FX6,
 // `services/formula-graph-lists.ts`).
 
+// The app's clock, set before any module below reads the time (./clock-start.ts).
+import './clock-start.js'
 import { parentPort, workerData } from 'node:worker_threads'
 import Database from 'better-sqlite3'
 import type { BlockView, FilterNode } from '@aleph/shared'

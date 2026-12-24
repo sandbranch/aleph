@@ -91,8 +91,10 @@ export function reloadToastActions(reload: WorkspaceReload, open: (place: Reload
 }
 
 /**
- * Says each reload from the file in the window's toast, once the window has
- * read again, with what it changed a click away; and each file the load
+ * Says each reload from the file in the window's toast as soon as the reload's
+ * message arrives, with what it changed a click away. The window's rows land
+ * through the graph's change sets, one read later, so the toast can show up to
+ * about a tenth of a second before them (#1934). It also says each file the load
  * leaves out, once a session; and each file or folder it can't read, once a
  * session, as a failure.
  */

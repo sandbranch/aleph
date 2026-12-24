@@ -27,8 +27,10 @@ const shownValue = (page: Page, label: string) => page.locator('.graph-tuning-ro
 
 async function openTuning(page: Page): Promise<void> {
   const body = page.locator('.graph-tuning-body')
-  if (!(await body.isVisible())) await page.locator('.graph-tuning-summary').click()
+  if (!(await body.isVisible())) await page.getByRole('button', { name: 'Tuning' }).click()
   await expect(body).toBeVisible()
+  // The body grows on the disclosure's tween: wait for it to end before reading a slider.
+  await expect.poll(() => body.evaluate((e) => e.getAnimations({ subtree: true }).length)).toBe(0)
 }
 
 /** The pixels of the graph's left part that differ from its corner, the background. */

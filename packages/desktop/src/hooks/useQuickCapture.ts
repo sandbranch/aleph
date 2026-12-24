@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { isBlankDraft, newBlockId, newCaptureDraft, type BlockWithPlacement, present } from '@aleph/shared'
+import { isBlankDraft, newBlockId, newCaptureDraft, type BlockWithPlacement, present, now } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { captureDraft, draftRow } from '../services/capture-draft.js'
 import { historyStore } from '../services/history/history-store.js'
@@ -70,7 +70,7 @@ export function useQuickCapture(): {
     try {
       let draft = captureDraft.get()
       if (draft === null) {
-        draft = (await savedDraft()) ?? newCaptureDraft(newBlockId(), Date.now())
+        draft = (await savedDraft()) ?? newCaptureDraft(newBlockId(), now())
         captureDraft.set(draft)
       }
       const id = draft.id

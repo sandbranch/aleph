@@ -16,15 +16,15 @@
 // child's blocks are the parent's".
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
-import { present, type FilterNode, type SearchQuery, type SemanticHit } from '@aleph/shared'
+import { now as clockNow, present, type FilterNode, type SearchQuery, type SemanticHit } from '@aleph/shared'
 import { DAY, DAY_ROW, DETAIL, DIRECTOR, DONE, HOME, MENTION, NOTE_TAG, PERSON, PROJECT, SOURCE, STATUS, STEP, TODO, seeded, walkOps } from '../../../test-support/writer-workspace.js'
 import { SCENARIOS } from '../../../test-support/scenarios.js'
 import { ChangeSets, type ChangeSetBody } from '../change-sets.js'
-import { openDatabase } from '../db/index.js'
+import { DB_FILENAME, openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
 import { OrgWriter } from '../org-sync/org-writer.js'
 import { renameTag } from './tag-edits.js'
@@ -42,6 +42,7 @@ import { SearchKeeper } from './search-kept.js'
 import { setTagExtends } from './tag-extends.js'
 import { fieldRowId } from './tag-fields.js'
 import { trashBlock } from './trash.js'
+import { setBlockView } from './views.js'
 import { TrashHeldWatch } from './trash-held.js'
 import { mergeChanges, relinkedBy } from '../../../src/lib/land-changes.js'
 import { throughLine, throughLineAt } from '../../../test-support/through-line.js'
@@ -161,35 +162,13 @@ let PART_OF = ''
 const partOfValue = (ctx: Ctx, holder: string, whole: string) =>
   addPropertyValue(ctx, { id: fieldRowId(holder, PART_OF), blockId: holder, propertyId: PART_OF }, 'a part', whole)
 
-/** The index as a session holds it, its search results kept as the change sets come. */
-function session(): {
-  ctx: Ctx
-  nodes: Array<[string, string, SearchQuery]>
-  parts: string[]
-  pass: () => void
-  check: (label: string) => Promise<void>
-  slice: () => void
-} {
-  const writer = new OrgWriter(db)
-  writer.install()
-  writer.render()
-  const trashHeld = new TrashHeldWatch(db)
-  trashHeld.install()
-  const changes = new ChangeSets(db)
-  changes.install()
-  // A move of more than three rows runs a Descendant of whole.
-  const searches = new SearchKeeper({ margin: 2, movedRows: 3 })
-  let pools = passOver(db)
-  const semantic = { pool: async (text: string, limit: number) => (pools.get(text) ?? []).slice(0, limit) } as unknown as NonNullable<Ctx['semantic']>
-  const whole: Ctx = { db, requestOrgSync: () => { trashHeld.settle() }, semantic }
-  const ctx: Ctx = { ...whole, searches }
-  // A semantic pass: the pools as the index stands now, and the nodes whose
-  // texts it names, which the session sends as a change set of their own.
-  const passed = new Set<string>()
-  const pass = () => {
-    pools = passOver(db)
-    for (const node of searches.byMeaning(TEXTS)) passed.add(node)
-  }
+type Nodes = Array<[string, string, SearchQuery]>
+
+/**
+ * The fixture's fields and chain of parts, and a search node for each query with a row of its own to sit in. The
+ * writes go through `ctx`, as a person's would.
+ */
+function setUp(ctx: Ctx): { parts: string[]; nodes: Nodes } {
   PART_OF = createPropertyDefinition(ctx, 'part of', 'node', false).id
   updatePropertyDefinition(ctx, PART_OF, { partOf: true })
   const parts = ['A whole', 'A part', 'A part of a part', 'A last part'].map((text) => createBlock(ctx, text, null, HOME, positionAfterLast(db, HOME)).block.id)
@@ -213,6 +192,69 @@ function session(): {
     setSearchQuery(ctx, id, query)
     return [name, id, query]
   })
+  return { parts, nodes }
+}
+
+/**
+ * What `setUp` made, as the file's first session left it: the index's image (the fixture's rows, the fields, the
+ * chain of parts and the sixty search nodes) with the ids and the pools it chose. Making the nodes takes about two
+ * seconds, and a scenario case starts a session again for each step it writes (below), so the set-up is made once for
+ * the file and every later session starts from the image (#1947). What the keeper, the writer and the change sets
+ * hold in memory starts empty in each session, as it did on an index made afresh.
+ */
+let made: { image: Buffer; pools: Map<string, SemanticHit[]>; partOf: string; parts: string[]; nodes: Nodes } | null = null
+
+/** This case's index in place of the one `beforeEach` opened: the image's. */
+function restoreImage(image: Buffer): void {
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, DB_FILENAME), image)
+  db = openDatabase(dir)
+}
+
+/** The index as a session holds it, its search results kept as the change sets come. */
+function session(): {
+  ctx: Ctx
+  nodes: Nodes
+  parts: string[]
+  pass: () => void
+  check: (label: string) => Promise<void>
+  slice: () => void
+} {
+  const kept = made
+  if (kept !== null) restoreImage(kept.image)
+  const writer = new OrgWriter(db)
+  writer.install()
+  // The image was taken after this render, and holds the writes since it.
+  if (kept === null) writer.render()
+  const trashHeld = new TrashHeldWatch(db)
+  trashHeld.install()
+  const changes = new ChangeSets(db)
+  changes.install()
+  // A move of more than three rows runs a Descendant of whole.
+  const searches = new SearchKeeper({ margin: 2, movedRows: 3 })
+  const poolsAtStart = kept?.pools ?? passOver(db)
+  let pools = poolsAtStart
+  const semantic = { pool: async (text: string, limit: number) => (pools.get(text) ?? []).slice(0, limit) } as unknown as NonNullable<Ctx['semantic']>
+  const whole: Ctx = { db, requestOrgSync: () => { trashHeld.settle() }, semantic }
+  const ctx: Ctx = { ...whole, searches }
+  // A semantic pass: the pools as the index stands now, and the nodes whose
+  // texts it names, which the session sends as a change set of their own.
+  const passed = new Set<string>()
+  const pass = () => {
+    pools = passOver(db)
+    for (const node of searches.byMeaning(TEXTS)) passed.add(node)
+  }
+  let parts: string[]
+  let nodes: Nodes
+  if (kept === null) {
+    ;({ parts, nodes } = setUp(ctx))
+    made = { image: db.serialize(), pools: poolsAtStart, partOf: PART_OF, parts, nodes }
+  } else {
+    ;({ parts, nodes } = kept)
+    PART_OF = kept.partOf
+  }
   // What each node read last: a node whose read changes must be read again
   // by the window, where the change set names it (`results`), or names a
   // block it shows or retags a node its rows link to, as a list of entries
@@ -249,7 +291,9 @@ function session(): {
       const kept = rows.map(r => r.block.id)
       const run = (await executeSearchQuery(whole, id, query)).map(r => r.block.id)
       if (JSON.stringify(kept) !== JSON.stringify(run)) misses.push(`${name}:\n  kept ${kept.join(' ')}\n  run  ${run.join(' ')}`)
-      const read = JSON.stringify(rows)
+      // A row's edited time is shown by the row's own title, which reads it apart (#1910): a time that moves names the
+      // node only where it moves a row in its results or out of them, which the ids above hold.
+      const read = JSON.stringify(rows.map((r) => ({ ...r, block: { ...r.block, updatedAt: null } })))
       const was = reads.get(id)
       if (was !== undefined && was.json !== read && !told.has(id)) misses.push(`${name}: its results changed, and the change set named it nowhere`)
       reads.set(id, { json: read, blocks: rows.map(r => r.block.id), links: [...new Set(rows.flatMap(r => Object.keys(r.facts?.links ?? {})))] })
@@ -278,14 +322,13 @@ describe('a search node\'s kept results', () => {
       expect(steps.length, 'the case wrote at least one step').toBeGreaterThan(0)
       // And after every step before the last. The check reads through promises, which the case's own steps
       // cannot wait for, so the case runs again on a fresh index for each step, stopped after it, and compared
-      // there: a step that leaves the kept results wrong fails, though a later step repairs them.
+      // there: a step that leaves the kept results wrong fails, though a later step repairs them. A new session
+      // starts from the image of the first one's set-up, so each run costs its writes and its check. Its searches
+      // are asked before the writes, as the first run's are: a session asked nothing keeps nothing, and its check
+      // would compare two fresh runs of each query (#1947).
       for (let stopAt = 1; stopAt < steps.length; stopAt++) {
-        db.close()
-        rmSync(dir, { recursive: true, force: true })
-        dir = mkdtempSync(join(tmpdir(), 'aleph-search-kept-'))
-        db = openDatabase(dir)
-        loadWorkspace(db, SOURCE)
         const again = session()
+        await again.check('asked')
         const seen: string[] = []
         try {
           run(again.ctx, label => {
@@ -297,7 +340,9 @@ describe('a search node\'s kept results', () => {
         }
         await again.check(`after ${seen.join(', ')}`)
       }
-    })
+      // Its own timeout (#1935): a case runs again and checks sixty searches for every step it writes, so its time
+      // grows with its steps. The slowest took 1.5 s beside another run, and 13 s with the load at 26 (#1947).
+    }, 60_000)
   }
 
   it('reaches a query that needs a node through that node, never through a list the node sits in', async () => {
@@ -500,6 +545,98 @@ describe('a search node\'s kept results', () => {
     }
     expect(at.n).toBe(STEPS)
   }, 300_000)
+})
+
+// A write that moves only a row's edited time names it in `edited` (#1910, docs/plans/field-edit-refresh.md): the
+// queries it could change test it again, and a search node is named only where its results changed, or where its
+// own view reads the time.
+describe('a search node and its rows whose edited time alone moved', () => {
+  const MARCH = Date.parse('2026-03-18T10:00:00')
+  const LONG_AGO = Date.parse('2025-06-01T10:00:00')
+
+  /** A keeper taking the change sets, three rows under a list of their own, and their times set by hand. */
+  function edited() {
+    const writer = new OrgWriter(db)
+    writer.install()
+    writer.render()
+    const changes = new ChangeSets(db)
+    changes.install()
+    const searches = new SearchKeeper()
+    const ctx: Ctx = { db, requestOrgSync: () => {}, searches }
+    const list = createBlock(ctx, 'Reading list', null, HOME, positionAfterLast(db, HOME)).block.id
+    const [alpha, beta, gamma] = ['Alpha', 'Beta', 'Gamma'].map((text) => createBlock(ctx, text, null, list, positionAfterLast(db, list)).block.id) as [string, string, string]
+    const at = (id: string, time: number) => db.prepare('UPDATE blocks SET updated_at = ? WHERE id = ?').run(time, id)
+    at(alpha, MARCH + 3_000)
+    at(beta, MARCH + 2_000)
+    at(gamma, MARCH + 1_000)
+    const node = (name: string, filter: FilterNode): [string, SearchQuery] => {
+      const id = createBlock(ctx, name, null, HOME, positionAfterLast(db, HOME)).block.id
+      setBlockKind(ctx, id, 'search')
+      const query: SearchQuery = { filter }
+      setSearchQuery(ctx, id, query)
+      changes.drain()
+      return [id, query]
+    }
+    const take = () => {
+      const body = present(changes.drain())
+      expect(body.blocks, 'a write of the time alone names no row').toEqual([])
+      const named = searches.take(ctx, body)
+      return [...named.now, ...named.later]
+    }
+    const ids = ([id, query]: [string, SearchQuery]) => searches.ids(ctx, id, query)
+    return { ctx, list, alpha, beta, gamma, at, node, take, ids, changes }
+  }
+
+  it('a query on the edited time takes a row in, and lets it go, when only its time moves', async () => {
+    const s = edited()
+    const week = s.node('Edited this week', { kind: 'time', field: 'edited', op: 'within', days: 7 })
+    const since = s.node('Edited since March', { kind: 'time', field: 'edited', op: 'after', date: '2026-03-01' })
+    s.at(s.beta, LONG_AGO)
+    s.changes.drain()
+    expect(await s.ids(week)).not.toContain(s.beta)
+    expect(await s.ids(since)).not.toContain(s.beta)
+    s.at(s.beta, clockNow())
+    expect(s.take()).toEqual(expect.arrayContaining([week[0], since[0]]))
+    expect(await s.ids(week)).toContain(s.beta)
+    expect(await s.ids(since)).toContain(s.beta)
+    s.at(s.beta, LONG_AGO)
+    expect(s.take()).toEqual(expect.arrayContaining([week[0], since[0]]))
+    expect(await s.ids(week)).not.toContain(s.beta)
+    expect(await s.ids(since)).not.toContain(s.beta)
+  })
+
+  it('a query kept newest edit first puts a row whose time moved in its new place, and names its node', async () => {
+    const s = edited()
+    const rows = s.node('The reading list', { kind: 'relation', relation: 'child-of', target: s.list })
+    expect(await s.ids(rows)).toEqual([s.alpha, s.beta, s.gamma])
+    s.at(s.gamma, MARCH + 4_000)
+    expect(s.take()).toContain(rows[0])
+    expect(await s.ids(rows)).toEqual([s.gamma, s.alpha, s.beta])
+  })
+
+  it('a query whose results a time leaves as they were is not named, nor one that never held the row', async () => {
+    const s = edited()
+    const rows = s.node('The reading list', { kind: 'relation', relation: 'child-of', target: s.list })
+    const beta = s.node('Beta alone', { kind: 'text', text: 'Beta' })
+    const alpha = s.node('Alpha alone', { kind: 'text', text: 'Alpha' })
+    expect(await s.ids(rows)).toEqual([s.alpha, s.beta, s.gamma])
+    expect(await s.ids(beta)).toEqual([s.beta])
+    expect(await s.ids(alpha)).toEqual([s.alpha])
+    // Beta's time moves, and it stays between Alpha and Gamma.
+    s.at(s.beta, MARCH + 2_500)
+    expect(s.take()).toEqual([])
+    expect(await s.ids(rows)).toEqual([s.alpha, s.beta, s.gamma])
+  })
+
+  it("a node whose own view sorts by the edited time is named when a row it holds moves its time", async () => {
+    const s = edited()
+    const beta = s.node('Beta alone', { kind: 'text', text: 'Beta' })
+    expect(await s.ids(beta)).toEqual([s.beta])
+    setBlockView(s.ctx, beta[0], { sort: { by: 'edited', propertyId: null, desc: true }, groupPropertyId: null, hideDone: false, showFields: null, showPath: false })
+    s.changes.drain()
+    s.at(s.beta, MARCH + 2_500)
+    expect(s.take()).toEqual([beta[0]])
+  })
 })
 
 // The kept searches let go of the tenth asked least lately past 20,000 (MB14, docs/test-audit.md).

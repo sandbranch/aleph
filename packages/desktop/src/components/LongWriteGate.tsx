@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import { longWriteBar, longWriteEnd, longWriteText, useLongWrite, type HeardWrite } from '../hooks/useLongWrite.js'
+import { pushOverlay } from '../lib/overlay-stack.js'
 import { holdRow, isRowHeld, releaseRow } from '../lib/row-hold.js'
 import { clearStatus, showStatus, type StatusEnd, type ToastAction } from '../lib/toast.js'
 
@@ -168,13 +169,20 @@ export function LongWriteGate() {
     document.documentElement.setAttribute(GATE_ATTRIBUTE, '')
     const holdBack = (e: Event): void => {
       if (atPill(e)) return
+      // Esc is the pill's Cancel: it goes to the overlay stack below, where the
+      // gate sits as the topmost layer, so no other overlay hears it.
+      if (e.type === 'keydown' && (e as KeyboardEvent).key === 'Escape') return
       e.preventDefault()
       e.stopImmediatePropagation()
-      // Esc is the pill's Cancel.
-      if (e.type === 'keydown' && (e as KeyboardEvent).key === 'Escape') cancel.current()
     }
+    // The gate is not dismissed by Esc: its handler cancels the write, or does
+    // nothing when the write can't be cancelled, and Esc reaches nothing beneath.
+    const leaveStack = pushOverlay(() => {
+      cancel.current()
+    })
     for (const type of HELD_BACK) window.addEventListener(type, holdBack, true)
     return () => {
+      leaveStack()
       for (const type of HELD_BACK) window.removeEventListener(type, holdBack, true)
       document.documentElement.removeAttribute(GATE_ATTRIBUTE)
       root?.removeAttribute('inert')

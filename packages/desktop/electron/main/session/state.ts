@@ -9,11 +9,13 @@ import { sendChangeSet, sendEverything, sendLongWrite } from '../ipc/graph-chang
 import { WriteLine } from '../services/write-line.js'
 import { forgetTagLineage } from '../services/tag-lineage.js'
 import { keptTaking, markTaking, refusedTaking } from '../services/take-away.js'
-import { EncodedText, markIndexDirty } from '../org-file-state.js'
+import { EncodedText, markIndexDirty, readOrgFileRecords } from '../org-file-state.js'
+import { trashRecord } from '../workspace-trash.js'
 import { readAheadIfAny } from '../open-workspace.js'
 import { PhoneCaptures } from '../phone-captures.js'
 import { fetchKeptOnline, keptOnline } from '../workspace-folder.js'
 import { type SessionOpen, UNREAD_FIRST_MS } from './context.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 /**
  * From how many bytes of rendered text a save's ids and writes go through
@@ -245,13 +247,15 @@ export function installState(s: SessionOpen): void {
   /** The phone's captures (M2), filed as they arrive: watched while the file is. */
   s.captures = new PhoneCaptures(s.folder, (file) => s.fileFromPhone(file))
   /** What the open couldn't read (#1345), each read again once its first wait is out. */
-  const now = Date.now()
+  const now = clockNow()
   s.unread = new Map([...s.opened.unread].map(([key, code]) => [key, { code, wait: UNREAD_FIRST_MS, next: now + UNREAD_FIRST_MS, since: now }]))
   // A file kept online only is fetched at once, and the window hears of it only if it stays so (#1363, #1399).
   fetchKeptOnline(new Map([...s.opened.unread].filter(([, code]) => keptOnline(code)).map(([key, code]) => [join(s.folder, key), code])))
   s.noticeUnread(new Map([...s.opened.unread].filter(([, code]) => !keptOnline(code))))
   /** The files the index holds back: those it couldn't write are written once they read (`releaseHeld`). */
   s.held = new Set(readAheadIfAny(s.opened.db))
+  // Holding the role as it opens, its tenure names each file as the open recorded it (#1845).
+  s.role.opened(new Map([...readOrgFileRecords(s.db)].map(([path, r]) => [path, r.blob])), trashRecord(s.db)?.sha256 ?? null)
 
   s.cancel = () => {
     // A take's import in the jobs process goes with the session's timers;

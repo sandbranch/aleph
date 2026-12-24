@@ -17,6 +17,7 @@ function facts(key: string, extra: Partial<RowFacts> = {}): RowFacts {
     hidden: false,
     calendar: false,
     placeFixed: false,
+    frame: false,
     stayOpen: false,
     foldable: true,
     foldShows: false,

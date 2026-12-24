@@ -55,7 +55,7 @@ import { CODE_KIND,
   GRAPH_NODE_WORDS,
   OPTIONS_KIND,
   TAGS_BLOCK_ID,
-  placeGroup, present } from '@aleph/shared'
+  placeGroup, present, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { restTriggers } from '../db/triggers.js'
 import { fieldHolders, inFieldSql } from './node-places.js'
@@ -230,7 +230,7 @@ export function buildGraph(db: Database): void {
   const drawn = new Set<string>(graph.blockNodeIds)
   for (const tag of graph.tagSet) drawn.add(tagNodeId(tag))
   const keepOwn = db.prepare('INSERT OR IGNORE INTO graph_node_positions (node_id, x, y, updated_at) VALUES (?, ?, ?, ?)')
-  const now = Date.now()
+  const now = clockNow()
   for (const [id, [x, y]] of layout) if (!drawn.has(id)) keepOwn.run(id, x, y, now)
   // The saved places of nodes that are gone: a block no longer in the
   // index, or a tag that no block carries and no tag block names. A live
@@ -394,7 +394,7 @@ class Keep {
             trashed: row.trashed === 1,
             placed: row.placed === 1,
             value: row.value === 1,
-            tags: statement(this.db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY created_at, tag', { pluck: true }).all(id) as string[],
+            tags: statement(this.db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY tag', { pluck: true }).all(id) as string[],
           }
     this.facts.set(id, f)
     return f
@@ -753,7 +753,7 @@ class Keep {
       if (laid !== undefined) {
         statement(this.db, 'DELETE FROM graph_layout WHERE slot = ?').run(slot)
         if (this.named(id) && !this.folded(id)) {
-          statement(this.db, 'INSERT OR IGNORE INTO graph_node_positions (node_id, x, y, updated_at) VALUES (?, ?, ?, ?)').run(id, laid[0], laid[1], Date.now())
+          statement(this.db, 'INSERT OR IGNORE INTO graph_node_positions (node_id, x, y, updated_at) VALUES (?, ?, ?, ?)').run(id, laid[0], laid[1], clockNow())
         }
       }
       statement(this.db, 'DELETE FROM graph_nodes WHERE slot = ?').run(slot)
@@ -1071,7 +1071,7 @@ export function takeLayoutGroup(db: Database, group: number, places: ReadonlyArr
   const want = new Map(places.map(([id, x, y]) => [id, [Math.round(x), Math.round(y)] as const]))
   const drawn = statement(db, 'SELECT 1 FROM graph_nodes WHERE id = ?', { pluck: true })
   const keepOwn = statement(db, 'INSERT OR IGNORE INTO graph_node_positions (node_id, x, y, updated_at) VALUES (?, ?, ?, ?)')
-  const now = Date.now()
+  const now = clockNow()
   db.transaction(() => {
     for (const [id, [x, y]] of want) if (drawn.get(id) === undefined && nodeNamed(db, id)) keepOwn.run(id, x, y, now)
   })()

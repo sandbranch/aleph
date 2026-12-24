@@ -10,6 +10,8 @@ import { copyAssetIntoWorkspace, renameAsset, resolveAssetPath, saveAsset } from
 
 function withWorkspace<T>(fn: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), 'aleph-assets-'))
+  // A workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(dir, 'home.org'), '')
   try {
     return fn(dir)
   } finally {

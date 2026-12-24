@@ -13,13 +13,18 @@
 // reads them itself (`changedFiles`), as it does wherever the process is
 // held. With `here`, a caller in the session's own process keeps each
 // changed file's texts, and nothing is staged.
+//
+// A file's written mark is taken off as it is read (backlog #1845,
+// docs/plans/sync-order.md): its blob, its text and its staged copy are the
+// rest's, and a found file says what its mark names (`mark`).
 
 import { isUtf8 } from 'node:buffer'
 import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { readInPart, type PartRead } from '@aleph/org'
+import { readInPart, splitWrittenMarkBytes, type PartRead } from '@aleph/org'
 import { createGit } from './history/git.js'
 import { blobId, blobOfBytes, type OrgFileRecord } from './org-file-state.js'
+import { type FileMark } from './workspace-folder.js'
 
 export interface FoundJob {
   kind: 'found'
@@ -57,6 +62,8 @@ export type FoundFile =
       /** Its bytes staged as Aleph's next copy, and whether History's repository holds them. */
       copy: string | null
       stored: boolean
+      /** What its written mark says. */
+      mark: FileMark
     }
 
 /** The name of the `n`th copy a job labelled `label` stages, and whether `name` is one of them: the session removes those no reload took. */
@@ -68,13 +75,13 @@ export function runFoundJob(job: FoundJob): FoundFile[] {
   let n = 0
   for (const file of job.files) {
     const at = join(job.folder, file.path)
-    let bytes: Buffer
+    let read: Buffer
     let stat: { size: number; mtimeMs: number }
     try {
       // The stamp first: a write that lands between the two leaves a stamp
       // older than the text, and the next listing reads the file again.
       stat = statSync(at)
-      bytes = readFileSync(at)
+      read = readFileSync(at)
     } catch (err) {
       // why: only a missing file is gone, and only a recorded one has rows to drop; any other failure is the file unread (#1345), which keeps its rows.
       const code = (err as NodeJS.ErrnoException).code
@@ -82,12 +89,13 @@ export function runFoundJob(job: FoundJob): FoundFile[] {
       else if (file.blob !== null) out.push({ path: file.path, state: 'gone' })
       continue
     }
+    const { body: bytes, mark } = splitWrittenMarkBytes(read)
     let blob = blobOfBytes(bytes)
     if (blob === file.blob) {
       out.push({ path: file.path, state: 'same', record: { blob, size: stat.size, mtimeMs: stat.mtimeMs } })
       continue
     }
-    const text = bytes.toString('utf8')
+    const text = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('utf8')
     // Bytes that are no UTF-8 read as a text that encodes otherwise: its blob is the text's, as `changedFiles` has it.
     const asLies = isUtf8(bytes)
     if (!asLies) blob = blobId(text)
@@ -127,6 +135,7 @@ export function runFoundJob(job: FoundJob): FoundFile[] {
       bytes: job.here === true && asLies ? bytes : null,
       copy,
       stored,
+      mark: { base: mark, valid: mark === blob },
     })
   }
   return out

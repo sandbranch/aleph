@@ -52,6 +52,8 @@ export function installWatch(s: SessionOpen): void {
     }
     s.watchPoll = setInterval(() => {
       auditScope('watch-poll', () => {
+        // A folder gone from its path is looked for beside itself (#1694), and nothing else here reads it meanwhile.
+        if (!s.folderHere()) return
         // The poll reads the captures' folder too, and the other devices' logs
         // and files, which may pass the role (EA13b).
         s.captures.poll()

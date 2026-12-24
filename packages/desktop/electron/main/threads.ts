@@ -14,6 +14,7 @@
 //   it never holds the process open, and the next ask starts a new one.
 
 import { Worker } from 'node:worker_threads'
+import { withClockOffset } from '@aleph/shared'
 
 /** A message the thread answers: its reply carries the same id. */
 interface Asked {
@@ -71,7 +72,7 @@ const RESTARTS = 3
 export function restartingThread<Req extends Asked, Reply extends Asked>(options: {
   name: string
   workerPath: string
-  workerData: unknown
+  workerData: object
 }): RestartingThread<Req, Reply> {
   const { name } = options
   let worker: Worker | null = null
@@ -82,7 +83,8 @@ export function restartingThread<Req extends Asked, Reply extends Asked>(options
   function start(): Worker | null {
     if (worker !== null || stopped) return worker
     if (restarts > RESTARTS) return null
-    const thread = new Worker(options.workerPath, { workerData: options.workerData })
+    // The data, with the app clock's offset beside it (./clock-start.ts).
+    const thread = new Worker(options.workerPath, { workerData: withClockOffset(options.workerData) })
     worker = thread
     thread.on('message', (reply: Reply) => {
       asks.reply(reply)
@@ -153,7 +155,8 @@ export function rejectingThread<Req extends Asked, Reply extends Asked>(options:
   }
   const start = (): Worker => {
     if (worker !== null) return worker
-    const made = new Worker(options.workerPath)
+    // No data but the app clock's offset (./clock-start.ts).
+    const made = new Worker(options.workerPath, { workerData: withClockOffset({}) })
     made.on('message', (reply: Reply) => {
       asks.reply(reply)
     })

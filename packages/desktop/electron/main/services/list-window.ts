@@ -13,7 +13,7 @@
 // `list-window.test.ts` holds every window to the same slice of the whole
 // read, over the writer's random walk.
 
-import { LIBRARY_BLOCK_ID, type BlockView, type BlockWithPlacement, type ChildrenWindowRead, type ListAt, type ListWindow, present } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, formatViewWhere, type BlockView, type BlockWithPlacement, type ChildrenWindowRead, type ListAt, type ListWindow, present } from '@aleph/shared'
 import type { Ctx, KeptOrder } from './context.js'
 import { statement } from '../db/statements.js'
 import { libraryOrphans, libraryOrphansAmong } from './library-filing.js'
@@ -29,15 +29,23 @@ import { attachViews, getBlockView, placeInView, placeWindowInView, viewExtras }
  * a landing reads its lists as one state.
  */
 export async function readListWindows(ctx: Ctx, reads: readonly ChildrenWindowRead[]): Promise<ListWindow[]> {
+  // A context that keeps neither filters nor orders (a past version's)
+  // reads its windows at once.
+  if (ctx.filters === undefined && ctx.lists === undefined) return readChildrenWindows(ctx, reads)
+  // Each list's view, read once here: the filter its read takes is decided
+  // from it, and the keeper's first pass sorts by it, so a list that names
+  // itself runs no statement more than one that names none (U4, drift 5).
+  const first = viewsOf(ctx, reads)
   // A filtered list's rows are worked out before its windows are cut
   // (`list-filter.ts`): its query compiles off the reads' tick.
-  const filtered = [...new Set(reads.flatMap((read) => (read.within === undefined ? [] : [read.within])))]
+  const filtered = filteredLists(ctx, reads, first)
   if (ctx.filters !== undefined) await Promise.all(filtered.map((list) => present(ctx.filters).ready(ctx, list)))
   const keeper = ctx.lists
   if (keeper !== undefined) {
     for (let tries = 0; tries < 3; tries++) {
-      const sorted = reads.flatMap((read) => {
-        const ordered = orderedView(ctx, read.parentId)
+      const views = viewsFor(ctx, reads, first, tries > 0 || filtered.length > 0)
+      const sorted = reads.flatMap((read, i) => {
+        const ordered = orderedOf(views[i])
         return ordered === null ? [] : [{ read, view: ordered, kept: keeper.ready(ctx, present(read.parentId), ordered, orphansOnly(read)) }]
       })
       if (sorted.length === 0) break
@@ -61,8 +69,9 @@ export function readChildrenWindow(ctx: Ctx, read: ChildrenWindowRead): ListWind
   const count = Math.max(0, Math.floor(read.count))
   const view = parentId === null ? null : getBlockView(db, parentId)
   const ordered = view !== null && (view.sort !== null || view.groupPropertyId !== null)
-  const library = libraryScope(ctx, read)
-  const filter = filterScope(ctx, read)
+  const filtered = filterListOf(ctx, read, view)
+  const library = libraryScope(ctx, read, filtered)
+  const filter = filterScope(ctx, filtered)
   const shows = library === null ? undefined : (block: string) => library.shows(block)
   const kept = ordered && filter === null ? (ctx.lists?.kept(ctx, present(parentId), view, orphansOnly(read), shows) ?? null) : null
   if (kept !== null) {
@@ -84,14 +93,41 @@ function countShown(rows: BlockWithPlacement[], filter: NonNullable<ReturnType<t
   for (const row of rows) if (row.facts !== undefined) row.facts = { ...row.facts, children: filter.shownIn.get(row.block.id)?.length ?? 0 }
 }
 
+/**
+ * The filtered list a read's rows show under. A read that names a list
+ * (`within`: a list on screen, its own or the one above it) takes its own
+ * list's filter wherever the list shows, as it takes its sort, else the
+ * named list's; a read that names none takes no filter (a count, a day's
+ * rows, an embed). A search node lists by its query and takes no filter of
+ * its own. So a filter set or cleared changes no read, and the landing that
+ * names the list brings its rows in the commit of the view (U4, drift 5).
+ * `view` is the list's view as its read holds it already: the rule reads
+ * no view of its own, and the list's kind only where the view filters.
+ */
+function filterListOf(ctx: Ctx, read: ChildrenWindowRead, view: BlockView | null | undefined): string | null {
+  if (read.within === undefined) return null
+  const own = read.parentId
+  if (own !== null && formatViewWhere(view?.where) !== null) {
+    const kind = (statement(ctx.db, 'SELECT kind FROM blocks WHERE id = ?').get(own) as { kind: string | null } | undefined)?.kind
+    if (kind !== 'search') return own
+  }
+  return read.within === own ? null : read.within
+}
+
+/** The filtered lists the reads' rows show under, each named once. */
+function filteredLists(ctx: Ctx, reads: readonly ChildrenWindowRead[], views: ReadonlyArray<BlockView | null>): string[] {
+  const lists = reads.map((read, i) => filterListOf(ctx, read, views[i]))
+  return [...new Set(lists.filter((list): list is string => list !== null))]
+}
+
 /** Under the Library's filter, its own nodes it shows alone (D1, `library-filter.ts`); a read under the Library at any other depth reads whole. */
-function libraryScope(ctx: Ctx, read: ChildrenWindowRead) {
-  return read.within === LIBRARY_BLOCK_ID && read.parentId === LIBRARY_BLOCK_ID && ctx.filters?.library.get() != null ? ctx.filters.library : null
+function libraryScope(ctx: Ctx, read: ChildrenWindowRead, filtered: string | null) {
+  return read.parentId === LIBRARY_BLOCK_ID && filtered === LIBRARY_BLOCK_ID && ctx.filters?.library.get() != null ? ctx.filters.library : null
 }
 
 /** Under a filtered list, the rows it shows here alone; a sorted one's few rows are sorted at the read. */
-function filterScope(ctx: Ctx, read: ChildrenWindowRead) {
-  return read.within === undefined || read.within === LIBRARY_BLOCK_ID ? null : (ctx.filters?.get(read.within) ?? null)
+function filterScope(ctx: Ctx, filtered: string | null) {
+  return filtered === null || filtered === LIBRARY_BLOCK_ID ? null : (ctx.filters?.get(filtered) ?? null)
 }
 
 /** The rows a window is limited to by the Library's Show or filter, as the base of its read. */
@@ -111,10 +147,23 @@ function orphansOnly(read: ChildrenWindowRead): boolean {
   return read.orphansOnly === true && read.parentId === LIBRARY_BLOCK_ID
 }
 
-/** The list's view when it sorts or groups. */
-function orderedView(ctx: Ctx, parentId: string | null): BlockView | null {
-  const view = parentId === null ? null : getBlockView(ctx.db, parentId)
-  return view !== null && (view.sort !== null || view.groupPropertyId !== null) ? view : null
+/** Each read's list's view, in the reads' order; none for the roots. */
+function viewsOf(ctx: Ctx, reads: readonly ChildrenWindowRead[]): Array<BlockView | null> {
+  return reads.map((read) => (read.parentId === null ? null : getBlockView(ctx.db, read.parentId)))
+}
+
+/**
+ * The views a pass of the keeper sorts by: those read at the start while
+ * no time has passed since, and read again once a filter's work or a sort
+ * let a write land.
+ */
+function viewsFor(ctx: Ctx, reads: readonly ChildrenWindowRead[], first: ReadonlyArray<BlockView | null>, waited: boolean): ReadonlyArray<BlockView | null> {
+  return waited ? viewsOf(ctx, reads) : first
+}
+
+/** The view when it sorts or groups. */
+function orderedOf(view: BlockView | null | undefined): BlockView | null {
+  return view != null && (view.sort !== null || view.groupPropertyId !== null) ? view : null
 }
 
 /** The row a window starts from, or null for a jump. */

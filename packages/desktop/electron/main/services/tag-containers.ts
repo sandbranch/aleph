@@ -14,9 +14,10 @@ import type {
 } from '@aleph/shared'
 import { createBlock } from './block-edits.js'
 import { ensureTagContainer, getTagContainer } from './tag-blocks.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { positionAfterLast } from './positions.js'
 import { isTagBlock } from './tag-routing.js'
+import { now } from '@aleph/shared/clock'
 
 interface PlacementRow {
   id: string
@@ -39,7 +40,7 @@ function placementOf(ctx: Ctx, blockId: string, parentId: string): PlacementRow 
 export function addTagSlotRow(ctx: Ctx, tagBlockId: string, kind: TagContainerKind): AddedTagSlotRow {
   if (!isTagBlock(ctx, tagBlockId)) throw AppError.invalidInput('Not a tag.')
   const existing = getTagContainer(ctx, tagBlockId, kind)
-  const containerId = existing ?? ensureTagContainer(ctx, tagBlockId, kind, nowMs())
+  const containerId = existing ?? ensureTagContainer(ctx, tagBlockId, kind, now())
   const containerPlacementId = placementOf(ctx, containerId, tagBlockId).id
   const row: BlockWithPlacement = createBlock(ctx, '', null, containerId, positionAfterLast(ctx.db, containerId))
   return { containerId, containerPlacementId, containerCreated: existing === null, row }

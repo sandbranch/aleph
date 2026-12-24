@@ -1,5 +1,4 @@
 import SwiftUI
-import ImageIO
 
 /// A node page's cover: its picture across the top, as wide as the screen, 160
 /// points tall, cropped to the place the desktop kept for it
@@ -43,19 +42,12 @@ struct CoverBand: View {
 }
 
 nonisolated enum Cover {
-    /// The picture at `path` in the folder, drawn small enough for a band `pixels` across;
-    /// nil when the path leaves the folder, or the file is missing or no picture.
+    /// The picture at `path` in the folder, drawn small enough for a band `pixels` across,
+    /// by the loader a row's pictures use (`PictureLoader`); nil when the path leaves the
+    /// folder, or the file is missing or no picture.
     static func load(_ path: String, in folder: URL, pixels: CGFloat) async -> UIImage? {
-        await Task.detached(priority: .userInitiated) {
-            guard let url = fileURL(path, in: folder),
-                  let source = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-            let options: [CFString: Any] = [
-                kCGImageSourceCreateThumbnailFromImageAlways: true,
-                kCGImageSourceCreateThumbnailWithTransform: true,
-                kCGImageSourceThumbnailMaxPixelSize: max(pixels, 1),
-            ]
-            return CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary).map { UIImage(cgImage: $0) }
-        }.value
+        guard let url = fileURL(path, in: folder) else { return nil }
+        return await PictureLoader.shared.image(url, pixels: Int(max(pixels, 1).rounded(.up)))
     }
 
     /// How tall the picture draws at `width`: its own proportions, at least the band.

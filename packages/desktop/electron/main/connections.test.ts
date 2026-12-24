@@ -4,14 +4,17 @@
 // socket and the API take the token Settings shows and refuse any other or
 // none, running nothing, and a call they take runs its tool in the open
 // workspace, sends its step to every window's undo and records it in the
-// activity log (test audit ME4, MD14).
+// activity log (test audit ME4, MD14). Claude Desktop
+// (docs/plans/claude-desktop-setup.md): its row's states as the file and the
+// calls say them, a call as Claude making it connected, Aleph's own entry
+// mended at launch and after a new token, and a missing one never added back.
 
 import { createConnection, createServer, type Server } from 'node:net'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { SOURCE, WRITE } from '../../test-support/writer-workspace.js'
 import { openDatabase } from './db/index.js'
 import { loadWorkspace } from './org-sync/load.js'
@@ -20,6 +23,7 @@ import type { Ctx } from './services/context.js'
 import { runTool } from './services/connection-tools.js'
 import type { PreferenceStore } from './preferences.js'
 import { Connections, SOCKET_FILE, type ConnectionsDeps } from './connections.js'
+import { CONFIG_FILE } from './services/claude-desktop.js'
 import { present } from '@aleph/shared'
 
 let holder: Server | null = null
@@ -39,7 +43,7 @@ function freePort(): Promise<number> {
 }
 
 function fakePreferences(): PreferenceStore {
-  let prefs = { connections: { mcp: false, api: false, token: null as string | null } }
+  let prefs = { connections: { mcp: false, api: false, token: null as string | null, claudeDesktopEntry: null as string | null } }
   return {
     get: () => prefs,
     set: (patch: Partial<typeof prefs>) => {
@@ -48,14 +52,16 @@ function fakePreferences(): PreferenceStore {
   } as unknown as PreferenceStore
 }
 
-function make(deps: { appDataDir?: string; getCtx?: () => Ctx | null; windows?: ConnectionsDeps['windows'] } = {}): Connections {
+function make(deps: Partial<Pick<ConnectionsDeps, 'appDataDir' | 'getCtx' | 'windows' | 'preferences' | 'exePath' | 'claudeDesktopFolder'>> = {}): Connections {
   connections = new Connections({
     appDataDir: deps.appDataDir ?? '/nonexistent',
-    preferences: fakePreferences(),
+    preferences: deps.preferences ?? fakePreferences(),
     getCtx: deps.getCtx ?? (() => null),
     windows: deps.windows ?? (() => []),
-    exePath: '/aleph',
+    exePath: deps.exePath ?? '/aleph',
     scriptPath: '/aleph-mcp.cjs',
+    claudeDesktopFolder: deps.claudeDesktopFolder ?? null,
+    appName: 'Aleph',
   })
   return connections
 }
@@ -294,5 +300,116 @@ describe('a new token', () => {
     expect((await fetch(`${apiUrl}/tools`, bearer(token))).status).toBe(200)
     expect(await ask(socket, { id: 1, token: old, method: 'list' })).toEqual({ id: 1, error: REFUSED })
     expect((await ask(socket, { id: 2, token, method: 'list' })).result).toHaveLength(22)
+  })
+})
+
+describe('Claude Desktop', () => {
+  let dirs: string[] = []
+  afterEach(() => {
+    const made = dirs
+    dirs = []
+    for (const dir of made) {
+      // A folder a test made read-only is opened again so it can go.
+      if (existsSync(dir)) chmodSync(dir, 0o700)
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
+  /** Connections with its app data, and a stand-in for Claude Desktop's settings folder beside it, never the real one. */
+  function withClaude(opts: { claude?: boolean } = {}) {
+    const appDataDir = mkdtempSync(join(tmpdir(), 'aleph-conn-'))
+    const claude = mkdtempSync(join(tmpdir(), 'aleph-claude-'))
+    dirs.push(appDataDir, claude)
+    if (opts.claude === false) rmSync(claude, { recursive: true })
+    const preferences = fakePreferences()
+    const c = make({ appDataDir, claudeDesktopFolder: claude, preferences })
+    const file = join(claude, CONFIG_FILE)
+    const entry = () =>
+      (JSON.parse(readFileSync(file, 'utf8')) as { mcpServers: Record<string, { command: string; env: Record<string, string> }> }).mcpServers['aleph']
+    return { c, appDataDir, claude, preferences, file, entry, socket: join(appDataDir, SOCKET_FILE) }
+  }
+
+  const stateOf = (c: Connections) => c.state().claudeDesktop?.state
+
+  it('shows nothing where Claude Desktop’s settings folder isn’t, or where Aleph doesn’t look for it', () => {
+    expect(make().state().claudeDesktop).toBeNull()
+    expect(withClaude({ claude: false }).c.state().claudeDesktop).toBeNull()
+  })
+
+  it('is set up with one press, waits for Claude, is connected by a call as Claude, and is taken out again', async () => {
+    const { c, socket, entry, file } = withClaude()
+    const { token } = await c.set({ mcp: true })
+    expect(c.state().claudeDesktop).toEqual({ state: { kind: 'not-set-up' }, failed: null })
+    expect(c.setUpClaudeDesktop().claudeDesktop).toEqual({ state: { kind: 'waiting' }, failed: null })
+    // The entry is the lines Settings shows to copy.
+    expect(entry()).toEqual((JSON.parse(c.state().mcpConfig) as { mcpServers: { aleph: unknown } }).mcpServers.aleph)
+
+    // A call from another app, or with a token that isn't Aleph's, says nothing of Claude.
+    await ask(socket, { id: 1, token, app: 'Cursor', method: 'list' })
+    await ask(socket, { id: 2, token: 'not-the-token', app: 'Claude', method: 'list' })
+    expect(stateOf(c)).toEqual({ kind: 'waiting' })
+    const before = Date.now()
+    await ask(socket, { id: 3, token, app: 'Claude', method: 'guide' })
+    const connected = stateOf(c)
+    expect(connected?.kind).toBe('connected')
+    expect(connected?.kind === 'connected' && connected.at >= before).toBe(true)
+
+    // The switch turned off leaves the entry, and the row's Remove with it.
+    const written = readFileSync(file, 'utf8')
+    expect((await c.set({ mcp: false })).claudeDesktop?.state.kind).toBe('connected')
+    expect(readFileSync(file, 'utf8')).toBe(written)
+
+    expect(c.removeFromClaudeDesktop().claudeDesktop).toEqual({ state: { kind: 'not-set-up' }, failed: null })
+    expect(entry()).toBeUndefined()
+  })
+
+  it('says set up after Aleph opens again until Claude calls, and out of date, taken out or unreadable as the file says', async () => {
+    const first = withClaude()
+    const { token } = await first.c.set({ mcp: true })
+    first.c.setUpClaudeDesktop()
+    first.c.stop()
+    const again = make({ appDataDir: first.appDataDir, claudeDesktopFolder: first.claude, preferences: first.preferences })
+    expect(stateOf(again)).toEqual({ kind: 'set-up' })
+
+    const entry = present(first.entry())
+    writeFileSync(first.file, JSON.stringify({ mcpServers: { aleph: { ...entry, env: { ...entry.env, ALEPH_TOKEN: `${token}0` } } } }))
+    expect(stateOf(again)).toEqual({ kind: 'out-of-date' })
+    writeFileSync(first.file, JSON.stringify({ mcpServers: {} }))
+    expect(stateOf(again)).toEqual({ kind: 'taken-out' })
+    writeFileSync(first.file, '{ "mcpServers": ')
+    expect(stateOf(again)).toEqual({ kind: 'unreadable', problem: 'not-json' })
+  })
+
+  it('mends its own entry after a new token and at launch, and never adds back one that was taken out', async () => {
+    const { c, appDataDir, claude, preferences, file, entry } = withClaude()
+    await c.set({ mcp: true })
+    c.setUpClaudeDesktop()
+    const { token } = c.newToken()
+    expect(entry()?.env['ALEPH_TOKEN']).toBe(token)
+    expect(stateOf(c)).toEqual({ kind: 'waiting' })
+    c.stop()
+
+    // The app moved: the next launch rewrites the command, and Claude has to restart.
+    const moved = make({ appDataDir, claudeDesktopFolder: claude, preferences, exePath: '/Applications/Aleph 2.app/Contents/MacOS/Aleph' })
+    expect(stateOf(moved)).toEqual({ kind: 'out-of-date' })
+    moved.mendClaudeDesktop()
+    expect(entry()?.command).toBe('/Applications/Aleph 2.app/Contents/MacOS/Aleph')
+    expect(stateOf(moved)).toEqual({ kind: 'waiting' })
+
+    writeFileSync(file, '{\n  "mcpServers": {}\n}\n')
+    moved.mendClaudeDesktop()
+    moved.newToken()
+    expect(readFileSync(file, 'utf8')).toBe('{\n  "mcpServers": {}\n}\n')
+    expect(stateOf(moved)).toEqual({ kind: 'taken-out' })
+  })
+
+  it('says the write failed when the system refuses it, and writes nothing', async () => {
+    const { c, claude } = withClaude()
+    await c.set({ mcp: true })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    chmodSync(claude, 0o500)
+    expect(c.setUpClaudeDesktop().claudeDesktop).toEqual({ state: { kind: 'not-set-up' }, failed: 'refused' })
+    expect(c.state().claudeDesktop).toEqual({ state: { kind: 'not-set-up' }, failed: null })
+    warn.mockRestore()
   })
 })

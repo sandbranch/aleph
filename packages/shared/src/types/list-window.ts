@@ -66,9 +66,13 @@ export interface ChildrenWindowRead {
   count: number
   orphansOnly?: boolean
   /**
-   * The filtered list the rows show under (docs/plans/view-filter.md): only
-   * the rows its filter matches and their parents up to it, the rest left
-   * out as `hidden`.
+   * The list the rows show under on screen (docs/plans/view-filter.md): the
+   * list's own, or the filtered list above it. The read takes the list's own
+   * filter where it has one, else this list's: only the rows the filter
+   * matches and their parents up to it, the rest left out as `hidden`. A
+   * read that names none takes no filter (a count, a day's rows, an embed).
+   * The main process decides from the views, so a filter set or cleared
+   * changes no read (U4, drift 5).
    */
   within?: string
 }

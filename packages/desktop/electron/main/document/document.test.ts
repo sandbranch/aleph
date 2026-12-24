@@ -21,11 +21,11 @@
 // reader-columns' first two cases (step 12).
 
 import { describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
-import { DAYS_BLOCK_ID, bucketOf, hostTimeZone, present } from '@aleph/shared'
+import { DAYS_BLOCK_ID, LIBRARY_BLOCK_ID, bucketOf, hostTimeZone, present } from '@aleph/shared'
 import { openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
 import { renderWorkspace } from '../org-sync/sync.js'
@@ -41,11 +41,20 @@ import { settleLabels } from '../services/labels.js'
 import { setTagChildTag } from '../services/tag-children.js'
 import { fieldRowId } from '../services/tag-fields.js'
 import { restoreBlock, trashBlock } from '../services/trash.js'
+import { TrashHeldWatch } from '../services/trash-held.js'
 import { WorkspaceDocument } from './document.js'
 import { DocumentFolder } from './folder.js'
 import { DocumentReader } from './reader.js'
 import { loro, wasmBytes } from './loro.js'
 import { addBucket, differences, documentState, indexState, layoutOps, type State } from './test-support.js'
+
+/** The workspace folder in `root`, holding `home.org`: no write lands in one that doesn't (#1694). */
+function workspaceIn(root: string): string {
+  const folder = join(root, 'folder')
+  mkdirSync(folder, { recursive: true })
+  writeFileSync(join(folder, 'home.org'), '')
+  return folder
+}
 
 interface Session {
   ctx: Ctx
@@ -64,10 +73,10 @@ async function withDocument(fn: (s: Session) => void | Promise<void>, source = S
   let doc: WorkspaceDocument | null = null
   try {
     loadWorkspace(db, source === SOURCE ? throughFolder(source, zone) : source, { zone })
-    doc = new WorkspaceDocument(db, { dir: join(root, 'index'), folder: join(root, 'folder'), zone, later: () => {}, now: () => clock.now })
+    doc = new WorkspaceDocument(db, { dir: join(root, 'index'), folder: workspaceIn(root), zone, later: () => {}, now: () => clock.now })
     doc.open()
     doc.settle()
-    await fn({ ctx: { db, requestOrgSync: () => {} }, doc, folder: join(root, 'folder'), dir: join(root, 'index'), clock })
+    await fn({ ctx: { db, requestOrgSync: () => {} }, doc, folder: workspaceIn(root), dir: join(root, 'index'), clock })
   } finally {
     doc?.close()
     db.close()
@@ -84,7 +93,7 @@ function seedOfSaved(db: Database): State {
   const fresh = openDatabase(join(root, 'index'))
   try {
     loadWorkspace(fresh, out.text, { zone, trash })
-    const doc = new WorkspaceDocument(fresh, { dir: join(root, 'index'), folder: join(root, 'folder'), zone, later: () => {} })
+    const doc = new WorkspaceDocument(fresh, { dir: join(root, 'index'), folder: workspaceIn(root), zone, later: () => {} })
     doc.open()
     doc.settle()
     const state = documentState(doc.store)
@@ -106,6 +115,8 @@ function outboxBuckets(doc: WorkspaceDocument): number[] {
 const SEEDS = Number(process.env['DOCUMENT_SEEDS'] ?? 1)
 const STEPS = Number(process.env['DOCUMENT_STEPS'] ?? 400)
 const LOAD_SEEDS = Number(process.env['DOCUMENT_LOAD_SEEDS'] ?? 6)
+// A walk's timeout grows with its steps: today's at the default 400, and room on a slow Mac past it.
+const walkTimeout = (floor: number, msPerStep: number) => Math.max(floor, STEPS * msPerStep)
 
 /**
  * The writer's cases that reach a state a load of the files builds
@@ -116,14 +127,10 @@ const SEED_STOPS: ReadonlyArray<[caseStart: string, step: string]> = [
   // A row whose whole text is one link is the file's placement line: it loads as a place of its node.
   ['after rows Aleph takes away for good', 'a row of one link'],
   ['after a trail kept', 'the Keep undone'],
-  // A value's block linked from elsewhere is written as a link, and loads back from that link's label.
-  ['after values, and a value written as its own line', 'the own-line value linked to'],
   // The row typed into a tag's Fields is trashed once the field replaces it, with no place left: the index and the document keep its trash entry, the files leave it out.
   ['after a field bound by a typed row', 'the typed row bound to a new field'],
   // The plain copy a dissolve made of a value stays in the trash, with no place, for a redo: the files leave it out.
   ['after a Library row named by a value', 'brought back'],
-  // The copy Keep it where it is made at a row's other place stands in the trash, with no place, for a redo: the files leave it out.
-  ['after a tagged Library row with two places dissolved', 'brought back: each place holds the node and its tag'],
 ]
 
 // A node many values name, shaped as `value-labels.test.ts`'s `phaseSource`:
@@ -145,6 +152,28 @@ function phaseSource(holders: number, line: (n: number) => string): string {
     rows +
     `** Properties\n${drawer('00000000-0000-0000-0000-000000000005')}` +
     `*** stage\n${drawer(STAGE, ':TYPE: free\n')}`
+  )
+}
+
+// Backlog #92: a value's node placed under a row by a line typed outside Aleph.
+const PLACED_FILM = 'd0c92000-0000-4000-a000-000000000001'
+const PLACED_VALUE = 'd0c92000-0000-4000-a000-000000000002'
+const PLACED_LIST = 'd0c92000-0000-4000-a000-000000000003'
+const PLACED_SUMMARY = 'd0c92000-0000-4000-a000-000000000004'
+
+function valuePlacedSource(): string {
+  const drawer = (id: string) => `:PROPERTIES:\n:ID: ${id}\n:CREATED: [2026-01-05 Mon 10:00]\n:END:\n`
+  return (
+    `* Root\n${drawer('00000000-0000-0000-0000-000000000001')}` +
+    `** Home\n${drawer('00000000-0000-0000-0000-000000000008')}` +
+    `*** A film\n${drawer(PLACED_FILM)}` +
+    '**** Properties\n:PROPERTIES:\n:KIND: properties\n:END:\n' +
+    `***** [[id:${PLACED_SUMMARY}][summary]]\n` +
+    `****** A slow first act\n${drawer(PLACED_VALUE)}` +
+    `*** A list\n${drawer(PLACED_LIST)}` +
+    `**** [[id:${PLACED_VALUE}]]\n` +
+    `** Properties\n${drawer('00000000-0000-0000-0000-000000000005')}` +
+    `*** summary\n${drawer(PLACED_SUMMARY)}`
   )
 }
 
@@ -176,7 +205,7 @@ describe('the document (EA13a)', () => {
         expect(differences(documentState(doc.store), indexState(ctx.db)), `step ${at.n}`).toEqual([])
       }
     })
-  }, 300_000)
+  }, walkTimeout(300_000, 750))
 
   // A load of the files a writer saved reads as its index, in the
   // document's form, wherever a walk of the app's gestures leaves it: what
@@ -184,33 +213,43 @@ describe('the document (EA13a)', () => {
   // changed past the base (EA13d, question 10).
   it.each(Array.from({ length: LOAD_SEEDS }, (_, i) => i))('a load of the files a walk saved reads as the index that saved them (seed %i)', async seed => {
     await withDocument(async ({ ctx }) => {
-      const zone = hostTimeZone()
-      const walk = walkOps(ctx, seeded(0x10ad + seed), { calendar: false })
-      const { at, pick } = walk
-      const ops = [...walk.ops, ...layoutOps(ctx, walk)]
-      for (at.n = 0; at.n < STEPS; at.n++) {
-        try {
-          pick(ops)()
-        } catch {
-          // A refused operation changes nothing.
+      // A session settles the rows the trash holds after each write, before its save.
+      const trashHeld = new TrashHeldWatch(ctx.db)
+      trashHeld.install()
+      ctx.requestOrgSync = () => {
+        trashHeld.settle()
+      }
+      try {
+        const zone = hostTimeZone()
+        const walk = walkOps(ctx, seeded(0x10ad + seed), { calendar: false })
+        const { at, pick } = walk
+        const ops = [...walk.ops, ...layoutOps(ctx, walk)]
+        for (at.n = 0; at.n < STEPS; at.n++) {
+          try {
+            pick(ops)()
+          } catch {
+            // A refused operation changes nothing.
+          }
+          if (at.n % 10 !== 9) continue
+          await new Promise(resolve => setImmediate(resolve))
+          const saved = renderWorkspace(ctx.db)
+          const root = mkdtempSync(join(tmpdir(), 'aleph-document-load-'))
+          const loaded = openDatabase(join(root, 'index'))
+          try {
+            loadWorkspace(loaded, saved.text, { zone, trash: renderTrash(ctx.db, saved.written).text })
+            // The folder's `.aleph/` copies load apart from the files.
+            const apart = (lines: string[]) => lines.filter(l => !/^settings (graph_node_positions|asset_widths|cover_positions|workspace_settings):/.test(l))
+            expect(apart(differences(indexState(loaded), indexState(ctx.db))), `step ${at.n}`).toEqual([])
+          } finally {
+            loaded.close()
+            rmSync(root, { recursive: true, force: true })
+          }
         }
-        if (at.n % 10 !== 9) continue
-        await new Promise(resolve => setImmediate(resolve))
-        const saved = renderWorkspace(ctx.db)
-        const root = mkdtempSync(join(tmpdir(), 'aleph-document-load-'))
-        const loaded = openDatabase(join(root, 'index'))
-        try {
-          loadWorkspace(loaded, saved.text, { zone, trash: renderTrash(ctx.db, saved.written).text })
-          // The folder's `.aleph/` copies load apart from the files.
-          const apart = (lines: string[]) => lines.filter(l => !/^settings (graph_node_positions|asset_widths|cover_positions|workspace_settings):/.test(l))
-          expect(apart(differences(indexState(loaded), indexState(ctx.db))), `step ${at.n}`).toEqual([])
-        } finally {
-          loaded.close()
-          rmSync(root, { recursive: true, force: true })
-        }
+      } finally {
+        trashHeld.uninstall()
       }
     })
-  }, 120_000)
+  }, walkTimeout(120_000, 300))
 
   it.each(SCENARIOS)('after the writer\'s case %s, holds what the index holds, and what a seed of the saved files holds', async (name, run) => {
     // The seed holds until a case reaches what a load of the files builds
@@ -410,7 +449,7 @@ ${drawer('edd05a71-2e21-4e1b-bea3-fac525627256', ':TYPE: free\n:MULTI: false\n')
         loadWorkspace(db, source, { zone, now })
         expect(db.prepare('SELECT count(*) FROM placements WHERE block_id = ? OR parent_id = ?').pluck().get(VALUE, VALUE)).toBe(0)
         expect(new DocumentReader(db).block(VALUE)?.own['text']).toBe('varejo')
-        const doc = new WorkspaceDocument(db, { dir: join(root, 'index'), folder: join(root, 'folder'), zone, later: () => {}, now: () => now })
+        const doc = new WorkspaceDocument(db, { dir: join(root, 'index'), folder: workspaceIn(root), zone, later: () => {}, now: () => now })
         doc.open()
         doc.settle()
         states.push(documentState(doc.store))
@@ -501,7 +540,7 @@ ${drawer('edd05a71-2e21-4e1b-bea3-fac525627256', ':TYPE: free\n:MULTI: false\n')
       loadWorkspace(db, phaseSource(99, () => ''), { zone })
       doc = new WorkspaceDocument(db, {
         dir: join(root, 'index'),
-        folder: join(root, 'folder'),
+        folder: workspaceIn(root),
         zone,
         later: fn => void ticks.push(fn),
         now: () => Date.UTC(2026, 10, 5, 12),
@@ -595,5 +634,51 @@ describe("the reader's calendar", () => {
       db.close()
       rmSync(dir, { recursive: true, force: true })
     }
+  })
+
+  // Backlog #1861: a row that goes to the trash, or comes back, keeps its
+  // links in the index, so no link changes. The day its link alone held is
+  // left out of the files meanwhile, and the document follows.
+  it('leaves out a day a link alone holds while the row that links to it is in the trash, and keeps it once the row is back (#1861)', async () => {
+    const { createBlock } = await import('../services/block-edits.js')
+    const { getOrCreateDate } = await import('../services/calendar-dates.js')
+    const HOME = '00000000-0000-0000-0000-000000000008'
+    await withDocument(({ ctx, doc }) => {
+      const step = (name: string, write: () => void) => {
+        write()
+        doc.changed()
+        doc.settle()
+        expect(differences(documentState(doc.store), indexState(ctx.db)), name).toEqual([])
+      }
+      let day = ''
+      let row = ''
+      step('an empty day made', () => {
+        day = getOrCreateDate(ctx, 2026, 10, 3).dayId
+      })
+      expect(documentState(doc.store).blocks[day], 'an empty day is left out').toBeUndefined()
+      step('a row linking to it', () => {
+        row = createBlock(ctx, `See [[id:${day}][that day]]`, null, HOME, 'zz').block.id
+      })
+      expect(documentState(doc.store).blocks[day], 'the link holds the day').toBeDefined()
+      step('the row trashed', () => {
+        trashBlock(ctx, row)
+      })
+      expect(documentState(doc.store).blocks[day], 'a link from the trash holds nothing').toBeUndefined()
+      step('the row restored', () => {
+        restoreBlock(ctx, row)
+      })
+      expect(documentState(doc.store).blocks[day], 'the link holds the day again').toBeDefined()
+    })
+  })
+
+  it('a value’s node placed under a row by a line typed outside Aleph: holds what the index holds, and what a seed of the saved files holds (backlog #92)', async () => {
+    await withDocument(({ ctx, doc }) => {
+      expect(ctx.db.prepare('SELECT parent_id FROM placements WHERE block_id = ? ORDER BY parent_id').pluck().all(PLACED_VALUE)).toEqual([LIBRARY_BLOCK_ID, PLACED_LIST])
+      expect(differences(documentState(doc.store), indexState(ctx.db))).toEqual([])
+    }, valuePlacedSource())
+    // The files Aleph saves next: the anchors a load makes carry their stamps there, as SOURCE's do.
+    await withDocument(({ doc, ctx }) => {
+      expect(differences(seedOfSaved(ctx.db), documentState(doc.store))).toEqual([])
+    }, throughFolder(valuePlacedSource(), hostTimeZone()))
   })
 })

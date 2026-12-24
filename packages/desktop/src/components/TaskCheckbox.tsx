@@ -4,13 +4,16 @@
 // never a row of its own.
 
 import type { TaskState } from '@aleph/shared'
+import { useLayoutEffect, useRef } from 'react'
 import { Icon } from './Icon.js'
+import { fadeInIfMade } from '../lib/box-made.js'
 
 export function TaskCheckbox({
   state,
   onToggle,
   label,
   className,
+  blockId,
 }: {
   state: TaskState
   onToggle: () => void
@@ -18,10 +21,18 @@ export function TaskCheckbox({
   label?: string
   /** A place's own margins, in place of the row's. */
   className?: string
+  /** The block it is the box of, where it renders one: a box a gesture just made fades in (lib/box-made.ts). */
+  blockId?: string
 }) {
   const done = state === 'done'
+  const ref = useRef<HTMLButtonElement>(null)
+  // A box your gesture just made fades in as it mounts (U4 item C).
+  useLayoutEffect(() => {
+    if (blockId !== undefined && ref.current !== null) fadeInIfMade(ref.current, blockId)
+  }, [blockId])
   return (
     <button
+      ref={ref}
       type="button"
       role="checkbox"
       aria-checked={done}

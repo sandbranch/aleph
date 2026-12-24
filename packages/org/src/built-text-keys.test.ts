@@ -114,7 +114,7 @@ describe('the drawer keys of built text', () => {
   it('hashes a heading without the spaces it ends in, so tags Emacs realigns read as the same heading', () => {
     // Emacs puts a heading's tags at its column (`org-tags-column`), and the spaces before them are read as text.
     const realigned = rowOf(`* ${BUILT}${' '.repeat(40)}:meeting:\n:PROPERTIES:\n:ID: ${ROW}\n:TEXT: Kickoff\n:BUILT: ${headingHash(BUILT)}\n:END:\n`)
-    expect(realigned.content).not.toBe(BUILT)
+    expect(realigned.content).toBe(BUILT)
     expect(headingHash(realigned.content)).toBe(realigned.builtHash)
     expect(headingHash(`${BUILT} `)).toBe(headingHash(BUILT))
     expect(headingHash(` ${BUILT}`)).not.toBe(headingHash(BUILT))

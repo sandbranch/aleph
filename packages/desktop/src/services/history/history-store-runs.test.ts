@@ -63,6 +63,61 @@ describe('a rename’s typing', () => {
   })
 })
 
+// A step that ends an edit the typing was part of (backlog #1928): a link typed
+// over a value rebinds it when the cell is left, and one undo takes the rebind
+// and the typing since the cell was entered.
+describe('the typing a step ends', () => {
+  const texts = () => called('updateBlock').map((c) => [c.args[0], c.args[1]])
+
+  it('joins it from the run that began on the text given, the typing first, so the undo takes the step back before it', async () => {
+    historyStore.record('typing', [update('other', '1', '2')], 'other')
+    historyStore.record('typing', [update('cell', 'a', 'b')], 'cell')
+    historyStore.record('typing', [update('cell', 'b', '')], 'cell')
+    historyStore.record('typing', [update('cell', '', 'c')], 'cell')
+    historyStore.record('rebind', [update('holder', 'x', 'y')], null)
+    historyStore.joinTyping('cell', 'b')
+    await historyStore.undo()
+    expect(texts()).toEqual([
+      ['holder', 'x'],
+      ['cell', ''],
+      ['cell', 'b'],
+    ])
+    calls.length = 0
+    await historyStore.undo()
+    await historyStore.undo()
+    expect(texts()).toEqual([
+      ['cell', 'a'],
+      ['other', '1'],
+    ])
+  })
+
+  it('with no text given joins all of the block’s typing on top, and stops at a step that is no typing', async () => {
+    historyStore.record('move', [update('cell', '0', 'a')], 'cell')
+    historyStore.record('typing', [update('cell', 'a', 'b')], 'cell')
+    historyStore.record('typing', [update('cell', 'b', 'c')], 'cell')
+    historyStore.record('rebind', [update('holder', 'x', 'y')], null)
+    historyStore.joinTyping('cell', null)
+    await historyStore.undo()
+    expect(texts()).toEqual([
+      ['holder', 'x'],
+      ['cell', 'b'],
+      ['cell', 'a'],
+    ])
+    calls.length = 0
+    await historyStore.undo()
+    expect(texts()).toEqual([['cell', '0']])
+  })
+
+  it('stops at another block’s typing, and leaves a step alone with nothing to join', async () => {
+    historyStore.record('typing', [update('cell', 'a', 'b')], 'cell')
+    historyStore.record('typing', [update('other', '1', '2')], 'other')
+    historyStore.record('rebind', [update('holder', 'x', 'y')], null)
+    historyStore.joinTyping('cell', null)
+    await historyStore.undo()
+    expect(texts()).toEqual([['holder', 'x']])
+  })
+})
+
 describe('the labels a rename moved', () => {
   it('join the newest step that wrote the node’s text to the name they followed, and an undo relabels them', async () => {
     historyStore.record('typing', [update('n', 'Ana', 'Ana Lima')], 'n')

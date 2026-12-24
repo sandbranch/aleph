@@ -100,7 +100,7 @@ const SOURCE =
  * - then those it holds a row of that no tag binds, in the rows' order.
  */
 const OWN_DEFS =
-  'WITH RECURSIVE t(n, name) AS (SELECT row_number() OVER (ORDER BY created_at, rowid), tag FROM block_tags WHERE block_id = @node), ' +
+  'WITH RECURSIVE t(n, name) AS (SELECT row_number() OVER (ORDER BY tag), tag FROM block_tags WHERE block_id = @node), ' +
   "walk(n, id, depth, key, path) AS (SELECT t.n, l.tag_id, 0, '', '/' || l.tag_id || '/' FROM t JOIN tag_lineage l ON l.tag = t.name AND l.depth = 0 " +
   "UNION ALL SELECT w.n, e.parent_id, w.depth + 1, w.key || printf('%08d', e.position), w.path || e.parent_id || '/' " +
   'FROM walk w JOIN tag_extends e ON e.tag_id = w.id JOIN tag_lineage l ON l.tag_id = e.parent_id AND l.ancestor_id = e.parent_id ' +
@@ -130,7 +130,7 @@ const ROWS_ABOVE =
   `AND (p.position < ? OR (p.position = ? AND p.rowid < ?)) ORDER BY p.position DESC, p.rowid DESC LIMIT ${String(ROWS)}`
 
 /** The rows' tags and their own properties, in one statement each, in the order a node's Properties list them. */
-const ROWS_TAGS = 'SELECT block_id, tag FROM block_tags WHERE block_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid'
+const ROWS_TAGS = 'SELECT block_id, tag FROM block_tags WHERE block_id IN (SELECT value FROM json_each(?)) ORDER BY tag'
 const ROWS_DEFS =
   'SELECT block_id, property_id FROM block_properties WHERE block_id IN (SELECT value FROM json_each(?)) AND property_id IS NOT NULL ORDER BY created_at, rowid'
 

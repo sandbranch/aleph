@@ -9,7 +9,7 @@ interface DisclosureToggleProps {
 
 export function DisclosureToggle({ expanded, onToggle, label, count }: DisclosureToggleProps) {
   return (
-    <button className={expanded ? 'disclosure-toggle is-expanded' : 'disclosure-toggle'} onClick={onToggle}>
+    <button className={expanded ? 'disclosure-toggle is-expanded' : 'disclosure-toggle'} aria-expanded={expanded} onClick={onToggle}>
       <Icon name="chevron_right" size={12} className="disclosure-toggle-icon" />
       <span className="disclosure-toggle-label">{label}</span>
       {count !== undefined && (

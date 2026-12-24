@@ -1,6 +1,7 @@
 // The shapes a reload passes between its parts (split of reload.ts, docs/plans/split-reload.md, seam 1): the texts it takes, what it
 // returns, the plan it hands back, the files it read, and the version it reads of each text.
 import type { OrgBlock } from '@aleph/org'
+import type { TrashUnlinked, TrashValueFrom } from '@aleph/shared'
 import type { IndexFiles } from './file-scope.js'
 import type { DefinitionHeading, LoadOptions, TagBindings, TreeBlock, TreeStep } from './load.js'
 
@@ -116,6 +117,10 @@ export interface Entry {
 export interface Read {
   blocks: OrgBlock[]
   trashed: Map<string, number>
+  /** What a Delete everywhere made plain, by entry, as the trash file holds it (docs/plans/restore-puts-links-back.md). */
+  unlinked: Map<string, TrashUnlinked>
+  /** The row and the field a value's entry left, by entry, as the trash file holds it. */
+  from: Map<string, TrashValueFrom>
   definitions: DefinitionHeading[]
   bindings: TagBindings
   tree: TreeStep[]

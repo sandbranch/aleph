@@ -191,6 +191,14 @@ export interface Decoration {
    */
   placeFixed?: boolean
   /**
+   * The row is a piece of the workspace's frame that no delete takes: a year
+   * or a month of the Calendar, which holds its days (#1871). Its menu's
+   * Delete is off, and a selection holding it takes no Delete and no cut: the
+   * key rings. The main process refuses such a delete too
+   * (`assertFramePlaceStays`). Absent everywhere else, a day included.
+   */
+  frame?: boolean
+  /**
    * The row stands in the sidebar's lists, Pinned and Recent (R4,
    * docs/plans/r4-pinned-rows.md): its name alone on one line, cut with an
    * ellipsis, a press on it opening the node, and its bullet in its tags'
@@ -370,8 +378,9 @@ export function defaultsFor(role: BlockRole): Decoration {
       return rowOf({ bullet: 'calendar-readonly' })
     // A year, a month or a day stays at its date: no drag, no Tab, no move
     // (#1334). The main process refuses such a move too (`assertCalendarStays`).
+    // A year or a month also stays: it holds its days (#1871).
     case 'calendar':
-      return rowOf({ bullet: 'calendar-readonly', draggable: false, structural: false, placeFixed: true })
+      return rowOf({ bullet: 'calendar-readonly', draggable: false, structural: false, placeFixed: true, ...(role.depth === 'day' ? {} : { frame: true }) })
     // Same as the calendar case: what an anchor does today, not what it was
     // hoped to do. An anchor cannot be tagged, so the properties slot is
     // empty in practice — but that is the data saying so, not this table.

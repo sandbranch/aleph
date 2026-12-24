@@ -32,7 +32,7 @@ function withCtx<T>(fn: (ctx: Ctx) => T): T {
   const dir = mkdtempSync(join(tmpdir(), 'aleph-sidebar-'))
   try {
     const db = openDatabase(dir)
-    const prefs: Preferences = { recordActivity: true, keymap: {}, connections: { mcp: false, api: false, token: null }, places: { on: false, precision: 'neighbourhood' }, map: { detail: 'unasked', world: 'unasked' }, features: { graph: true, map: true }, updates: { auto: true } }
+    const prefs: Preferences = { recordActivity: true, keymap: {}, connections: { mcp: false, api: false, token: null, claudeDesktopEntry: null }, places: { on: false, precision: 'neighbourhood' }, map: { detail: 'unasked', world: 'unasked' }, features: { graph: true, map: true }, updates: { auto: true } }
     const preferences: PreferenceStore = { get: () => prefs, set: () => {} }
     const activity = createActivityLog(openActivityDb(dir), { preferences })
     try {

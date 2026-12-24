@@ -62,9 +62,10 @@ interface OutlinerContextValue {
   focusPrev: (at?: RowLanding) => void
   focusNext: (at?: RowLanding) => void
   // The row `focusPrev` / `focusNext` would land on, without moving: null
-  // when there is none.
-  peekPrev: () => HTMLDivElement | null
-  peekNext: () => HTMLDivElement | null
+  // when there is none. From `from` where it is given, an element of a row
+  // the focus may not be in (the row a menu's Delete takes, #1951).
+  peekPrev: (from?: Element) => HTMLDivElement | null
+  peekNext: (from?: Element) => HTMLDivElement | null
   // Land at the end of the nearest row of `blockId` above `from`, in document
   // order: the row whose Properties hold `from`. The required-field prompt's
   // Escape uses it (Stage 6). A row's editor, a clone's pill and a hoisted
@@ -166,10 +167,10 @@ function rowIndexOf(focusables: HTMLDivElement[], blockId: string): number {
  * usually on a row; it can also be on something in the outline that is not
  * one — the + row of a field whose last value was just removed — and then its
  * neighbours are the rows around it in document order. Null when focus is
- * outside the outline.
+ * outside the outline. `active` stands for the focus where a caller names
+ * another element: a row's own element, whose first stop is its own.
  */
-function rowsAround(container: HTMLElement, focusables: HTMLDivElement[]): { prev: number; next: number } | null {
-  const active = document.activeElement
+function rowsAround(container: HTMLElement, focusables: HTMLDivElement[], active: Element | null = document.activeElement): { prev: number; next: number } | null {
   if (!active || !container.contains(active)) return null
   const at = focusables.findIndex((el) => el === active || el.contains(active))
   if (at >= 0) return { prev: at - 1, next: at + 1 }
@@ -349,10 +350,10 @@ export function OutlinerProvider({
   }
 
   const neighbour = useCallback(
-    (side: 'prev' | 'next'): HTMLDivElement | null => {
+    (side: 'prev' | 'next', from?: Element): HTMLDivElement | null => {
       if (!containerRef.current) return null
       const focusables = rows.focusables() as HTMLDivElement[]
-      const around = rowsAround(containerRef.current, focusables)
+      const around = rowsAround(containerRef.current, focusables, from)
       return (around ? focusables[around[side]] : undefined) ?? null
     },
     [containerRef, rows],
@@ -376,8 +377,8 @@ export function OutlinerProvider({
     [neighbour],
   )
 
-  const peekPrev = useCallback(() => neighbour('prev'), [neighbour])
-  const peekNext = useCallback(() => neighbour('next'), [neighbour])
+  const peekPrev = useCallback((from?: Element) => neighbour('prev', from), [neighbour])
+  const peekNext = useCallback((from?: Element) => neighbour('next', from), [neighbour])
 
   const focusRowBefore = useCallback(
     (blockId: string, from: Element) => {

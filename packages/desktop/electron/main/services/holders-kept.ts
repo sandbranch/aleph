@@ -21,14 +21,14 @@
 // `holders-kept.test.ts` holds each kept list to a whole read after every
 // write of the writer's walk, with its sort answered at once and late.
 
-import { LIST_FIRST_WINDOW, type ChangeSet, present } from '@aleph/shared'
+import { LIST_FIRST_WINDOW, type ChangeSet, editedIds, present } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import type { Ctx, HolderEntry, HoldersPort } from './context.js'
 import { compareHolders, holdersAmong, readHolders } from './holders.js'
 import { KeptEntries, type KeptBuild, type KeptList } from './kept-entries.js'
 
 /** What a change set names that a kept list of holders reads. */
-export type HolderChanges = Pick<ChangeSet, 'blocks' | 'tags' | 'fields' | 'places' | 'refs' | 'globals' | 'all'>
+export type HolderChanges = Pick<ChangeSet, 'blocks' | 'edited' | 'tags' | 'fields' | 'places' | 'refs' | 'globals' | 'all'>
 
 /** A node's holders in References' order, as columns: what the search thread answers, sent between threads. */
 export interface HolderColumns {
@@ -92,9 +92,10 @@ export class HolderKeeper extends KeptEntries<'holder', HolderEntry, HolderColum
       this.dropAll()
       return
     }
-    const touched = new Set<string>([...changes.blocks, ...changes.fields, ...changes.tags, ...changes.places])
+    // An edited time that moved alone may reorder holders, as References orders them (#1910).
+    const touched = new Set<string>([...changes.blocks, ...editedIds(changes), ...changes.fields, ...changes.tags, ...changes.places])
     if (followers.length > 0) {
-      const own = new Set<string>([...changes.blocks, ...changes.tags, ...changes.places])
+      const own = new Set<string>([...changes.blocks, ...editedIds(changes), ...changes.tags, ...changes.places])
       for (const id of followers) if (!own.has(id)) touched.delete(id)
     }
     // A value block that comes to mention the node, or stops: its holders

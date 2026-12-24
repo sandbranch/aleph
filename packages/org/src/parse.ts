@@ -41,9 +41,9 @@ import { normalizeNote, unescapeNoteLine } from './note.js'
 import { isSrcEnd, readSrcBegin, readSrcLine } from './src-block.js'
 import { isQuoteBegin, isQuoteEnd, joinQuoteLines } from './quote-block.js'
 import { createdOfId, parseCreatedValue, parseOrgLocalTimestamp } from './timestamp.js'
-import { plainOrgBlock, RESERVED_KEYS, type OrgBlock } from './types.js'
+import { plainOrgBlock, PROPERTIES_KIND, RESERVED_KEYS, type OrgBlock } from './types.js'
 import { foldPropertiesOutlines } from './properties-outline.js'
-import { CODE_KIND, present, QUOTE_KIND } from '@aleph/shared'
+import { CODE_KIND, present, QUOTE_KIND, unescapeOrgLabel } from '@aleph/shared'
 import { scanHeadings } from './cut.js'
 
 /**
@@ -228,7 +228,7 @@ const TEXT_KEYS: Readonly<Record<string, TextKey>> = {
 const words = (v: string): string[] => v.trim().split(/\s+/u).filter(x => x.length > 0)
 
 /** The other drawer keys: each reads its value its own way. */
-const DRAWER_READERS: Readonly<Record<string, (cur: OrgBlock, v: string, zone: string) => void>> = {
+const DRAWER_READERS: Readonly<Record<string, (cur: OrgBlock, v: string, zone: string, whole: string) => void>> = {
   ':ID:': (cur, v) => { cur.id = v.trim() },
   ':CREATED:': (cur, v, zone) => { cur.createdAt = parseCreatedValue(v, zone) },
   ':UPDATED:': (cur, v, zone) => { cur.updatedAt = parseCreatedValue(v, zone) },
@@ -239,6 +239,19 @@ const DRAWER_READERS: Readonly<Record<string, (cur: OrgBlock, v: string, zone: s
   // A place it held, the trash file's too.
   ':TRASHED_FROM:': (cur, v) => { cur.trashedFrom.push(v.trim()) },
   ':TRASHED_FROM+:': (cur, v) => { cur.trashedFrom.push(v.trim()) },
+  // What a Delete everywhere made plain, the trash file's too
+  // (docs/plans/restore-puts-links-back.md): a row's text is kept whole, the
+  // spaces it ends in included, so the line is read before its end is
+  // trimmed, and only the one space after the key goes.
+  ':TRASHED_MENTION:': (cur, _v, _zone, whole) => { cur.trashedMentions.push(afterKeySpace(whole)) },
+  ':TRASHED_MENTION+:': (cur, _v, _zone, whole) => { cur.trashedMentions.push(afterKeySpace(whole)) },
+  ':TRASHED_VALUE:': (cur, _v, _zone, whole) => { cur.trashedValues.push(afterKeySpace(whole)) },
+  ':TRASHED_VALUE+:': (cur, _v, _zone, whole) => { cur.trashedValues.push(afterKeySpace(whole)) },
+  // The row and the field a value's node left: ids and a key alone.
+  ':TRASHED_FIELD:': (cur, v) => { cur.trashedField = v.trim() },
+  // A value's own label on the node its holder writes in full (backlog
+  // #1862), escaped as a link's label is, and read whole as one.
+  ':VALUE_LABEL:': (cur, _v, _zone, whole) => { cur.valueLabel = unescapeOrgLabel(afterKeySpace(whole)) },
   // The node's other names (docs/plans/other-names.md).
   ':ALIASES:': (cur, v) => { cur.aliases = parseAliases(v) },
   ':TYPE:': (cur, v) => { cur.propType = v.trim() },
@@ -289,12 +302,21 @@ const DRAWER_READERS: Readonly<Record<string, (cur: OrgBlock, v: string, zone: s
   ':TEXT:': (cur, v) => { cur.typedText = v.replace(/^[ \t]+/u, '') },
 }
 
+/** A drawer value with the one space after its key taken off, and nothing else. */
+function afterKeySpace(v: string): string {
+  return v.startsWith(' ') ? v.slice(1) : v
+}
+
 function taskOf(cur: OrgBlock): NonNullable<OrgBlock['tagTask']> {
   return (cur.tagTask ??= { mode: null, field: null, done: null, todo: null })
 }
 
-/** A property-drawer line, read without its indent, applied to `cur`. */
-function readDrawerLine(cur: OrgBlock, t: string, zone: string): void {
+/**
+ * A property-drawer line, read without its indent, applied to `cur`.
+ * `whole` is the line with its end kept, for the readers that keep a text
+ * whole (`:TRASHED_MENTION:`).
+ */
+function readDrawerLine(cur: OrgBlock, t: string, zone: string, whole: string = t): void {
   // A line with no second ':' is dropped, as is anything not starting with ':'.
   if (!t.startsWith(':')) return
   const colon = t.indexOf(':', 1)
@@ -308,7 +330,7 @@ function readDrawerLine(cur: OrgBlock, t: string, zone: string): void {
   }
   const reader = Object.hasOwn(DRAWER_READERS, key) ? DRAWER_READERS[key] : undefined
   if (reader !== undefined) {
-    reader(cur, value, zone)
+    reader(cur, value, zone, whole.slice(colon + 1))
     return
   }
   // `:key+:` adds a value to `key`, as in Org: Aleph writes a field's later
@@ -460,8 +482,7 @@ function parseLines(content: string, zone: string): OrgBlock[] {
       inProps = false
     } else if (inProps) {
       // The chain reads the line without its indent.
-      // The chain reads the line without its indent.
-      readDrawerLine(cur, d, zone)
+      readDrawerLine(cur, d, zone, trimStart(line))
     } else if (hasBlock) {
       readBodyLine(cur, read, t)
     }
@@ -469,6 +490,36 @@ function parseLines(content: string, zone: string): OrgBlock[] {
 
   if (hasBlock) push()
   return blocks
+}
+
+/**
+ * Whether one heading's own lines, `text`, read as a Properties node
+ * (`isPropertiesNode`: the marker `:KIND: properties` and no `:ID:`), when
+ * they are the shape Aleph writes one in: the heading line, its drawer
+ * opening on the next line, every line of it a key at column zero, and its
+ * `:END:` the last line. For those lines `parseLines` reads nothing but the
+ * drawer, so its kind and id are the last `:KIND:` and `:ID:` keys there.
+ * Null for any other shape, which only the parser can answer (backlog
+ * #1654). The read in part asks this of every heading holding `:KIND:`
+ * before it parses one (backlog #1974: a Library month holds thousands).
+ */
+export function propertiesHeadingAsWritten(text: string): boolean | null {
+  const lines = rustLines(text)
+  const last = lines.length - 1
+  if (last < 2 || headingStars(trimEnd(present(lines[0]))) === 0) return null
+  if (trimEnd(present(lines[1])) !== ':PROPERTIES:' || trimEnd(present(lines[last])) !== ':END:') return null
+  let kind: string | null = null
+  let id = false
+  for (let i = 2; i < last; i++) {
+    const t = trimEnd(present(lines[i]))
+    if (!t.startsWith(':') || t === ':END:') return null
+    const colon = t.indexOf(':', 1)
+    if (colon === -1) continue
+    const key = t.slice(0, colon + 1)
+    if (key === ':KIND:') kind = emptyToNull(t.slice(colon + 1))
+    else if (key === ':ID:') id = true
+  }
+  return kind === PROPERTIES_KIND && !id
 }
 
 /**

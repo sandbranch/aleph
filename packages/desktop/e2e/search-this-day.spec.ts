@@ -8,22 +8,23 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from 'playwright'
 import { present } from '@aleph/shared'
-import { gotoSection, launchWith, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, workspaceText } from './workspace.js'
 import { editorWithText, rowWithText } from './rows.js'
 import { chooseDayTag } from './day-tag.js'
 import { searchResults } from './search-panel.js'
 import { textInk, type Ink } from './ink.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
 const pad = (n: number) => String(n).padStart(2, '0')
 const dayOf = (offset: number) => {
-  const now = new Date()
+  const now = new Date(NOW)
   return new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
 }
 const iso = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`
@@ -114,7 +115,7 @@ async function pickerLayout(picker: Locator) {
 }
 
 test('a search on a day lists the nodes due that day, and its picker offers This day on one line with Today and Now', async () => {
-  const ws = await launchWith(ORG())
+  const ws = await launch(ORG())
   const { page } = ws
   try {
     await gotoSection(page, 'Calendar')
@@ -162,7 +163,7 @@ test('a search on a day lists the nodes due that day, and its picker offers This
 })
 
 test('the Template search of the tag for every day lists each day its own', async () => {
-  const ws = await launchWith(ORG())
+  const ws = await launch(ORG())
   const { page } = ws
   try {
     await gotoSection(page, 'Calendar')
@@ -183,7 +184,7 @@ test('the Template search of the tag for every day lists each day its own', asyn
 })
 
 test('a search on no day lists nothing and says why', async () => {
-  const ws = await launchWith(ORG())
+  const ws = await launch(ORG())
   const { page } = ws
   try {
     await gotoSection(page, 'Tags')

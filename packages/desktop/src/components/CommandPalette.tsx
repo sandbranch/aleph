@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { ACTION_GROUPS, formatKeys, matchActions, type PaletteAction } from '../lib/actions.js'
 import { NEAR_LABEL, firstActive } from '../lib/near-rows.js'
+import { useEscapeLayer } from '../hooks/useEscapeLayer.js'
 import { useOverlayLeave } from '../hooks/useOverlayLeave.js'
 import { Icon } from './Icon.js'
 import { TextInput } from './buttons/TextInput.js'
 import { EmptyState } from './EmptyState.js'
+import { pointerMoved } from '../lib/pointer-moved.js'
 
 /**
  * Cmd+K (K1, docs/plans/command-palette.md): the actions on offer, by name,
@@ -25,6 +27,8 @@ export function CommandPalette({
   const backdropRef = useRef<HTMLDivElement>(null)
   const itemRefs = useRef<Array<HTMLButtonElement | null>>([])
   useOverlayLeave(backdropRef)
+  // Escape goes to the topmost overlay alone, through the stack.
+  useEscapeLayer(() => { onClose(null) })
 
   const shown = useMemo(() => matchActions(actions, query), [actions, query])
   useEffect(() => {
@@ -43,7 +47,7 @@ export function CommandPalette({
       // The pointer selects a row by moving over it, as in Cmd+F's box: a
       // row the palette opens under a resting pointer gets a mouseenter,
       // and took the selection from the first row.
-      onMouseMove={() => { setSelected(i) }}
+      onMouseMove={(e) => { if (pointerMoved(e)) setSelected(i) }}
       onMouseDown={(e) => {
         e.preventDefault()
         onClose(a)
@@ -90,10 +94,7 @@ export function CommandPalette({
               setSelected(firstActive(matchActions(actions, e.target.value)))
             }}
             onKeyDown={(e) => {
-              if (e.key === 'Escape') {
-                e.preventDefault()
-                onClose(null)
-              } else if (e.key === 'ArrowDown') {
+              if (e.key === 'ArrowDown') {
                 e.preventDefault()
                 setSelected((i) => Math.min(i + 1, shown.length - 1))
               } else if (e.key === 'ArrowUp') {

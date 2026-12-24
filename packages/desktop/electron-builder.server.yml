@@ -1,0 +1,26 @@
+# The server channel (docs/plans/test-releases.md, The channels): the builds of
+# the server's work in progress, made on the branch `server` with
+# `pnpm package:server`. It extends the dev channel's file and renames the app,
+# so it sits beside Aleph Dev and Aleph on one Mac with a data folder of its own
+# (electron/main/channel.ts). It never opens a workspace the other two list, so
+# its unfinished sync code only ever meets throwaway workspaces.
+
+extends: ./electron-builder.yml
+
+appId: com.aleph.desktop.server
+
+# Its own folder, so a build never rewrites the bundle in release/ that the
+# author's Aleph Dev runs from (docs/testing.md, The user's Aleph).
+directories:
+  output: release-server
+
+# The bundle's package.json carries the channel (electron/main/channel.ts).
+extraMetadata:
+  alephChannel: server
+
+mac:
+  # The server channel's own icon, so the Dock tells it apart from Aleph Dev
+  # (build/icon-dev.icon) and Aleph (build/icon.icon).
+  icon: build/icon-server.icon
+  extendInfo:
+    CFBundleDisplayName: Aleph Server

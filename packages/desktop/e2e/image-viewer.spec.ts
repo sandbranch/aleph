@@ -51,17 +51,16 @@ async function pasteImage(page: Page, name: string, width: number, height: numbe
 
 const box = async (page: Page) => present(await page.locator('.attachment-lightbox-image').boundingBox())
 const percent = (page: Page) => page.locator('.attachment-lightbox .zoom-controls-value')
-const settled = async (page: Page) => {
-  // A step eases over `base` (180 ms): read the image once it holds still.
-  let last = ''
-  await expect.poll(async () => {
-    const b = await box(page)
-    const now = `${b.x.toFixed(1)},${b.y.toFixed(1)},${b.width.toFixed(1)}`
-    const same = now === last
-    last = now
-    return same
-  }, { intervals: [100] }).toBe(true)
-}
+/**
+ * The image at rest: every ease on it has ended and a frame has passed. Two
+ * equal readings said so before, and a frame held up by the first draw of a
+ * large picture read as rest in the middle of a step.
+ */
+const settled = (page: Page) =>
+  page.locator('.attachment-lightbox-image').evaluate(async (el) => {
+    await Promise.allSettled(el.getAnimations().map((a) => a.finished))
+    await new Promise((frame) => requestAnimationFrame(frame))
+  })
 
 test('an image zooms and pans in the viewer, and closes from beside it', async () => {
   const ws = await launchWith(ORG)
@@ -177,6 +176,57 @@ test('a long page’s picture opens fitted to the width, its top first', async (
     await expect.poll(async () => Math.round((await box(page)).y)).toBe(MARGIN - 500)
     await page.locator('.attachment-lightbox-close').click()
     await expect(page.locator('.attachment-lightbox')).toHaveCount(0)
+  } finally {
+    await ws.close()
+  }
+})
+
+/**
+ * Runs `press` in the page and reads the image in every frame of the next
+ * 400 ms, before each is painted: its left edge and width, one a frame.
+ */
+async function framesOf(page: Page, press: 'in' | 'fit' | 'double'): Promise<string[]> {
+  return page.evaluate(async (what) => {
+    const image = document.querySelector<HTMLElement>('.attachment-lightbox-image')
+    const zoomIn = document.querySelector<HTMLElement>('.attachment-lightbox .zoom-controls-btn[aria-label="Zoom in"]')
+    if (image === null || zoomIn === null) throw new Error('the viewer is not open')
+    if (what === 'in') zoomIn.click()
+    else if (what === 'fit') window.dispatchEvent(new KeyboardEvent('keydown', { key: '0', metaKey: true, bubbles: true, cancelable: true }))
+    else image.dispatchEvent(new MouseEvent('dblclick', { clientX: innerWidth / 2, clientY: innerHeight / 2, bubbles: true, cancelable: true }))
+    const seen: string[] = []
+    const end = performance.now() + 400
+    while (performance.now() < end) {
+      await new Promise((frame) => requestAnimationFrame(frame))
+      const b = image.getBoundingClientRect()
+      seen.push(`${b.left.toFixed(1)} ${b.width.toFixed(1)}`)
+    }
+    return seen
+  }, press)
+}
+
+// Motion rule 7: a change of scale lands at once under reduced motion (backlog #1953).
+test('a zoom step eases, and lands in the frame of the press under reduced motion', async () => {
+  const ws = await launchWith(ORG)
+  const { page } = ws
+  try {
+    await pasteImage(page, 'photo.png', 3000, 2000)
+    const figure = page.locator('.attachment-image img')
+    await expect.poll(() => figure.evaluate((el) => (el as HTMLImageElement).naturalWidth)).toBe(3000)
+    await page.keyboard.press('Escape')
+    await figure.click()
+    await expect(page.locator('.attachment-lightbox-image')).toBeVisible()
+    await settled(page)
+    for (const reducedMotion of ['reduce', 'no-preference'] as const) {
+      await page.emulateMedia({ reducedMotion })
+      for (const press of ['in', 'fit', 'double', 'fit'] as const) {
+        const before = await box(page)
+        const seen = await framesOf(page, press)
+        const places = new Set(seen)
+        expect(seen.at(-1), `${press} changes the picture`).not.toBe(`${before.x.toFixed(1)} ${before.width.toFixed(1)}`)
+        if (reducedMotion === 'reduce') expect([...places], `${press} lands at once`).toHaveLength(1)
+        else expect(places.size, `${press} eases`).toBeGreaterThan(3)
+      }
+    }
   } finally {
     await ws.close()
   }

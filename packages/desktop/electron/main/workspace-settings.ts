@@ -233,7 +233,8 @@ export function updateWorkspaceSettings(dir: string, change: (now: WorkspaceSett
     return next
   }
   if (file.kind === 'missing' || !settingsEqual(now, next)) {
-    mkdirSync(join(dir, SETTINGS_DIR), { recursive: true })
+    // `.aleph/` inside the folder, never the folder itself, which a new workspace has made already (#1694).
+    if (!existsSync(join(dir, SETTINGS_DIR))) mkdirSync(join(dir, SETTINGS_DIR))
     const tmp = `${path}.${process.pid}.tmp`
     writeFileSync(tmp, settingsFileText(next), 'utf8')
     renameSync(tmp, path)

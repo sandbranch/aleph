@@ -7,7 +7,8 @@ import { motion } from 'motion/react'
 import { useSelectionContext } from '../contexts/SelectionContext.js'
 import { useOutlinerContext } from '../contexts/OutlinerContext.js'
 import { RowParentContext, RowScopeContext, useRowInstance } from '../contexts/RowsModelContext.js'
-import { DataVersionContext, useRowTravel } from '../contexts/DataVersion.js'
+import { DataVersionContext } from '../contexts/DataVersion.js'
+import { useRowTravel } from '../contexts/RowTravel.js'
 import { MOTION, SPRING, tween } from '../lib/motion.js'
 import { leaveAsSpace } from '../lib/row-leave.js'
 import { CollapsibleBody } from './CollapsibleBody.js'
@@ -84,6 +85,8 @@ interface BlockRowShellProps {
   notTreePosition?: boolean
   /** A tree position it can't leave: a year, a month or a day (`RowFacts.placeFixed`). */
   placeFixed?: boolean | undefined
+  /** A year or a month, which no delete takes (`RowFacts.frame`, #1871). */
+  frame?: boolean | undefined
 
   // The row's placement is the block's Library entry (O7), wherever the row
   // renders it (a search result can show a node by that entry). Stamped so
@@ -135,6 +138,10 @@ interface BlockRowShellProps {
   // pops in afterwards.
   asyncBelow?: boolean
 
+  // What the row still reads for `below`, its own rows: an opening body
+  // grows once they are in (backlog #1523).
+  belowWaiting?: boolean | undefined
+
   // Suppresses DnD initiation on the row's bullet (useOutlinerDnD's
   // mousedown handler bails when this is set). Informational rows
   // mirror a block whose canonical placement is elsewhere; dragging
@@ -183,6 +190,7 @@ export function BlockRowShell({
   holds = false,
   notTreePosition = false,
   placeFixed = false,
+  frame = false,
   libraryEntry = false,
   atKey = false,
   propertyValueId,
@@ -194,6 +202,7 @@ export function BlockRowShell({
   onRowClick,
   layoutId,
   asyncBelow = false,
+  belowWaiting,
   dndDisabled = false,
   pillMode = false,
 }: BlockRowShellProps) {
@@ -274,6 +283,7 @@ export function BlockRowShell({
       hidden,
       calendar,
       placeFixed,
+      frame,
       stayOpen,
       foldable,
       foldShows,
@@ -281,7 +291,7 @@ export function BlockRowShell({
       task,
       content: text,
     })
-  }, [rows, rowId, parentRow, rowKey, blockId, placementId, collapseKey, parentBlockId, propertyValueId, propertyId, libraryEntry, notTreePosition, hidden, calendar, placeFixed, stayOpen, foldable, foldShows, holds, task, text])
+  }, [rows, rowId, parentRow, rowKey, blockId, placementId, collapseKey, parentBlockId, propertyValueId, propertyId, libraryEntry, notTreePosition, hidden, calendar, placeFixed, frame, stayOpen, foldable, foldShows, holds, task, text])
   useLayoutEffect(() => () => { rows.removeEntry(rowId) }, [rows, rowId])
 
   // A node's history in view (H2): what the version added, changed or
@@ -405,7 +415,7 @@ export function BlockRowShell({
           )
         ) : (
           hasBelow && (
-            <CollapsibleBody open={!collapsed} className="outline-item-children" clipAlways duration={MOTION.flow}>
+            <CollapsibleBody open={!collapsed} className="outline-item-children" clipAlways duration={MOTION.flow} waiting={belowWaiting}>
               {below}
             </CollapsibleBody>
           )

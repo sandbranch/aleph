@@ -7,6 +7,7 @@
 // without a network or a signed build.
 
 import type { UpdateSettings, UpdateState } from '@aleph/shared'
+import { now as clockNow } from '@aleph/shared/clock'
 
 /** What the real updater tells the service, one handler for each thing it reports. */
 export interface UpdaterHandlers {
@@ -63,7 +64,7 @@ export function failureLine(error: unknown): string {
 }
 
 export function createUpdateService(deps: UpdateServiceDeps): UpdateService {
-  const now = deps.now ?? Date.now
+  const now = deps.now ?? clockNow
   const { port } = deps
   let state: UpdateState = deps.initial ?? (port === null ? { phase: 'off' } : { phase: 'idle', checkedAt: null })
   let first: ReturnType<typeof setTimeout> | null = null

@@ -22,8 +22,8 @@ import { present } from '@aleph/shared'
 const TAG_CHAR = /^[\p{Alphabetic}\p{Nd}\p{Nl}\p{No}_@#%-]+$/u
 
 export function parseHeadingTags(text: string): { content: string; tags: string[] } {
-  // Spaces after the tags go with them; with no tags, the heading's last
-  // spaces are its text's, kept as the writer wrote them (2026-11-14).
+  // Spaces after the tags go with them. The spaces left at the text's end are
+  // the caller's to drop, after it has read the keyword (`readHeadingLine`).
   const trimmed = text.replace(/\s+$/u, '')
   const run = /[ \t](:[^\s]+:)$/u.exec(trimmed)
   if (run !== null) {
@@ -35,12 +35,6 @@ export function parseHeadingTags(text: string): { content: string; tags: string[
       // stripped from the content.
       const tags = tokens.filter(t => TAG_CHAR.test(t))
       if (tags.length > 0) {
-        // EXACTLY the two-space delimiter is consumed. Spaces before it are
-        // content, and the writer re-emits them: stripping them here rewrote
-        // the user's heading on the first load after they saved it, because
-        // SQLite still held "Ada Moreno " while the file came back
-        // "Ada Moreno". The run is anchored at the end, so content that
-        // itself ends in spaces keeps every one of them.
         return { content: trimmed.slice(0, at - 1), tags }
       }
     } else if (tokens.length > 0 && tokens.every(t => TAG_CHAR.test(t))) {

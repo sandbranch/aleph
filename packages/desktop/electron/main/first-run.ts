@@ -16,7 +16,7 @@
 // Lines before the first heading are notes for whoever edits the template,
 // and are dropped.
 
-import { MONTH_NAMES, newBlockId, dayHeading, formatDayLabel, monthHeading, present } from '@aleph/shared'
+import { MONTH_NAMES, newBlockId, dayHeading, formatDayLabel, monthHeading, present, nowDate } from '@aleph/shared'
 import template from './first-run.org?raw'
 
 /**
@@ -24,7 +24,7 @@ import template from './first-run.org?raw'
  * one: the tips put back into a workspace link to the day it already has.
  */
 export function firstRunOrg(
-  today: Date = new Date(),
+  today: Date = nowDate(),
   newId: () => string = () => newBlockId(today.getTime()),
   fixed: Readonly<Record<string, string>> = {},
 ): string {
@@ -52,7 +52,7 @@ export function firstRunOrg(
  * today points at `dayId`, the day the workspace already has; the template's
  * Calendar and its other anchors are left out.
  */
-export function tipsOrg(title: string, dayId: string, today: Date = new Date(), newId: () => string = () => newBlockId(today.getTime())): string {
+export function tipsOrg(title: string, dayId: string, today: Date = nowDate(), newId: () => string = () => newBlockId(today.getTime())): string {
   const lines = firstRunOrg(today, newId, { today: dayId }).split('\n')
   const notebook = lines.findIndex((line) => /^\*\* Notebook\s*$/u.test(line))
   if (notebook === -1) throw new Error('the tips template has no Notebook')

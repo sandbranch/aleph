@@ -6,6 +6,7 @@
 
 import { expect, test, type Page } from '@playwright/test'
 import { gotoSection, launchWith } from './workspace.js'
+import { colourDistance, elementInk, mainColour, textInk } from './ink.js'
 import { madeAt } from '../test-support/org-headings.js'
 
 const STAMP = '[2026-10-18 Sun 10:00]'
@@ -13,7 +14,7 @@ const { drawer } = madeAt(STAMP)
 const ORG = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** Alpha
-${drawer('sr000000-0000-4000-a000-000000000001')}**** under Alpha
+${drawer('sr000000-0000-4000-a000-000000000001', ':ICON: 🚀\n')}**** under Alpha
 *** Bravo
 ${drawer('sr000000-0000-4000-a000-000000000002')}**** under Bravo
 *** Charlie
@@ -105,6 +106,83 @@ test('Settings › Sidebar sets how many Recent lists and hides a list', async (
     // Kept for the workspace, across a relaunch.
     await ws.relaunch()
     await expect.poll(() => titles(ws.page)).toEqual(['Recent'])
+  } finally {
+    await ws.close()
+  }
+})
+
+test("the focus ring on a sidebar row goes round the node's icon and its name (#1669)", async () => {
+  const ws = await launchWith(ORG)
+  const { page } = ws
+  try {
+    for (const name of ['Bravo', 'Alpha']) await open(page, name)
+    await expect.poll(() => recent(page)).toEqual(['Alpha', 'Bravo'])
+    const row = section(page, 'Recent').locator('.outline-item-row', { has: page.locator('.node-icon--row') })
+    const plain = section(page, 'Recent').locator('.outline-item-row', { hasText: 'Bravo' })
+    const icon = row.locator('.node-icon--row')
+    const name = row.locator('.sidebar-row-name')
+    await expect(icon).toHaveText('🚀')
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t) }, theme)
+      // The ring shows for the keyboard's focus.
+      await page.keyboard.press('Shift')
+      await name.focus()
+      expect(await name.evaluate((el) => el.matches(':focus-visible') && getComputedStyle(el).boxShadow !== 'none')).toBe(true)
+      const [ring, picture, before] = await Promise.all([name.boundingBox(), icon.boundingBox(), row.locator('.outline-item-bullet').first().boundingBox()])
+      if (ring === null || picture === null || before === null) throw new Error('no boxes')
+      expect(ring.x, 'the ring starts before the icon').toBeLessThanOrEqual(picture.x + 0.5)
+      expect(ring.x + ring.width).toBeGreaterThan(picture.x + picture.width)
+      expect(ring.x - 4, "the ring's 4 px stop short of the bullet").toBeGreaterThanOrEqual(before.x + before.width)
+      await name.blur()
+      // The name's letters stand where the icon's box and its gap put them, clear of the picture.
+      const letters = await textInk(page, name, 'A')
+      const drawn = await elementInk(page, icon, 0)
+      expect(letters.left).toBeGreaterThan(drawn.right)
+      // A row with no icon keeps its name where it was, at the icon's own left edge.
+      const bare = await plain.locator('.sidebar-row-name').boundingBox()
+      expect(Math.abs((bare?.x ?? 0) - picture.x)).toBeLessThanOrEqual(0.5)
+    }
+    // The icon is part of what is pressed.
+    await open(page, 'Bravo')
+    const at = await icon.boundingBox()
+    if (at === null) throw new Error('no icon')
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    await expect(page.locator('.hoist-title')).toHaveText(['Alpha'])
+  } finally {
+    await ws.close()
+  }
+})
+
+test("a list's first and last rows show their whole focus ring, and stand where they did (#1883)", async () => {
+  const ws = await launchWith(ORG)
+  const { page } = ws
+  try {
+    for (const name of ['Bravo', 'Alpha']) await open(page, name)
+    await expect.poll(() => recent(page)).toEqual(['Alpha', 'Bravo'])
+    const list = section(page, 'Recent')
+    const names = list.locator('.sidebar-row-name')
+    // The first row still starts at the head's foot.
+    const head = await list.locator('.sidebar-section-stick').boundingBox()
+    const row = await list.locator('.outline-item-row').first().boundingBox()
+    if (head === null || row === null) throw new Error('no boxes')
+    expect(Math.abs(row.y - (head.y + head.height))).toBeLessThanOrEqual(1)
+    for (const theme of ['light', 'dark']) {
+      await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t) }, theme)
+      for (const name of [names.first(), names.last()]) {
+        await page.keyboard.press('Shift')
+        await name.focus()
+        const b = await name.boundingBox()
+        if (b === null) throw new Error('no name')
+        const mid = b.x + b.width / 2
+        // The ring's coloured band is 2 to 4 px outside the box, on every side alike.
+        const band = async (x: number, y: number, width: number, height: number) => mainColour(page, { x, y, width, height })
+        const side = await band(b.x + b.width + 2.5, b.y + b.height / 2 - 4, 1, 8)
+        const above = await band(mid - 4, b.y - 3.5, 8, 1)
+        const below = await band(mid - 4, b.y + b.height + 2.5, 8, 1)
+        expect(colourDistance(above, side), `${theme}: the top edge, ${String(above)} against ${String(side)}`).toBeLessThan(0.03)
+        expect(colourDistance(below, side), `${theme}: the bottom edge, ${String(below)} against ${String(side)}`).toBeLessThan(0.03)
+      }
+    }
   } finally {
     await ws.close()
   }

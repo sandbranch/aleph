@@ -46,8 +46,18 @@ function apply(pref: ThemePreference, animate = false): void {
   // at once; so does reduced motion, telling the other windows first.
   if (!animate || (switching === null && next === root.getAttribute(THEME_ATTRIBUTE)) || reduced || !startViewTransition) {
     if (animate) void beginTheme(pref)
+    // A switch with no fade changes every colour in one frame (D116, the
+    // recording of 2026-12-24: under reduced motion 20 elements eased to
+    // their colours over 120 ms, the staggered switch D116 removed). So
+    // transitions are off for the change, as `.theme-switching` does for the
+    // cross-fade: the class is on as the attribute changes, held through one
+    // style flush so no element starts a transition, and gone before the
+    // next frame.
+    root.classList.add('theme-at-once')
     if (next === null) root.removeAttribute(THEME_ATTRIBUTE)
     else root.setAttribute(THEME_ATTRIBUTE, next)
+    getComputedStyle(root).getPropertyValue('color')
+    root.classList.remove('theme-at-once')
     void setNativeTheme(pref)
     return
   }

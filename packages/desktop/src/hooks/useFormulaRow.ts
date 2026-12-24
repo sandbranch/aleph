@@ -23,6 +23,7 @@ import {
   type BlockWithPlacement,
   type KeyEdit,
   type Placement,
+  now,
 } from '@aleph/shared'
 import { getCursorOffset, serializeEditorDOM, setCursorAt, setEditorContent } from '../lib/editor-dom.js'
 import { useWorkspaceSetting } from '../lib/workspace-settings.js'
@@ -64,7 +65,7 @@ export function useFormulaRow({ item, atKey, canBecome, canName, keepsKind, ring
           make: (typed: string) => {
             gesture(
               MAKE_FORMULA,
-              (row) => formulaEdit(row, typed, workspaceFormulaOptions(), Date.now()),
+              (row) => formulaEdit(row, typed, workspaceFormulaOptions(), now()),
               () => formulaFromTyped(item.block.id, typed, keptFormula(typed)),
             )
           },
@@ -86,7 +87,7 @@ export function useFormulaRow({ item, atKey, canBecome, canName, keepsKind, ring
             }
             gesture(
               MAKE_PLAIN_TEXT,
-              (row) => unformulaEdit(row, shown, workspaceFormulaOptions(), Date.now()),
+              (row) => unformulaEdit(row, shown, workspaceFormulaOptions(), now()),
               () => unmakeFormula(item.block.id, { before: keptFormula(shown), after: plain }, shown.length),
               shown.length,
             )

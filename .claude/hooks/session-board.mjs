@@ -21,7 +21,12 @@
 // The same hook watches the user's Inbox (the rows he writes in Aleph under
 // 🔘 Aleph › ✅ Tasks): a session on the Mac is told of each row it has not
 // yet seen, so the Inbox is filed without his asking (docs/backlog.md, Filing).
-// The cloud has no workspace, so there the read fails and stays silent.
+// The hook names rows from a copy every session shares, <state dir>/inbox.json,
+// and a background run of this script (`--read-inbox`) refreshes it when it is
+// older than 30 seconds, one run at a time. The read loads the workspace, which
+// takes 6 to 10 seconds while the Mac is busy (measured 2026-12-24), so in the
+// hook itself it was killed before it finished. The cloud has no workspace, so
+// there the read fails and the hook stays silent.
 //
 // Silent when nothing is new and on any error: a hook that fails never gets in
 // a session's way (errors go to <state dir>/error.log). Each session's record
@@ -31,10 +36,11 @@
 // The call is `gh api` (REST, the one way the cloud allows). On the Mac it uses
 // the macedotavares token without switching the machine's active gh account;
 // where that account is not there, as in the cloud, the ambient login serves.
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { readInput } from './io.mjs'
 
 const REPO = 'macedotavares/aleph-backlog'
@@ -45,8 +51,16 @@ const MAX_FAILURES = 25
 const STATE_DIR = process.env.ALEPH_BOARD_STATE_DIR ?? path.join(os.homedir(), '.claude', 'cache', 'session-board')
 /** Seconds between two looks, by event. PostToolUse fires on every tool call. */
 const THROTTLE = { SessionStart: 0, UserPromptSubmit: 0, PreToolUse: 0, PostToolUse: 45 }
-/** Seconds between two Inbox reads on PostToolUse (a read costs about 1.3 s). */
-const INBOX_THROTTLE = 90
+/** Seconds after which the Inbox's copy is refreshed in the background. */
+const INBOX_FRESH = 30
+/** Seconds after which the copy names no rows: a row filed since may still be in it. */
+const INBOX_STALE = 600
+/** Seconds a background read may take; a lock older than this and a margin was left by a killed read. */
+const INBOX_READ_TIMEOUT = 120
+const INBOX_COPY = path.join(STATE_DIR, 'inbox.json')
+const INBOX_LOCK = path.join(STATE_DIR, 'inbox.lock')
+const READ_INBOX = '--read-inbox'
+const SCRIPT = fileURLToPath(import.meta.url)
 const ROOT = process.env.CLAUDE_PROJECT_DIR ?? path.resolve(path.dirname(new URL(import.meta.url).pathname), '..', '..')
 const KINDS = new Set(['working', 'handoff', 'caution', 'report', 'ask'])
 const PUSH = /\bgit\s+(?:-C\s+\S+\s+)?push\b/
@@ -136,22 +150,64 @@ function line(issue, tag = '') {
   return `- ${tag}#${issue.number} [${shown.join(', ') || 'note'}] ${issue.title} (${age(issue.updated_at)}${comments})${sender}`
 }
 
-/** The Inbox's rows as `id text`, or null when it can't be read here. */
-function readInbox() {
+/**
+ * The Inbox's rows as `id text` from the shared copy, or null when there is none, it is too old, or the last read
+ * failed. A copy older than INBOX_FRESH starts a background read, which the next look sees.
+ */
+function cachedInbox(now) {
+  let copy = null
+  try {
+    copy = JSON.parse(fs.readFileSync(INBOX_COPY, 'utf8'))
+  } catch {
+    // why: no read has finished yet, or one is renaming its copy into place this instant
+  }
+  const age = copy === null ? Infinity : now - copy.read
+  if (age > INBOX_FRESH * 1000) startInboxRead(now)
+  return copy !== null && age <= INBOX_STALE * 1000 ? copy.rows : null
+}
+
+/** Starts a background read unless one holds the lock. The read outlives the hook, which no longer waits for it. */
+function startInboxRead(now) {
+  const take = () => fs.closeSync(fs.openSync(INBOX_LOCK, 'wx'))
+  try {
+    take()
+  } catch {
+    try {
+      if (now - fs.statSync(INBOX_LOCK).mtimeMs < (INBOX_READ_TIMEOUT + 30) * 1000) return // why: a read is under way
+      fs.rmSync(INBOX_LOCK, { force: true }) // why: a killed read's lock
+      take()
+    } catch {
+      return // why: another hook took the lock first
+    }
+  }
+  spawn(process.execPath, [SCRIPT, READ_INBOX], { detached: true, stdio: 'ignore' }).unref()
+}
+
+/** The background read: the Inbox's rows into the shared copy, then the lock freed. */
+function readInboxNow() {
+  const started = Date.now()
+  let rows = null
   try {
     const out = execFileSync('pnpm', ['--dir', path.join(ROOT, 'packages', 'desktop'), '--silent', 'backlog', 'show', 'inbox'], {
       encoding: 'utf8',
-      timeout: 8000,
+      timeout: INBOX_READ_TIMEOUT * 1000,
       stdio: ['ignore', 'pipe', 'ignore'],
     })
-    const rows = {}
+    rows = {}
     for (const l of out.split('\n')) {
       const m = /^\s*(01[0-9a-f]{6}(?:-[0-9a-f]+)?) (.*)$/.exec(l)
       if (m !== null) rows[m[1]] = m[2].slice(0, 200)
     }
-    return rows
   } catch {
-    return null // why: no workspace here (the cloud), or the tool failed; the hook stays silent
+    // why: no workspace here (the cloud), or the tool failed; the copy says the rows are unknown
+  }
+  try {
+    const part = `${INBOX_COPY}.${process.pid}`
+    fs.writeFileSync(part, JSON.stringify({ read: started, rows }))
+    fs.renameSync(part, INBOX_COPY)
+    fs.rmSync(INBOX_LOCK, { force: true })
+  } catch {
+    // why: the state folder is gone (a test's, removed); nothing is made again, and a lock left is taken back once stale
   }
 }
 
@@ -176,15 +232,13 @@ async function main() {
   const readsRun = event === 'SessionStart' || event === 'UserPromptSubmit'
   const red = readsRun ? readRedRun(env) : undefined
   const redSeen = red === undefined ? (state?.redSeen ?? null) : (red?.id ?? null)
-  const inbox =
-    event === 'PreToolUse' || (state !== null && event === 'PostToolUse' && now - (state.inboxChecked ?? 0) < INBOX_THROTTLE * 1000) ? null : readInbox()
+  const inbox = cachedInbox(now)
   const inboxSeen = inbox === null ? (state?.inboxSeen ?? []) : Object.keys(inbox)
   const inboxNew = inbox === null ? [] : Object.entries(inbox).filter(([id]) => !(state?.inboxSeen ?? []).includes(id))
   fs.writeFileSync(
     file,
     JSON.stringify({
       checked: now,
-      inboxChecked: inbox === null ? (state?.inboxChecked ?? 0) : now,
       inboxSeen,
       redSeen,
       seen: Object.fromEntries(notes.map((i) => [String(i.number), i.updated_at])),
@@ -227,7 +281,8 @@ async function main() {
 }
 
 try {
-  await main()
+  if (process.argv[2] === READ_INBOX) readInboxNow()
+  else await main()
 } catch (e) {
   try {
     fs.mkdirSync(STATE_DIR, { recursive: true })

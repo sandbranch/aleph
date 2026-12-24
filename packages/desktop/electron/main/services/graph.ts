@@ -12,10 +12,10 @@ import {
   ROOT_BLOCK_ID,
   TAGS_BLOCK_ID,
 } from '@aleph/org'
-import { CODE_KIND, FIELDS_KIND, OPTIONS_KIND, UNTITLED_SEARCH_LABEL, calendarLabel, dateBlockLabel, dateValueDayList, displayTagName, labelOf, parseDateValue, plainInline, present } from '@aleph/shared'
+import { CODE_KIND, FIELDS_KIND, OPTIONS_KIND, UNTITLED_SEARCH_LABEL, calendarLabel, dateBlockLabel, dateValueDayList, displayTagName, labelOf, parseDateValue, plainInline, present, now as clockNow } from '@aleph/shared'
 import type { Database } from 'better-sqlite3'
 import { statement } from '../db/statements.js'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { dayIso } from './calendar-blocks.js'
 import { DATE_FIELD_SQL } from './date-values.js'
 
@@ -227,11 +227,13 @@ export function projectGraph(conn: Database): GraphProjection {
   const tagSet = new Set<string>()
   const supertagEdges: Array<[string, string]> = []
   {
-    // ORDER BY is load-bearing: "first tag" is the block's earliest-created
-    // tag, the first by name of two made together, and that tag decides
-    // the node's colour.
+    // ORDER BY is load-bearing: "first tag" is the block's first by name,
+    // the order the file's heading keeps and a load reads, and that tag
+    // decides the node's colour. A tag's time is not in the files, so a
+    // load gives a row's tags one time, and an order by time made a kept
+    // index and a rebuild colour a node apart (backlog #1741).
     const rows = conn
-      .prepare('SELECT block_id, tag FROM block_tags ORDER BY block_id ASC, created_at ASC, tag ASC')
+      .prepare('SELECT block_id, tag FROM block_tags ORDER BY block_id ASC, tag ASC')
       .all() as BlockTagRow[]
     for (const { block_id: blockId, tag } of rows) {
       if (isAnchor(blockId) || trashed.has(blockId)) {
@@ -438,7 +440,7 @@ export function writeGraphPositions(ctx: Ctx, rows: ReadonlyArray<readonly [id: 
   if (rows.length === 0) {
     return
   }
-  const now = nowMs()
+  const now = clockNow()
   const stmt = statement(
     ctx.db,
     `INSERT INTO graph_node_positions (node_id, x, y, updated_at)

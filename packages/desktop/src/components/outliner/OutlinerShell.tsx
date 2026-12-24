@@ -207,7 +207,7 @@ function ShellCanvasWithDnD({
 
   // A new hoist target makes the previous selection meaningless — those rows
   // are gone from view. Clear so stale entries can't linger across navigation.
-  useEffect(() => { clear() }, [hoistedBlockId, clear])
+  useEffect(() => { clear('acted') }, [hoistedBlockId, clear])
 
   return (
     <div ref={containerRef} className={className} data-page-id={hoistedBlockId}>
@@ -221,7 +221,8 @@ function ShellCanvasWithDnD({
       <Marquee active={active} rect={rect} />
       <DnDOverlay state={dndOverlay} />
       <FileDropOverlay target={fileDrop} />
-      <RowsToolbar busy={active || dndOverlay.active} />
+      {/* Busy once a sweep is drawn or a drag has started (D148): a press that turns out to be a click lets the selection go, and the toolbar fades (U4 item B). */}
+      <RowsToolbar busy={rect !== null || dndOverlay.active} />
       {deleteDialog}
       {quickLook}
     </div>
@@ -273,7 +274,8 @@ function ShellCanvasNoDnD({
       {children}
       <Marquee active={active} rect={rect} />
       <FileDropOverlay target={fileDrop} />
-      <RowsToolbar busy={active} />
+      {/* Busy once a sweep is drawn or a drag has started (D148): a press that turns out to be a click lets the selection go, and the toolbar fades (U4 item B). */}
+      <RowsToolbar busy={rect !== null} />
       {deleteDialog}
       {quickLook}
     </div>

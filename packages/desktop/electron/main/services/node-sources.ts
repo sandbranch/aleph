@@ -28,7 +28,7 @@ type TagClause = Extract<FilterNode, { kind: 'tag' }>
 const LIVE = 'AND b.id NOT IN (SELECT block_id FROM trash)'
 
 /** The search nodes directly under `parentId`, in order. */
-function searchChildren(db: Database, parentId: string): string[] {
+export function searchChildren(db: Database, parentId: string): string[] {
   return db
     .prepare(
       'SELECT b.id FROM placements p JOIN blocks b ON b.id = p.block_id ' +
@@ -62,7 +62,7 @@ function taggedSource(ctx: Ctx, defId: string): { id: string; query: SearchQuery
 }
 
 /** Whether a query asks for anything: an empty group asks for nothing. */
-function hasClauses(filter: FilterNode | null | undefined): boolean {
+export function hasClauses(filter: FilterNode | null | undefined): boolean {
   if (!filter) return false
   if (filter.kind === 'all' || filter.kind === 'any') return filter.children.some(hasClauses)
   return true

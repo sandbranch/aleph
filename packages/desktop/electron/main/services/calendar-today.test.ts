@@ -15,6 +15,7 @@ import { renderFolder, renderWorkspace } from '../org-sync/sync.js'
 import { readIndexZone } from '../org-file-state.js'
 import { createBlock } from './block-edits.js'
 import { trashBlock } from './trash.js'
+import { settleTrashHeld } from './trash-held.js'
 import type { Ctx } from './context.js'
 import { withIndex } from '../../../test-support/with-index.js'
 
@@ -74,7 +75,11 @@ describe('a year by its date (EA12c)', () => {
   it('comes back out of the trash for a new day, its months staying there', () => {
     withCtx(ctx => {
       const march = getOrCreateDate(ctx, 2027, 3, 14)
-      trashBlock(ctx, march.yearId)
+      // No service trashes a year (#1871): one reaches the Trash only from
+      // outside them, a trash file an older Aleph or another computer wrote.
+      // Put there as a load puts it: its row in the trash, its months held.
+      ctx.db.prepare('INSERT INTO trash (block_id, trashed_at) VALUES (?, ?)').run(march.yearId, Date.UTC(2027, 2, 14, 10))
+      settleTrashHeld(ctx.db)
       const trashed = (id: string) => ctx.db.prepare('SELECT root_id FROM trash WHERE block_id = ?').get(id) as { root_id: string | null } | undefined
       expect(trashed(march.monthId)).toEqual({ root_id: march.yearId })
 

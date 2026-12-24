@@ -1,5 +1,5 @@
 import type { PropertyDefinition } from '@aleph/shared'
-import { formatPropertyName } from '../../lib/property-display.js'
+import { formatPropertyName } from '@aleph/shared'
 import { createFieldProperty, loadAddableFields } from '../../hooks/useAddedFields.js'
 import { PickerPopover, type PickerItem } from './PickerPopover.js'
 

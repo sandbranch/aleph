@@ -22,7 +22,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
 import { hostTimeZone, present } from '@aleph/shared'
-import { DAY_ROW, HOME, PROJECT, SOURCE, STATUS, type Check } from '../../test-support/writer-workspace.js'
+import { DAY_ROW, DIRECTOR, HOME, PROJECT, SOURCE, STATUS, type Check } from '../../test-support/writer-workspace.js'
 import { SCENARIOS } from '../../test-support/scenarios.js'
 import { openDatabase } from './db/index.js'
 import { blobId, leftOut, recordUnwritten, unwrittenBlocks, type Unwritten } from './org-file-state.js'
@@ -33,8 +33,10 @@ import { throughFolder } from './org-sync/test-support.js'
 import { renderTrash, type RenderedTrash } from './org-sync/trash-render.js'
 import { getOrCreateDate } from './services/calendar-dates.js'
 import { addTag } from './services/tag-edits.js'
-import { createBlock } from './services/block-edits.js'
-import { hideBlockField } from './services/block-properties.js'
+import { createBlock, updateBlock } from './services/block-edits.js'
+import { addPropertyValue } from './services/block-properties.js'
+import { hideBlockField } from './services/value-removal.js'
+import { deferredLabelsFrom, settleLabels } from './services/labels.js'
 import type { Ctx } from './services/context.js'
 import { trashBlock } from './services/trash.js'
 import { SAVE_GROUP_FILES, runSaveJob, type SavedAway } from './save-job.js'
@@ -291,6 +293,21 @@ describe('what the job answers', () => {
       // No value row to take away: the mark is the hide's one write.
       expect(hideBlockField(ws.ctx, PROJECT, STATUS)).toMatchObject({ row: null, hidden: true })
       ws.check('hidden, with no value')
+    }))
+
+  // A typing defers a rename's labels in the main process (`deferLabels`), so a value written meanwhile takes the
+  // name from before the typing; the job reads the index over a connection of its own, where no typing is
+  // deferred, and wrote the half-typed name (backlog #1789).
+  it('a value written while its node’s name is typed takes the name from before the typing, as the main process writes it', () =>
+    withWorkspace(ws => {
+      const typed = createBlock(ws.ctx, 'Wo', null, HOME, 'zz').block.id
+      addPropertyValue(ws.ctx, { id: 'e9', blockId: PROJECT, propertyId: DIRECTOR }, '', typed)
+      ws.check('a row on Home taken as a value')
+      updateBlock(ws.ctx, typed, 'Wong', null, { labels: 'later' })
+      expect(deferredLabelsFrom(ws.ctx.db, typed)).toBe('Wo')
+      ws.check('its name typed on, the typing not ended')
+      settleLabels(ws.ctx, typed)
+      ws.check('the typing ended')
     }))
 
   it('a computer that does not write the files stages nothing', () =>

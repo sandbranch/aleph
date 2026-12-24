@@ -54,6 +54,9 @@ async function openConnect(page: Page, from: string) {
 async function connect(page: Page, from: string, to: string) {
   await openConnect(page, from)
   await page.keyboard.type(to)
+  // The picker opens under the pointer that chose Connect…. A row drawn there
+  // does not take the highlight until the pointer moves (#1846), so the top
+  // match is the row Enter takes.
   await expect(page.locator('.picker-item .suggestion-row-title').first()).toHaveText(to)
   await page.keyboard.press('Enter')
   await expect(pane(page).locator('.connect-question')).toHaveText(`${from} → ${to}`)
@@ -221,18 +224,23 @@ test('Connect…’s picker finds Y by meaning, as Cmd+F does', async () => {
     await indexed(page)
     await rowOf(page, 'Reunião com a Marenor sobre a loja online').click({ button: 'right' })
     await page.locator('.block-context-menu-item', { hasText: 'Connect…' }).click()
+    // Off the picker, which opens under the pointer: a row drawn there takes the highlight.
+    await page.mouse.move(0, 0)
     await expect(page.locator('.picker-search')).toBeFocused()
     // A phrase no row holds (TQ4): the text search alone lists nothing, and
     // Cmd+F's list finds the recipes by meaning. The picker opens on the
     // blocks the meeting reaches, edited last, the car's row among them (the
     // row to read mentions both), so its leaving says the list answers the
-    // phrase.
+    // phrase. First comes a recipe or the list of fish recipes it sits in:
+    // the full-precision model scores them within 0.005 of each other, the
+    // list first (0.865 to 0.861), so which leads is the rounding's choice.
     const titles = page.locator('.picker-item .suggestion-row-title')
     await expect(titles.filter({ hasText: 'Renovar o seguro do carro antes de março' })).toHaveCount(1)
     await page.keyboard.type('baked sea bream')
     await expect(titles.filter({ hasText: 'Renovar o seguro do carro antes de março' })).toHaveCount(0)
-    await expect(titles.first()).toHaveText(/^Dourada (no|assada no) forno com batatas e cebola/)
-    const picked = present(await titles.first().textContent()).trim()
+    await expect(titles.first()).toHaveText(/^(Dourada (no|assada no) forno com batatas e cebola|(Mais r|R)eceitas de peixe)/)
+    // The row Enter takes.
+    const picked = present(await page.locator('.picker-item.is-active .suggestion-row-title').textContent()).trim()
     await page.keyboard.press('Enter')
     await expect(pane(page).locator('.connect-question')).toHaveText(`Reunião com a Marenor sobre a loja online → ${picked}`)
   } finally {

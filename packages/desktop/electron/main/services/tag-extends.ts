@@ -10,7 +10,7 @@
 
 import type { InheritedTagField, SetTagExtendsResult, TagExtends } from '@aleph/shared'
 import { TAGS_BLOCK_ID, TEMPLATE_KIND } from '@aleph/org'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { getTagContainer, seedLineageTemplates } from './tag-blocks.js'
 import {
   blocksAtOrBelow,
@@ -22,6 +22,7 @@ import {
   wouldCycle,
 } from './tag-lineage.js'
 import { anyTagTask, makesTaskNow, reconcileBoxes } from './tag-tasks.js'
+import { now as clockNow } from '@aleph/shared/clock'
 
 /** The live tag block called `name`, or null. */
 function liveTagId(ctx: Ctx, name: string): string | null {
@@ -69,7 +70,7 @@ export function getInheritedTagFields(ctx: Ctx, tag: string): InheritedTagField[
  */
 export function setTagExtends(ctx: Ctx, tagId: string, parents: string[]): SetTagExtendsResult {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const tag = liveTagName(ctx, tagId)
   const before = parentsOf(db, tagId)
 

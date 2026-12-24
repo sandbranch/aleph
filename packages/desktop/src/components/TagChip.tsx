@@ -3,7 +3,7 @@ import { displayTagName , type TagColorValue } from '@aleph/shared'
 import { Icon } from './Icon.js'
 import { TagIcon } from './BulletShape.js'
 import { useTagColors } from '../hooks/useTagColors.js'
-import { tagTintVar } from '../lib/tag-tint.js'
+import { tagInkVar, tagTintVar } from '../lib/tag-tint.js'
 
 interface TagChipProps {
   tag: string
@@ -32,7 +32,7 @@ export function TagChip({ tag, onOpen, onRemove, readOnly = false, color: shown,
   const name = displayTagName(tag)
   const kept = useTagColors().byName.get(tag)
   const color = shown ?? kept
-  const style = color !== undefined ? ({ '--tag-tint': tagTintVar(color) } as CSSProperties) : undefined
+  const style = color !== undefined ? ({ '--tag-tint': tagTintVar(color), '--tag-ink': tagInkVar(color) } as CSSProperties) : undefined
   if (readOnly) {
     return (
       <span className="block-tag block-tag--readonly" style={style} title={note}>

@@ -4,14 +4,16 @@
 // open its index caught up with its org file, with the debounced writer
 // behind it (./workspace-session.ts), register IPC, and open the window.
 
+// The app's clock, set before any module below reads the time (./clock-start.ts).
+import './clock-start.js'
 import { Connections } from './connections.js'
 import { Places } from './places.js'
 import { MapPieces, pieceOf, type FetchWeb } from './map/map-pieces.js'
 import { openFreeMapBase } from './map/openfreemap.js'
 import { startTileCuts } from './map/tile-cuts.js'
-import { MAP_SCHEME } from '@aleph/shared'
-import { IS_MAC, QUITS_WITH_LAST_WINDOW, WINDOW_MATERIAL, windowControls } from './platform.js'
-import { app, BrowserWindow, ipcMain, nativeTheme, net, protocol, screen, session as electronSession, shell } from 'electron'
+import { clockOffsetArg, MAP_SCHEME } from '@aleph/shared'
+import { IS_MAC, QUITS_WITH_LAST_WINDOW, WINDOW_MATERIAL, claudeDesktopFolder, computerName, windowControls } from './platform.js'
+import { app, BrowserWindow, ipcMain, nativeTheme, net, protocol, safeStorage, screen, session as electronSession, shell } from 'electron'
 import { WORKSPACE_LEFT_OUT_CHANNEL, WORKSPACE_RELOADED_CHANNEL, WORKSPACE_UNREAD_CHANNEL } from './ipc/graph-changed.js'
 import { existsSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
@@ -21,8 +23,13 @@ import { buildAppMenu } from './menu.js'
 import { buildStamp } from './org-file-state.js'
 import { locateGit } from './history/git.js'
 import { resolveWorkspace, statusForDir } from './workspace.js'
+import { loadConfig } from './config.js'
+import { FOLDER_GRACE_MS, answeredWithin, folderAnswer } from './folder-answer.js'
+import { renameOpenWorkspace } from './workspace-rename.js'
 import { writeStartupError } from './startup-log.js'
 import { startUpdates } from './update-ipc.js'
+import { startIdentity, stopIdentity } from './identity-ipc.js'
+import { startWritingMode } from './writing-mode.js'
 import { resolveAssetPath } from './services/assets.js'
 import { CARD_THUMBS_DIR, cardThumbFile } from './services/card-thumbs.js'
 import { pathToFileURL } from 'node:url'
@@ -56,7 +63,8 @@ import { SNAPSHOT_QUIT_WAIT_MS } from './org-sync/snapshot.js'
 import { installAudit } from './audit.js'
 import { setAppPage } from './app-page.js'
 import { guardWindows } from './window-guard.js'
-import { appName, readBundleMeta } from './channel.js'
+import { watchPageEnds } from './page-ends.js'
+import { appName, readBundleMeta, refusedChannelsData } from './channel.js'
 
 // The efficiency audit's counters, before anything they count runs
 // (`ALEPH_AUDIT=1`, ./audit.ts); nothing without the switch.
@@ -80,10 +88,25 @@ if (typeof __ALEPH_VERSION__ !== 'undefined') {
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const RENDERER_DEV_URL = process.env['ELECTRON_RENDERER_URL']
 const RENDERER_FILE = path.join(__dirname, '../renderer/index.html')
+/** The plain page a window stops on when its page process keeps ending (./page-ends.ts). */
+const STOPPED_FILE = path.join(__dirname, '../renderer/window-gone.html')
 
 // Every window stays on Aleph's page, and every channel answers it alone (S1, ./app-page.ts).
 setAppPage(RENDERER_DEV_URL ?? pathToFileURL(RENDERER_FILE).href)
 guardWindows()
+
+let session: WorkspaceSession | null = null
+
+// A window whose page process ends loads its page again, and stops on a plain
+// page when it ends three times in a minute (backlog #1822, ./page-ends.ts).
+watchPageEnds({
+  log: () => session?.getCtx()?.activity ?? null,
+  stoppedPage: (hash) => {
+    const page = RENDERER_DEV_URL === undefined ? pathToFileURL(STOPPED_FILE) : new URL('window-gone.html', RENDERER_DEV_URL)
+    page.hash = hash
+    return page.href
+  },
+})
 
 // The renderer shows a workspace's attachments over `aleph-asset:` URLs
 // (A1, docs/plans/attachments.md): the dev build loads over HTTP, so
@@ -100,7 +123,6 @@ protocol.registerSchemesAsPrivileged([
   { scheme: MAP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
 ])
 
-let session: WorkspaceSession | null = null
 /** The app's preferences, read once at bootstrap. */
 let appPreferences: PreferenceStore | null = null
 /** The connections you turn on (docs/plans/mcp-and-api.md). */
@@ -122,7 +144,7 @@ let mapCuts: ReturnType<typeof startTileCuts> | null = null
  */
 /** The app's windows, the quick-capture panel left out (W2). */
 function appWindows(): Electron.BrowserWindow[] {
-  return BrowserWindow.getAllWindows().filter(w => !isCaptureWindow(w))
+  return BrowserWindow.getAllWindows().filter((w) => !isCaptureWindow(w))
 }
 
 /** The focused window, when it is one of the app's; else the first of them. */
@@ -134,6 +156,11 @@ function frontWindow(): Electron.BrowserWindow | undefined {
 function reopenWorkspace(open: (s: WorkspaceSession) => void): void {
   if (session === null) return
   open(session)
+  startWindowsOver()
+}
+
+/** Every window starts over on the workspace open now, after the call that asked returns, so its answer still arrives. */
+function startWindowsOver(): void {
   setImmediate(() => {
     for (const win of BrowserWindow.getAllWindows()) win.webContents.reload()
   })
@@ -179,12 +206,15 @@ function createWindow(opts: { primary: boolean } = { primary: true }): BrowserWi
   // (`window-state.ts`); the default size otherwise.
   const stateDir = app.getPath('userData')
   const saved = readWindowState(stateDir)
-  const beside = opts.primary ? null : frontWindow()?.getBounds() ?? null
+  const beside = opts.primary ? null : (frontWindow()?.getBounds() ?? null)
   const bounds =
     beside !== null
       ? { ...beside, x: beside.x + 32, y: beside.y + 32 }
       : saved
-        ? placeOnDisplays(saved, screen.getAllDisplays().map(d => d.workArea))
+        ? placeOnDisplays(
+            saved,
+            screen.getAllDisplays().map((d) => d.workArea),
+          )
         : null
   const controls = windowControls(process.platform, nativeTheme.shouldUseDarkColors)
   const win = new BrowserWindow({
@@ -227,7 +257,10 @@ function createWindow(opts: { primary: boolean } = { primary: true }): BrowserWi
   win.on('resized', keepState)
   win.on('close', keepState)
 
-  if (!BACKGROUND) win.once('ready-to-show', () => { win.show() })
+  if (!BACKGROUND)
+    win.once('ready-to-show', () => {
+      win.show()
+    })
 
   // The window's focus and idle time, for the activity log.
   watchAttention(win, () => session?.getCtx()?.activity ?? null)
@@ -245,17 +278,15 @@ function createWindow(opts: { primary: boolean } = { primary: true }): BrowserWi
       setTimeout(() => {
         void (async () => {
           if (theme === 'dark' || theme === 'light') {
-            await win.webContents.executeJavaScript(
-              `document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)})`,
-            )
-            await new Promise(r => setTimeout(r, 250))
+            await win.webContents.executeJavaScript(`document.documentElement.setAttribute('data-theme', ${JSON.stringify(theme)})`)
+            await new Promise((r) => setTimeout(r, 250))
           }
           // Optional setup script, so a capture can land on a view with real
           // content rather than whatever the app opens on.
           const setup = process.env['ALEPH_SHOT_JS']
           if (setup !== undefined && setup !== '') {
             await win.webContents.executeJavaScript(setup)
-            await new Promise(r => setTimeout(r, Number(process.env['ALEPH_SHOT_SETTLE'] ?? 1200)))
+            await new Promise((r) => setTimeout(r, Number(process.env['ALEPH_SHOT_SETTLE'] ?? 1200)))
           }
           const image = await win.webContents.capturePage()
           writeFileSync(shotPath, image.toPNG())
@@ -267,7 +298,9 @@ function createWindow(opts: { primary: boolean } = { primary: true }): BrowserWi
           // process, so without one a capture run can sit there forever.
           win.destroy()
           app.quit()
-          setTimeout(() => { app.exit(0) }, 3000)
+          setTimeout(() => {
+            app.exit(0)
+          }, 3000)
         })()
       }, delay)
     })
@@ -287,6 +320,8 @@ const WEB_PREFERENCES = {
   nodeIntegration: false,
   sandbox: true,
   backgroundThrottling: !BACKGROUND,
+  // The app clock's offset, which the preload hands the window (./clock-start.ts).
+  additionalArguments: [clockOffsetArg()],
 }
 
 /** The renderer, at `hash` when given: `capture` is the quick-capture window (W2), `window` a second window (W1). */
@@ -338,7 +373,7 @@ function bootstrap(): void {
   // Write crash detail next to the workspace config, matching the Rust panic
   // hook. Installed here rather than at process start so the path is known.
   const crashLogPath = path.join(appDataDir, 'crash.log')
-  process.on('uncaughtException', err => {
+  process.on('uncaughtException', (err) => {
     const msg = `[UNCAUGHT] ${err instanceof Error ? (err.stack ?? err.message) : String(err)}\n`
     console.error(msg)
     try {
@@ -350,9 +385,7 @@ function bootstrap(): void {
 
   // The model ships in the app (extraResources); `pnpm dev` reads the copy
   // `scripts/fetch-model.mjs` put in build/models/.
-  const modelDir = app.isPackaged
-    ? path.join(process.resourcesPath, 'models', APP_MODEL.id)
-    : path.join(app.getAppPath(), 'build', 'models', APP_MODEL.id)
+  const modelDir = app.isPackaged ? path.join(process.resourcesPath, 'models', APP_MODEL.id) : path.join(app.getAppPath(), 'build', 'models', APP_MODEL.id)
   const startSemantic: StartSemanticIndex = (files) => {
     if (!existsSync(path.join(modelDir, APP_MODEL.onnxFile))) {
       console.warn(`[semantic] no model in ${modelDir}; search by meaning is off`)
@@ -371,9 +404,7 @@ function bootstrap(): void {
   // The git the history runs on ships in the app (extraResources); `pnpm
   // dev` reads dugite's download (docs/plans/history.md, "The git").
   const gitPath = locateGit([
-    app.isPackaged
-      ? path.join(process.resourcesPath, 'git', 'bin', 'git')
-      : path.join(app.getAppPath(), 'node_modules', 'dugite', 'git', 'bin', 'git'),
+    app.isPackaged ? path.join(process.resourcesPath, 'git', 'bin', 'git') : path.join(app.getAppPath(), 'node_modules', 'dugite', 'git', 'bin', 'git'),
   ])
   if (gitPath === null) console.warn('[history] no git in the app; no history is kept')
   // One store for the app's preferences, shared by the session and the IPC.
@@ -387,8 +418,12 @@ function bootstrap(): void {
     windows: () => BrowserWindow.getAllWindows(),
     exePath: app.getPath('exe'),
     scriptPath: app.isPackaged ? path.join(process.resourcesPath, 'aleph-mcp.cjs') : path.join(app.getAppPath(), 'resources', 'aleph-mcp.cjs'),
+    claudeDesktopFolder: claudeDesktopFolder(),
+    appName: app.getName(),
   })
   void connections.apply()
+  // Aleph's own entry in Claude Desktop's settings, rewritten when the app or its token moved (docs/plans/claude-desktop-setup.md).
+  connections.mendClaudeDesktop()
   // Where nodes are made, on this Mac (docs/plans/where-made.md).
   places = new Places(preferences)
   // The map's pieces (docs/plans/map-section.md): the built-in world ships in
@@ -403,7 +438,7 @@ function bootstrap(): void {
     (mapPieces ??= new MapPieces({
       cut: (...args) => (mapCuts ??= startTileCuts(path.join(__dirname, 'map-cut-worker.js'))).cut(...args),
       // The web out of reach, or back: every window's map says so by its credit.
-      onOffline: offline => {
+      onOffline: (offline) => {
         for (const win of BrowserWindow.getAllWindows()) win.webContents.send('aleph:map-offline', offline)
       },
       worldPath: app.isPackaged ? path.join(process.resourcesPath, 'map', 'world.db') : path.join(app.getAppPath(), 'build', 'map', 'world.db'),
@@ -414,16 +449,15 @@ function bootstrap(): void {
       userAgent: `Aleph/${__ALEPH_VERSION__.version}`,
     }))
   // The search thread's code sits beside the main process's (EA8).
-  const startSearch: StartSearchRuns = (indexPath) =>
-    startSearchRuns({ workerPath: path.join(__dirname, 'search-worker.js'), indexPath })
+  const startSearch: StartSearchRuns = (indexPath) => startSearchRuns({ workerPath: path.join(__dirname, 'search-worker.js'), indexPath })
   // And the workspace's large jobs, each in a process of its own (EA15b,
   // part 8), the rebuild behind the window (EA11) among them.
   const jobs = startWorkspaceJobs(path.join(__dirname, 'jobs-worker.js'))
   workspaceJobs = jobs
-  const startRebuild: StartRebuild = job => jobs.run({ kind: 'rebuild', ...job })
+  const startRebuild: StartRebuild = (job) => jobs.run({ kind: 'rebuild', ...job })
   // And the phone's snapshot (EA12b).
   const startSnapshots: StartSnapshots = (indexPath, folder, db) =>
-    startSnapshotThread({ workerPath: path.join(__dirname, 'snapshot-worker.js'), indexPath, folder, db })
+    startSnapshotThread({ workerPath: path.join(__dirname, 'snapshot-worker.js'), indexPath, folder, db, appDataDir })
   // And the Graph's places' texts (EA14d, part 5).
   const startPlaces: StartPlaces = (indexPath, db) => placesThread({ workerPath: path.join(__dirname, 'places-worker.js'), indexPath, db })
   const current = createWorkspaceSession(
@@ -437,11 +471,11 @@ function bootstrap(): void {
     startRebuild,
     tellWindowsLeftOut,
     startSnapshots,
-    file => void shell.trashItem(file).catch((err: unknown) => { console.error('[org] a sync copy could not go to the Trash:', err) }),
+    (file) => shell.trashItem(file),
     startPlaces,
     jobs,
     // The opening state's progress and its landing reach every window (part 8a).
-    status => {
+    (status) => {
       for (const win of BrowserWindow.getAllWindows()) win.webContents.send('aleph:workspace-status-changed', status)
       // A window that booted while the workspace opened, as one does after a
       // switch, read the defaults: at the landing it takes the folder's
@@ -458,13 +492,32 @@ function bootstrap(): void {
     // The save thread: a large save's bytes, made off this process (EA15b part 2d).
     () => startSaveBytes(path.join(__dirname, 'save-bytes-worker.js')),
     tellWindowsUnread,
+    // The workspace followed its folder, renamed or moved beside itself (#1694): the windows start over on it, as after a switch.
+    startWindowsOver,
   )
   session = current
   startUpdates(preferences)
+  // The identity channels (docs/plans/n1-identity.md): answered as off unless the channel has identity (D19).
+  startIdentity({
+    dataDir: appDataDir,
+    appName: app.getName(),
+    env: process.env,
+    safeStorage,
+    // `safeStorage` says "not available" until the app is ready, and this runs before it.
+    ready: app.whenReady(),
+    windows: () => BrowserWindow.getAllWindows(),
+    workspaceFolder: () => {
+      const open = current.getStatus()
+      return open.status === 'ready' ? open.dir : null
+    },
+    computerName,
+  })
+  startWritingMode()
 
   registerIpc({
     getCtx: () => current.getCtx(),
     appDataDir,
+    refusedData: refusedChannelsData(app.getName(), app.getPath('appData')),
     preferences,
     getWorkspaceStatus: () => current.getStatus(),
     skipBaseWait: () => {
@@ -473,11 +526,20 @@ function bootstrap(): void {
     assetHold: () => current.assetHold(),
     takeLeftOut: () => current.takeLeftOut(),
     takeUnread: () => current.takeUnread(),
-    getWorkspaceDir: () => current.getStatus().dir,
+    getWorkspaceDir: () => current.getFolder(),
     getOrgPath: () => current.getOrgPath(),
-    switchWorkspace: (dir: string) => { reopenWorkspace(s => { s.open(statusForDir(dir)) }) },
-    newWindow: () => { createWindow({ primary: false }) },
-    reportWindowMiss: (text: string) => { current.reportWindowMiss(text) },
+    switchWorkspace: (dir: string) => {
+      reopenWorkspace((s) => {
+        s.open(statusForDir(dir))
+      })
+    },
+    renameWorkspace: (name: string | null) => renameOpenWorkspace(current, appDataDir, startWindowsOver, name),
+    newWindow: () => {
+      createWindow({ primary: false })
+    },
+    reportWindowMiss: (text: string) => {
+      current.reportWindowMiss(text)
+    },
     connections,
     places,
     mapPieces: () => openMapPieces?.() ?? null,
@@ -524,7 +586,7 @@ try {
   writeStartupError(app.getPath('userData'), detail)
 }
 
-void app.whenReady().then(() => {
+void app.whenReady().then(async () => {
   if (!isFirstInstance) return
   // The packaged app answers aleph:// links (./url-scheme.ts).
   registerUrlScheme()
@@ -534,8 +596,8 @@ void app.whenReady().then(() => {
   // is ready; the scheme's privileges were claimed above, before it.
   // aleph-asset://thumb/assets/NAME → a card's picture, small: its copy in
   // the app's cache, or the picture itself when small (./services/card-thumbs.ts).
-  protocol.handle('aleph-asset', async req => {
-    const dir = session?.getStatus().dir ?? null
+  protocol.handle('aleph-asset', async (req) => {
+    const dir = session?.getFolder() ?? null
     if (dir === null) return new Response(null, { status: 404 })
     const url = new URL(req.url)
     const relPath = decodeURIComponent(url.pathname).replace(/^\//, '')
@@ -552,7 +614,7 @@ void app.whenReady().then(() => {
   })
   // aleph-map://tiles/{z}/{x}/{y}.pbf, …/fonts/…, …/sprites/… → the map's
   // pieces (docs/plans/map-section.md). Anything else is refused.
-  protocol.handle(MAP_SCHEME, async req => {
+  protocol.handle(MAP_SCHEME, async (req) => {
     const key = pieceOf(req.url)
     const pieces = openMapPieces?.() ?? null
     if (key === null || pieces === null) return new Response(null, { status: 404 })
@@ -567,15 +629,16 @@ void app.whenReady().then(() => {
   // A web embed's player (MD3, docs/plans/media-figures.md): YouTube's
   // refuses a frame whose page sends no referrer, as one loaded from a file
   // doesn't. Its requests carry the app's name in its place.
-  electronSession.defaultSession.webRequest.onBeforeSendHeaders(
-    { urls: ['https://www.youtube-nocookie.com/*'] },
-    (details, callback) => {
-      details.requestHeaders['Referer'] ??= 'https://aleph.local/'
-      callback({ requestHeaders: details.requestHeaders })
-    },
-  )
+  electronSession.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['https://www.youtube-nocookie.com/*'] }, (details, callback) => {
+    details.requestHeaders['Referer'] ??= 'https://aleph.local/'
+    callback({ requestHeaders: details.requestHeaders })
+  })
   buildAppMenu({
-    rebuildIndex: () => { reopenWorkspace(s => { s.open(s.getStatus(), { rebuild: true }) }) },
+    rebuildIndex: () => {
+      reopenWorkspace((s) => {
+        s.open(s.getStatus(), { rebuild: true })
+      })
+    },
     openSettings: () => {
       const win = frontWindow()
       win?.webContents.send('aleph:open-settings')
@@ -598,6 +661,9 @@ void app.whenReady().then(() => {
     exportPage: (kind) => {
       frontWindow()?.webContents.send('aleph:export-page', kind)
     },
+    writingMode: () => {
+      frontWindow()?.webContents.send('aleph:writing-mode')
+    },
     closeTab: () => {
       const win = BrowserWindow.getFocusedWindow()
       if (win === null) return
@@ -615,8 +681,17 @@ void app.whenReady().then(() => {
   // can be asked about before the window shows (P2). The first launch after
   // P1 hands the index every workspace shared to the configured one
   // (./workspace-index.ts).
+  // A folder that holds its first read keeps the window waiting no longer
+  // than `FOLDER_GRACE_MS`: it shows, and the workspace opens in it once the
+  // folder answers (#34).
+  const resolve = () => resolveWorkspace(app.getPath('userData'), refusedChannelsData(app.getName(), app.getPath('appData')))
+  const folder = loadConfig(app.getPath('userData'))?.workspaceDir ?? null
+  const answer = folder === null ? Promise.resolve() : folderAnswer(folder)
+  endWhileReading(answer)
+  const held = !(await answeredWithin(answer, FOLDER_GRACE_MS))
   try {
-    session?.open(resolveWorkspace(app.getPath('userData')))
+    if (held && folder !== null) session?.openOnceAnswered(folder, answer, resolve)
+    else session?.open(resolve())
   } catch (err) {
     const detail = err instanceof Error ? (err.stack ?? err.message) : String(err)
     console.error('[bootstrap] the workspace failed to open:', detail)
@@ -646,8 +721,9 @@ void app.whenReady().then(() => {
 // index closes and the file is let go. A second Cmd+Q waits for the first.
 let quitHeld = false
 let quitReady = false
-app.on('before-quit', event => {
+app.on('before-quit', (event) => {
   if (quitReady) {
+    stopIdentity()
     connections?.stop()
     session?.close()
     workspaceJobs?.stop()
@@ -662,7 +738,9 @@ app.on('before-quit', event => {
   if (IS_MAC) app.hide()
   else for (const win of BrowserWindow.getAllWindows()) win.hide()
   void (session?.quit(SNAPSHOT_QUIT_WAIT_MS) ?? Promise.resolve())
-    .catch((err: unknown) => { console.error('[org] the quit could not close the workspace:', err) })
+    .catch((err: unknown) => {
+      console.error('[org] the quit could not close the workspace:', err)
+    })
     .finally(() => {
       quitReady = true
       // On the event loop's next turn: a quit macOS asks for (Cmd+Q, the
@@ -671,9 +749,24 @@ app.on('before-quit', event => {
       // first quit. A quit asked there would be marked cancelled by the
       // first's prevented default once both return, and the windows would
       // close with the process left running.
-      setImmediate(() => { app.quit() })
+      setImmediate(() => {
+        app.quit()
+      })
     })
 })
+
+/**
+ * A quit while the folder still holds its first read (#34): Node waits for
+ * the read before the process ends, so the app stayed running, with no
+ * window. Past `before-quit` all is saved and closed, and it ends here.
+ */
+function endWhileReading(read: Promise<void>): void {
+  const end = () => {
+    process.kill(process.pid, 'SIGKILL')
+  }
+  app.on('quit', end)
+  void read.then(() => app.off('quit', end))
+}
 
 app.on('window-all-closed', () => {
   if (QUITS_WITH_LAST_WINDOW) app.quit()

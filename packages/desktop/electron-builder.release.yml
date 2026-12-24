@@ -1,4 +1,4 @@
-# The release channel (docs/plans/test-releases.md, Two channels): the signed
+# The release channel (docs/plans/test-releases.md, The channels): the signed
 # build people install from Aleph.dmg. It extends the dev channel's file and
 # renames the app, so the two sit side by side on one Mac with their own data
 # folders (electron/main/channel.ts). The bundle id is final once a signed

@@ -6,6 +6,8 @@ import { useHoldReveal } from '../contexts/RevealGate.js'
 import { keepUnchangedRows } from '../lib/keep-rows.js'
 import { NO_HELD, readsOf, rowAt, type HeldList } from '../lib/held-list.js'
 import { useShownCheck } from '../lib/shown-check.js'
+import { historyScope } from '../lib/history-scope.js'
+import { sharedRead, type SharedReads } from '../lib/shared-read.js'
 
 interface CachedChildren {
   parentId: string | null
@@ -85,9 +87,11 @@ export function useChildren(parentId: string | null, enabled = true, options: Ch
     if (isRefreshing(key)) return
     // A fetch overtaken by a newer version, or by a stash, is dropped: it may
     // have been read before the write that bumped this list. An edit made at
-    // the key while it read is applied to it (P4, `readList`).
+    // the key while it read is applied to it (P4, `readList`). A second list
+    // of the same parent, mounted while it reads, joins its read.
     let current = true
-    void readList(parentId, readOptions).then((held) => {
+    const naming = `${key}\n${how}\n${version}\n${historyScope() ?? ''}`
+    void sharedRead(readsInFlight(readList), naming, () => readList(parentId, readOptions)).then((held) => {
       if (current) setCached({ parentId, how, held })
     })
     return () => { current = false }
@@ -143,6 +147,22 @@ async function readAgain(parentId: string | null, held: HeldList, orphansOnly: b
 }
 
 const NONE: BlockWithPlacement[] = []
+
+/**
+ * Each store's own list reads still waiting for their answers, by the store's
+ * `readList`: a list on screen twice at once, under a pin in the sidebar that
+ * is also a row of the page, is read once (backlog #1637).
+ */
+const ownReads = new WeakMap<object, SharedReads<HeldList>>()
+
+function readsInFlight(store: object): SharedReads<HeldList> {
+  let reads = ownReads.get(store)
+  if (reads === undefined) {
+    reads = new Map()
+    ownReads.set(store, reads)
+  }
+  return reads
+}
 
 /** Notified by nothing: a list reading nothing listens to nothing. */
 const IDLE_TOPIC = 'children-idle'

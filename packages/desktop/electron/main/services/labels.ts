@@ -17,10 +17,10 @@
 // before the first deferred save to the text it has now.
 
 import type { Database } from 'better-sqlite3'
-import { formatOrgLink, type RelabelReceipt } from '@aleph/shared'
+import { formatOrgLink, type RelabelReceipt, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { blockLabel, notCode } from './code-blocks.js'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { namesColumn, readNames } from './names.js'
 import { labelFollows, shownLabel } from './value-labels.js'
 
@@ -123,36 +123,34 @@ export function rewriteTrailLabels(db: Database, id: string, from: string, to: s
   return touched
 }
 
+/** A block's text and its kind, which its name is read from together (`blockLabel`). */
+export interface NamedText { content: string; kind: string | null }
+
 /**
- * The block's main name went from `fromContent` to `toContent`: the labels
- * that followed it follow. A mention's and a trail end's are rewritten, in
- * the rows that hold them. A value's is stored empty and read from the node
- * (EA15b part 2, E22), so a rename writes none of them; a label of your own
- * that the new name equals follows from here on. Another name the main name
- * now equals is dropped, and its labels follow the main name from here on.
- * Returns what changed, for undo to put back (`restoreLabels`), or null when
- * nothing did.
+ * The block's main name went from `from`'s to `to`'s, each read under its
+ * own kind, so a change of kind relabels as a change of text does (backlog
+ * #1730): the labels that followed it follow. A mention's and a trail end's
+ * are rewritten, in the rows that hold them. A value's is stored empty and
+ * read from the node (EA15b part 2, E22), so a rename writes none of them; a
+ * label of your own that the new name equals follows from here on. Another
+ * name the main name now equals is dropped, and its labels follow the main
+ * name from here on. Returns what changed, for undo to put back
+ * (`restoreLabels`), or null when nothing did.
  */
-export function relabelRename(
-  db: Database,
-  id: string,
-  fromContent: string,
-  toContent: string,
-  kind: string | null,
-  now: number,
-): RelabelReceipt | null {
-  if (fromContent === toContent) return null
-  const values = followRenamedLabels(db, id, toContent, kind, now)
-  const texts = fromContent !== '' ? rewriteMentionLabels(db, id, blockLabel(fromContent, kind), blockLabel(toContent, kind)) : []
-  const trails = fromContent !== '' ? rewriteTrailLabels(db, id, blockLabel(fromContent, kind), blockLabel(toContent, kind), now) : []
-  const main = blockLabel(toContent, kind)
+export function relabelRename(db: Database, id: string, from: NamedText, to: NamedText, now: number): RelabelReceipt | null {
+  if (from.content === to.content && from.kind === to.kind) return null
+  const values = followRenamedLabels(db, id, to.content, to.kind, now)
+  // A rewrite from an empty name changes nothing.
+  const old = from.content !== '' ? blockLabel(from.content, from.kind) : ''
+  const main = blockLabel(to.content, to.kind)
+  const texts = rewriteMentionLabels(db, id, old, main)
+  const trails = rewriteTrailLabels(db, id, old, main, now)
   const row = statement(db, 'SELECT aliases, geo FROM blocks WHERE id = ?').get(id) as { aliases: string | null; geo: string | null } | undefined
   const column = row?.aliases ?? null
   const names = readNames(column)
   // A place renamed keeps the name it had among its other names
   // (docs/plans/own-tags-and-fields.md): the lookup that named it Porto
   // finds your Oporto by it, and a search for Porto too.
-  const old = fromContent !== '' ? blockLabel(fromContent, kind) : ''
   const keepOld = row?.geo != null && old !== '' && old !== main && !names.includes(old)
   let namesChange: RelabelReceipt['names'] = null
   if (names.includes(main) || keepOld) {
@@ -161,7 +159,19 @@ export function relabelRename(
     namesChange = { before: column, after }
   }
   if (texts.length === 0 && values.length === 0 && trails.length === 0 && namesChange === null) return null
-  return { blockId: id, content: toContent, texts, values, trails, names: namesChange }
+  return { blockId: id, content: to.content, texts, values, trails, names: namesChange }
+}
+
+/**
+ * The labels that follow the block's name, from the name `from` gave it (a
+ * text and a kind it had) to the one its row gives it now (`relabelRename`):
+ * the rule a kind change follows its labels by (`followKindLabels`), and the
+ * merge's upkeep after it puts a text on one line (`merge-upkeep.ts`,
+ * backlog #1923). What changed, or null.
+ */
+export function relabelSince(db: Database, id: string, from: NamedText, now: number): RelabelReceipt | null {
+  const to = statement(db, 'SELECT content, kind FROM blocks WHERE id = ?').get(id) as NamedText | undefined
+  return to === undefined ? null : relabelRename(db, id, from, to, now)
 }
 
 /**
@@ -170,7 +180,7 @@ export function relabelRename(
  */
 export function restoreLabels(ctx: Ctx, receipt: RelabelReceipt): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   db.transaction(() => {
     const text = statement(db, 'UPDATE blocks SET content = ? WHERE id = ? AND content = ?')
     for (const t of receipt.texts) text.run(t.before, t.id, t.after)
@@ -279,12 +289,22 @@ export function settleLabels(ctx: Ctx, id: string): RelabelReceipt | null {
     | { content: string; kind: string | null }
     | undefined
   if (row === undefined) return null
-  const receipt = ctx.db.transaction(() => relabelRename(ctx.db, id, from, row.content, row.kind, nowMs()))()
+  const receipt = ctx.db.transaction(() => relabelRename(ctx.db, id, { content: from, kind: row.kind }, row, clockNow()))()
   ctx.requestOrgSync()
   return receipt
 }
 
+/** The blocks whose typing defers their labels. */
+export function deferredIds(db: Database): string[] {
+  return [...(deferred.get(db)?.keys() ?? [])]
+}
+
+/** Each block whose typing defers its labels, with the text they still read: a large save's job defers them too (#1789). */
+export function deferredLabels(db: Database): Array<[string, string]> {
+  return [...(deferred.get(db)?.entries() ?? [])]
+}
+
 /** Every block whose labels still wait: the workspace is closing. */
 export function settleAllLabels(ctx: Ctx): void {
-  for (const id of [...(deferred.get(ctx.db)?.keys() ?? [])]) settleLabels(ctx, id)
+  for (const id of deferredIds(ctx.db)) settleLabels(ctx, id)
 }

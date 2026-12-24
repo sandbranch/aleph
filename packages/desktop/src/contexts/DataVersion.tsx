@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useSyncExternalStore } from 'react'
-import { applyOutlineOps, indentOp, isNoView, LIBRARY_BLOCK_ID, LIST_FIRST_WINDOW, listKey, movesDoneOutOfSight, movesInsideItself, outdentOp, rowsMovedBy, type BlockWithPlacement, type ChangeSet, type ChildrenWindowRead, type ListWindow, type MoveOp, type OutlineOp, type UnwrapAhead, type UnwrapOp, present } from '@aleph/shared'
-import { flushSync } from 'react-dom'
+import { applyOutlineOps, indentOp, isNoView, LIBRARY_BLOCK_ID, LIST_FIRST_WINDOW, listKey, movesDoneOutOfSight, movesInsideItself, outdentOp, rowsMovedBy, type BlockWithPlacement, type ChangeSet, type ChildrenWindowRead, type ListWindow, type MoveOp, type OutlineOp, type UnwrapAhead, type UnwrapOp, present, now as clockNow } from '@aleph/shared'
 import { heardSeq, setBumpBridge, whenHeard } from '../services/data-version-bridge.js'
 import { localDataService } from '../services/local-data-service.js'
 import { rowPresence, type RowPresence, type SwappedPlacement } from '../lib/row-presence.js'
@@ -8,7 +7,8 @@ import { snapshotRowLayouts } from '../lib/row-layout-group.js'
 import { historyScope } from '../lib/history-scope.js'
 import { auditBump, auditNotify } from '../lib/audit.js'
 import { answeredUpTo } from '../lib/ipc.js'
-import { landingFor, mergeChanges, relinkedBy, type OnScreen, type ShownEntries } from '../lib/land-changes.js'
+import { landingFor, mergeChanges, namesList, relinkedBy, type OnScreen, type ShownEntries } from '../lib/land-changes.js'
+import { landEdited } from '../lib/edited-times.js'
 import { keepUnchangedRows } from '../lib/keep-rows.js'
 import { forgetMadeUnder } from '../lib/child-tags.js'
 import { parseSoleLink } from '../lib/render-links.js'
@@ -66,7 +66,7 @@ type FetchRows = (pairs: Array<[parentId: string, blockId: string]>) => Promise<
 export interface ListOptions {
   orphansOnly?: boolean
   whole?: boolean
-  /** The filtered list the rows show under (docs/plans/view-filter.md). */
+  /** The list the rows show under on screen: its own, or the filtered list above it, which wins where a list shows twice (docs/plans/view-filter.md). */
   within?: string
 }
 
@@ -292,15 +292,15 @@ const GLOBAL_TOPIC = '*'
 const CHILDREN_PREFIX = 'children:'
 
 /**
- * Rows travel only in a commit where this topic changed (`useRowTravel`).
- * It changes with the lists a structural bump hands out, in the same
- * notification, so it lands in their commit. A view that loads, a list that
- * arrives late, a filter or a navigation move rows without it, and rows snap
- * to their places (motion rule 2). A collapse doesn't change it either: what
- * collapses shrinks on a tween and pushes the rows below along
- * (`CollapsibleBody`).
+ * Rows travel only in a commit where this topic changed (`useRowTravel`,
+ * `RowTravel.tsx`), or their pane's. It changes with the lists a structural
+ * bump hands out, in the same notification, so it lands in their commit. A
+ * view that loads, a list that arrives late, a filter or a navigation move
+ * rows without it, and rows snap to their places (motion rule 2). A collapse
+ * doesn't change it either: what collapses shrinks on a tween and pushes the
+ * rows below along (`CollapsibleBody`).
  */
-const ROW_TRAVEL_TOPIC = 'row-travel'
+export const ROW_TRAVEL_TOPIC = 'row-travel'
 
 /** Topic key of a children list: the parent's id, or `null` for the roots. */
 function parentOfKey(key: string): string | null {
@@ -526,7 +526,7 @@ export function DataVersionProvider({
     for (const o of regs.values()) {
       if (o.whole === true) whole = true
       if (o.orphansOnly === true) orphansOnly = true
-      if (o.within !== undefined) within = o.within
+      if (o.within !== undefined && (within === undefined || o.within !== key)) within = o.within
     }
     return { ...(whole ? { whole } : {}), ...(orphansOnly ? { orphansOnly } : {}), ...(within !== undefined ? { within } : {}) }
   }, [])
@@ -942,31 +942,30 @@ export function DataVersionProvider({
     if (caller.others.length > 0) notify(caller.others)
     const afterNotify = caller.after.length === 0 ? undefined : () => { caller.after.forEach((fn) => { fn() }) }
     const changes = mergeChanges(sets)
-    // What a row made under a block takes goes with a tag's change, or one
-    // to a block its read read (P4).
+    // What a row made under a block takes goes with a tag's change, or one to a block its read read (P4).
     forgetMadeUnder(changes)
-    // A move read ahead goes when a change set names the list it leaves or
-    // the one it goes into, the row, or a row of that list or its own rows.
+    // An edited time that moved alone, to what shows it (#1910); a list whose view reads it counts as named below.
+    landEdited(changes)
+    // A move read ahead goes when a change set names the list it leaves or the one it goes into, the row, or a row of that list or its own rows.
     for (const [key, moves] of viewMoves.current) {
       const stale = moves.some(({ op, rows }) =>
         changes.all ||
-        changes.lists.has(listKey(op.from.parentId)) ||
-        changes.lists.has(listKey(op.to.parentId)) ||
+        namesList(changes, listKey(op.from.parentId)) ||
+        namesList(changes, listKey(op.to.parentId)) ||
         changes.blocks.has(op.blockId) ||
-        rows.some((row) => changes.blocks.has(row.block.id) || changes.lists.has(row.block.id)),
+        rows.some((row) => changes.blocks.has(row.block.id) || namesList(changes, row.block.id)),
       )
       if (stale) viewMoves.current.delete(key)
     }
-    // A wrapper's node read ahead goes when a change set names its list, the
-    // wrapper or the node.
+    // A wrapper's node read ahead goes when a change set names its list, the wrapper or the node.
     for (const [key, ahead] of unwraps.current) {
       const { op } = ahead
-      if (changes.all || changes.lists.has(ahead.parentKey) || changes.lists.has(op.canonicalId) || changes.blocks.has(op.wrapperId) || changes.blocks.has(op.canonicalId) || changes.places.has(op.canonicalId)) {
+      if (changes.all || namesList(changes, ahead.parentKey) || namesList(changes, op.canonicalId) || changes.blocks.has(op.wrapperId) || changes.blocks.has(op.canonicalId) || changes.places.has(op.canonicalId)) {
         unwraps.current.delete(key)
       }
     }
     for (const [key, ahead] of stays.current) {
-      if (changes.all || changes.lists.has(ahead.parentKey) || changes.lists.has(ahead.canonicalId) || changes.blocks.has(ahead.wrapperId) || changes.blocks.has(ahead.canonicalId) || changes.places.has(ahead.canonicalId)) {
+      if (changes.all || namesList(changes, ahead.parentKey) || namesList(changes, ahead.canonicalId) || changes.blocks.has(ahead.wrapperId) || changes.blocks.has(ahead.canonicalId) || changes.places.has(ahead.canonicalId)) {
         stays.current.delete(key)
       }
     }
@@ -974,7 +973,7 @@ export function DataVersionProvider({
     // or one of its rows: the next settle reads it again (P4).
     if (aheads.current.size > 0) {
       for (const [key, ahead] of aheads.current) {
-        if (changes.all || changes.lists.has(key) || ahead.rows.some((row) => changes.blocks.has(row.block.id))) aheads.current.delete(key)
+        if (changes.all || namesList(changes, key) || ahead.rows.some((row) => changes.blocks.has(row.block.id))) aheads.current.delete(key)
       }
     }
     // A list read ahead whose rows link to a node retagged, trashed or
@@ -1000,7 +999,7 @@ export function DataVersionProvider({
     // Rows travel where an edit moves them: a list it names, or one its
     // writes changed. A list read again for a row's text or counts moves
     // none, and every row re-renders on the travel topic.
-    const travel = caller.travel && (caller.lists.length > 0 || landing.lists.some((key) => changes.lists.has(key)))
+    const travel = caller.travel && (caller.lists.length > 0 || landing.lists.some((key) => namesList(changes, key)))
     const toNotify = [...new Set([...listTopics, ...(travel ? [ROW_TRAVEL_TOPIC] : []), ...landing.topics])]
     fetchAndNotify(keys, toNotify, afterNotify, { global: false, travel, still: caller.still, swapped: caller.swapped, seqs: changes.seqs }, rows)
   }, [clearPauses, notify, fetchAndNotify, onScreen])
@@ -1303,7 +1302,7 @@ export function DataVersionProvider({
       wrapperId: parentKey,
       canonicalId: target.id,
       newPlacementId: crypto.randomUUID(),
-      at: Date.now(),
+      at: clockNow(),
     }
     const outer = wrapper.placement.parentId
     // The wrapper's last row taken away, then the wrapper unwrapped: as the
@@ -1543,15 +1542,15 @@ export function DataVersionProvider({
     if (held === undefined || !mountedLists.current.has(parentKey)) return 'absent'
     if (held.rows.some((row) => row.block.id === blockId)) return 'held'
     const version = getVersion(CHILDREN_PREFIX + parentKey)
+    const landing = stashes.current.get(parentKey) // a row an edit made at the key, landed and not shown yet: the list's next commit shows it, so the focus that follows reads nothing around it (backlog #86)
+    if (landing?.kind === 'bump' && landing.version === version && landing.held.rows.some((row) => row.block.id === blockId)) return 'held'
     const opts = optsOf(parentKey)
     const [window] = await fetchRef.current([
       { parentId: parentOfKey(parentKey), at: { around: blockId, index: 0, block: true }, count: READ_AROUND, ...(opts.orphansOnly === true ? { orphansOnly: true } : {}), ...(opts.within !== undefined ? { within: opts.within } : {}) },
     ])
     if (!window?.rows.some((row) => row.block.id === blockId)) return 'absent'
-    // The list changed meanwhile, or since the window read it (a row an
-    // Enter made, before its change set lands): landed now, the window would
-    // stand for the whole list, and the rows the view holds would go. Its own
-    // landing reads it where it stands.
+    // The list changed meanwhile, or since the window read it (a row an Enter made, before its change set lands):
+    // landed now, the window would stand for the whole list and the view's rows would go. Its own landing reads it where it stands.
     const now = shownRows.current.get(parentKey)
     if (now !== held || getVersion(CHILDREN_PREFIX + parentKey) !== version || window.length !== held.length) return 'moving'
     landLists([parentKey], [withWindows(held, [window])], [CHILDREN_PREFIX + parentKey], undefined, { global: false, travel: false, still: [], swapped: [] }, historyScope())
@@ -1705,36 +1704,6 @@ export function linkTargetsOf(rows: Iterable<{ facts?: { links: Readonly<Record<
   const out = new Set<string>()
   for (const row of rows) for (const id of Object.keys(row.facts?.links ?? {})) out.add(id)
   return [...out].sort()
-}
-
-/**
- * A row's `layoutDependency`. motion measures a row for a layout animation
- * only in a commit where this changes, so rows travel when an edit moves
- * them and nowhere else. Every row reads the same value, so
- * a row that remounts elsewhere in a commit that moved nothing (a navigation,
- * a filter) matches the one that left, and its shared `layoutId` doesn't fly
- * it in from there; in a travel commit the leaving copy still holds the
- * value from before, so Tab's morph does.
- */
-export function useRowTravel(): number {
-  return useTopicVersion(ROW_TRAVEL_TOPIC)
-}
-
-/**
- * For a list an edit changes outside a bump's lists (a Properties table):
- * `land(update)` applies the list's state update and moves the travel topic
- * in one commit, so its rows, and the rows it pushes, travel as a child
- * list's do. A list that loads, rather than one an edit moved, sets its
- * state plainly and snaps (motion rule 2).
- */
-export function useTravelLanding(): (update: () => void) => void {
-  const { bump } = useContext(DataVersionContext)
-  return useCallback((update: () => void) => {
-    flushSync(() => {
-      update()
-      bump([ROW_TRAVEL_TOPIC])
-    })
-  }, [bump])
 }
 
 export function useDataVersion() {

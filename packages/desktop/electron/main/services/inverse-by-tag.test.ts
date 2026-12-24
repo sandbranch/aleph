@@ -103,14 +103,16 @@ describe('a field’s heading and part-of switch per tag', () => {
       expect(await found(ctx, partOf(CC))).toEqual([LAUNCH, BOTH, TASK].sort())
     }))
 
-  it('answers a holder with both tags by the first it got', () =>
+  it('answers a holder with both tags by the first by name, whichever it got first (#1799)', () =>
     withCtx(async (ctx) => {
+      // A tag's time isn't in the files, so the tag that answers is the first
+      // by name, as the file writes them, and a kept index agrees with a load.
       ctx.db.prepare("UPDATE block_tags SET created_at = created_at - 1000 WHERE block_id = ? AND tag = 'reunião'").run(BOTH)
       expect(sections(ctx)).toEqual([
-        ['Iniciativas', [LAUNCH]],
-        ['Reuniões', [WEEKLY, BOTH].sort()],
+        ['Iniciativas', [LAUNCH, BOTH].sort()],
+        ['Reuniões', [WEEKLY]],
       ])
-      expect(await found(ctx, partOf(CC))).toEqual([LAUNCH, TASK].sort())
+      expect(await found(ctx, partOf(CC))).toEqual([LAUNCH, BOTH, TASK].sort())
     }))
 
   it('reads and writes the settings by tag, only where a tag differs from the field', () =>

@@ -156,10 +156,44 @@ import { listWholeFolder, readOrgTexts } from '../workspace-folder.js'
 // (docs/plans/built-text.md, D5 to D7, migration v59), which a load before it took for fields of the node's: each row a
 // tag with a formula builds gets its line, by D6's rule, and a row no tag builds reads as its `:TEXT:`. The corpus's
 // `standup` and `retro` and seven rows, one for each case of the rule.
+// Version 45 (backlog #104): a value line with no label naming an id no block has stays text, which the corpus does not hold, so the digest held.
 // Its digest moved without a raise with migration v60 (docs/plans/built-text.md, D9, stage 3): a load ends with
 // `builds_owed` holding every tag with a formula, so the session builds each row from what its file holds, and the
 // migration logs the same at the upgrade, so a kept index holds what a load builds. The corpus's `standup` and `retro`.
-const RECORDED = { version: 44, digest: '46da636a4b7c97de' }
+// Version 46 (backlog #1783): when one id has a value line with no label and one with a label, the node takes the label
+// whichever line comes first, where 45 made no node when the bare line came first. The corpus holds no such pair.
+// Version 47 reads a trash entry's `:TRASHED_MENTION:` and `:TRASHED_VALUE:`, what a Delete everywhere changed, and
+// `:TRASHED_FIELD:`, the row and field a value left, which a load before it read as fields of the entry, into the trash
+// table's `unlinked` and `value_from` (migration v64, docs/plans/restore-puts-links-back.md). The corpus's trash file
+// holds the three keys: a mention and a value on "Gone with its child", the value with its own label (#1809), a field
+// and a loose key on two entries of its own.
+// Version 48 (backlog #1830): a drawer's value written `[[id:X][]]` whose node has no heading is an empty value again,
+// its node made, where 47 kept it as the text `[[id:X]]`; #104's rule holds for a bare Properties outline line alone.
+// The corpus holds no such line, so the digest stays.
+// Version 49 (backlog #1836): a link label's zero-width spaces read as the writer's escapes, a pair as one and one alone
+// as nothing, where 48 took out only the ones beside a bracket. A value's line naming a node whose text holds a mention
+// of a title ending in `]` now reads that mention whole, and a label written before with a zero-width space away from
+// a bracket reads without it. The corpus holds neither, so the digest stays.
+// Version 50 (backlog #1841): a node in the Trash has its places in the order its entry's `:TRASHED_FROM:` lines name
+// them, home first, which is the order the index made them in, where 49 made them in the order the outline holds them.
+// The order is the placements' rowids, which the digest leaves out, so it stays.
+// Version 51 (backlog #1849): a formula's name is its label as typed, `+C+`, where 50 read Org's markup in it and named
+// it `C`, so a formula's other name equal to its name as typed is its main name and dropped, where 50 kept it. The
+// corpus holds no formula whose name forms markup, so the digest stays.
+// Version 52 (backlog #1862): a value's node written in full under its holder reads the value's own label from its
+// `:VALUE_LABEL:`, where 51 read that key as a field of the node and the value took the node's name. The corpus holds
+// no such key, so the digest stays.
+// Version 53 (backlog #1739): a row's text ends at its last character, as Org reads a title, where 51 kept the spaces a
+// heading ended in and the ones Emacs puts before its tags. The corpus's row whose text ends in a space.
+// Version 59 (backlog #1930): a formula or a code block written in full as a value reads the value's text as the label
+// its node goes by (`labelOf`), where 52 took the node's whole text, so the corpus's formula value on Invoice 1 reads
+// another text and the digest moves. A value with no row of its own that a row links to stays in its field, where 52
+// filed it in the Library too; the corpus holds no such value.
+// Version 60: 53 and 59 together, as they met on main: a row's text ends at its last character (#1739) and a
+// formula or code block written as a value reads the value's text as its label (#1930), so the digest moves.
+// Version 61 (backlog #1635): a year, a month or a day of the Calendar under two headings loads as one node, where 60
+// loaded each heading as its own. The corpus writes every date once, so its digest stays.
+const RECORDED = { version: 61, digest: 'c3d5f2881a83ef40' }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
 

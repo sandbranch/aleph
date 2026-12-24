@@ -36,7 +36,8 @@ import { addTag, deleteTag, renameTag } from '../services/tag-edits.js'
 import { createBlock, setBlockNote, setTaskState, updateBlock } from '../services/block-edits.js'
 import { addTagProperty } from '../services/tag-schema.js'
 import { ensureTagContainer } from '../services/tag-blocks.js'
-import { addPropertyValue, getBlockProperties, hideBlockField } from '../services/block-properties.js'
+import { addPropertyValue, getBlockProperties } from '../services/block-properties.js'
+import { hideBlockField } from '../services/value-removal.js'
 import { createPropertyDefinition, updatePropertyDefinition } from '../services/property-definitions.js'
 import { getOrCreateDate } from '../services/calendar-dates.js'
 import type { Ctx } from '../services/context.js'
@@ -686,7 +687,7 @@ describe('the upkeep a merge needs, on the computer that writes the files (EA13b
 })
 
 // More walks, longer: `DEVICES_SEEDS=5 DEVICES_STEPS=2000`; `DEVICES_LOAD=1` loads
-// the writer's files at each round of the walk apart.
+// the writer's files at each round of the walk apart and of the join's walk.
 const SEEDS = Number(process.env['DEVICES_SEEDS'] ?? 1)
 const STEPS = Number(process.env['DEVICES_STEPS'] ?? 300)
 /** Whether the walk loads the writer's saved files at each round and holds the load to its index. */
@@ -955,7 +956,15 @@ describe('a computer new to the workspace (EA13c, §8)', () => {
     ['named with an older base', 'whole'],
   ] as const
   const cases = CASES.flatMap(([files, joined]) => Array.from({ length: SEEDS }, (_, seed) => [files, joined, seed] as const))
+  afterEach(() => {
+    vi.useRealTimers()
+  })
   it.each(cases)("joins the document from the base and the logs, and reads as the others once it takes their writes: files %s, read %s (seed %i)", async (files, joined, seed) => {
+    // The app's clock pinned and still, so every write shares one millisecond.
+    // The walk read the real clock until #1848: this is the minute the run that
+    // failed then stamped its rows with. No moment tried changed its outcome.
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(Date.UTC(2026, 11, 21, 9, 49))
     await withDevices(async (a, b) => {
       // A while of writes on both, each taking the other's, as before the new one comes.
       const walks = [walkOps(a.ctx, seeded(0x1a1 + seed), { calendar: false }), walkOps(b.ctx, seeded(0x1b1 + seed), { calendar: false })]
@@ -975,6 +984,9 @@ describe('a computer new to the workspace (EA13c, §8)', () => {
           d.doc.saved()
         }
         exchange([a, b])
+        // The writer's files load back as its index at each round too, where a merge can leave what the join no longer
+        // shows (#1940), by hand with `DEVICES_LOAD=1` until the kinds it finds are closed.
+        expect(LOAD_EACH_ROUND ? loadsAsSaved(a.ctx.db) : [], `round ${round}, a load of the writer's files`).toEqual([])
       }
       // A month on, the writer writes the base again, then saves the files:
       // it names them with that base.
@@ -1044,6 +1056,8 @@ describe('a computer new to the workspace (EA13c, §8)', () => {
           expect(differences(indexState(d.ctx.db), indexState(a.ctx.db))).toEqual([])
           expect(differences(documentState(d.doc.store), documentState(a.doc.store))).toEqual([])
         }
+        // The writer's index reads as a load of its own files: a row the merges left where the files can't write it shows here (#1875).
+        expect(loadsAsSaved(a.ctx.db), "a load of the writer's files").toEqual([])
       } finally {
         doc.close()
         db.close()

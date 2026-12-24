@@ -1,5 +1,5 @@
 import { useEffect, useMemo, type CSSProperties } from 'react'
-import { CAPTURE_SHADOW_ROOM, DAYS_BLOCK_ID, formatDayLabel, MONTH_NAMES, type BlockWithPlacement, present } from '@aleph/shared'
+import { CAPTURE_SHADOW_ROOM, DAYS_BLOCK_ID, formatDayLabel, MONTH_NAMES, type BlockWithPlacement, present, nowDate } from '@aleph/shared'
 import { NavigationProvider } from './contexts/NavigationContext.js'
 import { HistoryProvider } from './contexts/HistoryContext.js'
 import { PropertyDefinitionsProvider } from './contexts/PropertyDefinitionsContext.js'
@@ -98,7 +98,7 @@ function CaptureBox() {
     }),
     [land, putAway, discard],
   )
-  const now = new Date()
+  const now = nowDate()
   const day = formatDayLabel(now.getDate(), present(MONTH_NAMES[now.getMonth()]), now.getFullYear())
   return (
     <div className="capture-root" style={{ '--capture-room': `${CAPTURE_SHADOW_ROOM}px` } as CSSProperties}>

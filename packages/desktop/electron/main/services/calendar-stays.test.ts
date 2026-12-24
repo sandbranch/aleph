@@ -4,12 +4,17 @@
 // anything, so none becomes a plain row that takes a new heading and other
 // names. A row inside a day, or written by hand at a calendar level, moves as
 // any row does.
+//
+// A year, a month and every anchor (the Calendar among them) also stay put
+// against a delete (#1871): a delete of the row, a detach of its place and a
+// trash of the block are refused before any write, wherever the call comes
+// from, a connection included. A day goes with its rows, as a page does.
 
 import { describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HOME_BLOCK_ID, TEMPLATE_KIND, dayBlockId, generateKeyBetween, monthBlockId, yearBlockId } from '@aleph/shared'
+import { DAYS_BLOCK_ID, HOME_BLOCK_ID, TEMPLATE_KIND, dayBlockId, generateKeyBetween, monthBlockId, yearBlockId } from '@aleph/shared'
 import { openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
 import { addTag } from './tag-edits.js'
@@ -17,7 +22,9 @@ import { findTagBlock, getTagContainer } from './tag-blocks.js'
 import { isCalendarBlock } from './calendar-blocks.js'
 import type { Ctx } from './context.js'
 import { mayHaveOtherNames } from './other-names.js'
-import { movePlacement } from './placement-edits.js'
+import { movePlacement, removePlacement } from './placement-edits.js'
+import { deleteRendering } from './delete-rendering.js'
+import { trashBlock } from './trash.js'
 
 const drawer = (id: string) => `:PROPERTIES:\n:ID: ${id}\n:CREATED: [2026-09-28 Mon 09:00]\n:END:\n`
 
@@ -111,6 +118,61 @@ describe('a year, a month or a day in the Calendar', () => {
       expect(placeOf(ctx, weekNotes).parent).toBe(SEPTEMBER)
       movePlacement(ctx, placeOf(ctx, weekNotes).id, FIRST_OF_OCTOBER, generateKeyBetween(null, null))
       expect(placeOf(ctx, weekNotes).parent).toBe(FIRST_OF_OCTOBER)
+    })
+  })
+})
+
+describe('a year, a month and an anchor take no delete (#1871)', () => {
+  const HOLDS = /holds its days and can’t be deleted/u
+  const ANCHOR = /part of every workspace and stays where it is/u
+  /** What a refused delete must leave as it was: every place and the Trash. */
+  const snapshot = (ctx: Ctx) => ({
+    places: ctx.db.prepare('SELECT id, block_id, parent_id, position FROM placements ORDER BY id').all(),
+    trash: ctx.db.prepare('SELECT block_id FROM trash ORDER BY block_id').pluck().all(),
+  })
+
+  it('refuses a year and a month deleted, detached or trashed, before any write', () => {
+    withCtx((ctx) => {
+      const before = snapshot(ctx)
+      for (const block of [YEAR, SEPTEMBER]) {
+        const place = placeOf(ctx, block)
+        expect(() => deleteRendering(ctx, place.id), block).toThrow(HOLDS)
+        expect(() => {
+          removePlacement(ctx, place.id)
+        }, block).toThrow(HOLDS)
+        expect(() => {
+          trashBlock(ctx, block)
+        }, block).toThrow(HOLDS)
+      }
+      expect(snapshot(ctx)).toEqual(before)
+    })
+  })
+
+  it('refuses the Calendar and Home deleted, detached, trashed or moved', () => {
+    withCtx((ctx) => {
+      const before = snapshot(ctx)
+      for (const anchor of [DAYS_BLOCK_ID, HOME_BLOCK_ID]) {
+        const place = placeOf(ctx, anchor)
+        expect(() => deleteRendering(ctx, place.id), anchor).toThrow(ANCHOR)
+        expect(() => {
+          removePlacement(ctx, place.id)
+        }, anchor).toThrow(ANCHOR)
+        expect(() => {
+          trashBlock(ctx, anchor)
+        }, anchor).toThrow(ANCHOR)
+      }
+      expect(() => movePlacement(ctx, placeOf(ctx, DAYS_BLOCK_ID).id, HOME_BLOCK_ID, generateKeyBetween(null, null))).toThrow(ANCHOR)
+      expect(snapshot(ctx)).toEqual(before)
+    })
+  })
+
+  it('lets a day go to the Trash with its rows, and a row written by hand at a day’s level go as any row', () => {
+    withCtx((ctx) => {
+      expect(deleteRendering(ctx, placeOf(ctx, SEVENTH).id).kind).toBe('trashed')
+      const weekNotes = blockNamed(ctx, 'Week notes')
+      expect(deleteRendering(ctx, placeOf(ctx, weekNotes).id).kind).toBe('trashed')
+      const trashed = ctx.db.prepare('SELECT block_id FROM trash').pluck().all()
+      expect(trashed).toEqual(expect.arrayContaining([SEVENTH, weekNotes]))
     })
   })
 })

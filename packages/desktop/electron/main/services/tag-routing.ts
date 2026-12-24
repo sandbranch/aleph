@@ -3,9 +3,10 @@
 // tag. A leaf below the writes (docs/plans/split-blocks.md, seam 14).
 import { TAGS_BLOCK_ID, TEMPLATE_KIND } from '@aleph/org'
 import { ensureTagContainer, getTagContainer } from './tag-blocks.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { statement } from '../db/statements.js'
 import { isPropertyDefinition } from './properties-anchor.js'
+import { now } from '@aleph/shared/clock'
 
 function tagName(ctx: Ctx, tagBlockId: string): string | null {
   const row = statement(
@@ -57,5 +58,5 @@ export function routeUnderTag(ctx: Ctx, parentId: string | null, block: { id: st
   if (block.id !== null && isPropertyDefinition(ctx.db, block.id)) {
     throw AppError.invalidInput('A field stays in its tag’s Fields.')
   }
-  return getTagContainer(ctx, parentId, TEMPLATE_KIND) ?? ensureTagContainer(ctx, parentId, TEMPLATE_KIND, nowMs())
+  return getTagContainer(ctx, parentId, TEMPLATE_KIND) ?? ensureTagContainer(ctx, parentId, TEMPLATE_KIND, now())
 }

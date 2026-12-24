@@ -6,10 +6,15 @@
 // specs look for that the renderer no longer holds.
 //
 //   pnpm test:inventory         writes docs/quality/test-inventory.json
-//   pnpm test:inventory --check exits 1 when the file on disk differs from the tree
 //
 // It reads tracked files only, so a run on one commit gives one file: two runs
 // write the same bytes. The rules are in test-inventory-lib.ts.
+//
+// The file stays out of git (since 2026-12-24): run the command for a current
+// map. It holds the commit that last touched each test, so a commit that
+// changes a test can't hold an up-to-date copy of it, and the copy that was
+// committed fell 9,756 lines behind with nothing to say so. A shallow clone
+// (the cloud's) is refused, because its first and last commits would be wrong.
 import fs from 'node:fs'
 import path from 'node:path'
 import { git, repoRoot } from './files'
@@ -47,21 +52,16 @@ export function measure(): Inventory {
   })
 }
 
-const text = `${JSON.stringify(measure(), null, 1)}\n`
-if (process.argv.includes('--check')) {
-  const onDisk = fs.existsSync(OUT) ? fs.readFileSync(OUT, 'utf8') : ''
-  if (onDisk !== text) {
-    console.error('test-inventory: docs/quality/test-inventory.json is out of date. Run `pnpm test:inventory`.')
-    process.exit(1)
-  }
-  console.log('test-inventory: up to date')
-} else {
-  fs.writeFileSync(OUT, text)
-  const inv = JSON.parse(text) as Inventory
-  const counts = Object.entries(inv.counts)
-    .map(([a, n]) => `${a} ${String(n)}`)
-    .join(', ')
-  console.log(`test-inventory: ${counts}; ${String(Object.keys(inv.sourceFiles).length)} source files tested; ${String(inv.channels.length)} channels`)
-  console.log(`  class names missing from the renderer: ${String(inv.classSelectors.missing.length)} of ${String(inv.classSelectors.looked)}`)
-  console.log(`  wrote ${path.relative(root, OUT)}`)
+if (git(root, ['rev-parse', '--is-shallow-repository']).trim() === 'true') {
+  console.error("test-inventory: this clone is shallow, so each file's first and last commit would be wrong. Run `git fetch --unshallow` first.")
+  process.exit(1)
 }
+const text = `${JSON.stringify(measure(), null, 1)}\n`
+fs.writeFileSync(OUT, text)
+const inv = JSON.parse(text) as Inventory
+const counts = Object.entries(inv.counts)
+  .map(([a, n]) => `${a} ${String(n)}`)
+  .join(', ')
+console.log(`test-inventory: ${counts}; ${String(Object.keys(inv.sourceFiles).length)} source files tested; ${String(inv.channels.length)} channels`)
+console.log(`  class names missing from the renderer: ${String(inv.classSelectors.missing.length)} of ${String(inv.classSelectors.looked)}`)
+console.log(`  wrote ${path.relative(root, OUT)}`)

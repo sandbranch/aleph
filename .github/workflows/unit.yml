@@ -94,6 +94,14 @@ jobs:
         if: ${{ !cancelled() }}
         working-directory: packages/embeddings
         run: pnpm test
+      - name: identity
+        if: ${{ !cancelled() }}
+        working-directory: packages/identity
+        run: pnpm test
+      - name: export
+        if: ${{ !cancelled() }}
+        working-directory: packages/export
+        run: pnpm test
       - name: Summary
         if: ${{ !cancelled() }}
         env:

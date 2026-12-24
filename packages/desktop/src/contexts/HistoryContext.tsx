@@ -20,6 +20,7 @@ import { localDataService } from '../services/local-data-service.js'
 import { historyScope, setHistoryScope } from '../lib/history-scope.js'
 import { markTouched } from '../lib/undo-mark.js'
 import { freezeOutline } from '../lib/freeze-outline.js'
+import { tabToHistoryBar } from '../lib/history-bar-tab.js'
 
 export type HistoryMark = 'added' | 'changed' | 'removed'
 
@@ -212,6 +213,10 @@ export function HistoryProvider({ children }: { children: ReactNode }) {
 
   // The outline takes no edits while a version is in view (lib/freeze-outline.ts).
   useEffect(() => (state === null ? undefined : freezeOutline(inMain, { contextMenu: true })), [state])
+
+  // Tab goes from its rows to the bar and back, for as long as History is open.
+  const open = state !== null
+  useEffect(() => (open ? tabToHistoryBar(inMain) : undefined), [open])
 
   const marks = useMemo(() => {
     const m = state?.opened?.marks

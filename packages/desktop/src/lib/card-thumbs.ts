@@ -9,6 +9,7 @@
 
 import { keepCardThumb } from '../services/node-looks.js'
 import { assetUrl } from './render-links.js'
+import { workerAsks } from './worker-asks.js'
 
 /** The pictures drawn and kept (true), or that could not be (false), since the window opened. */
 const done = new Map<string, boolean>()
@@ -16,31 +17,16 @@ const done = new Map<string, boolean>()
 const asked = new Map<string, Array<(made: boolean) => void>>()
 let drawing = false
 
-let worker: Worker | null = null
-let seq = 0
-const waiting = new Map<number, (bytes: ArrayBuffer | null) => void>()
-
-function started(): Worker | null {
-  if (worker !== null) return worker
-  if (typeof Worker === 'undefined') return null
-  worker = new Worker(new URL('./card-thumbs.worker.ts', import.meta.url), { type: 'module' })
-  worker.onmessage = (event: MessageEvent<{ seq: number; bytes: ArrayBuffer | null }>) => {
-    const reply = waiting.get(event.data.seq)
-    waiting.delete(event.data.seq)
-    reply?.(event.data.bytes)
-  }
-  return worker
-}
+/** The worker stops this long after its last picture, and its memory with it: each picture it read whole stays in its heap until a collection. */
+const IDLE_MS = 5000
+const askWorker = workerAsks<{ seq: number; bytes: ArrayBuffer | null }>(
+  () => new Worker(new URL('./card-thumbs.worker.ts', import.meta.url), { type: 'module' }),
+  IDLE_MS,
+)
 
 /** The picture at `path` drawn small on the worker's thread: a WebP's bytes, or null. */
-function drawAway(path: string): Promise<ArrayBuffer | null> {
-  const w = started()
-  if (w === null) return Promise.resolve(null)
-  const at = ++seq
-  return new Promise((resolve) => {
-    waiting.set(at, resolve)
-    w.postMessage({ seq: at, url: assetUrl(path) })
-  })
+async function drawAway(path: string): Promise<ArrayBuffer | null> {
+  return (await askWorker({ url: assetUrl(path) }))?.bytes ?? null
 }
 
 /** Whether the picture at `path` was drawn small since the window opened. */
@@ -61,27 +47,10 @@ export function makeCardThumb(path: string): Promise<boolean> {
   })
 }
 
-/** The worker stops this long after its last picture, and its memory with it: each picture it read whole stays in its heap until a collection. */
-const IDLE_MS = 5000
-let idle: ReturnType<typeof setTimeout> | null = null
-
-function stopWhenIdle(): void {
-  if (idle !== null) clearTimeout(idle)
-  idle = setTimeout(() => {
-    idle = null
-    if (drawing || asked.size > 0) return
-    worker?.terminate()
-    worker = null
-  }, IDLE_MS)
-}
-
 async function drawNext(): Promise<void> {
   if (drawing) return
   const path = [...asked.keys()].pop()
-  if (path === undefined) {
-    stopWhenIdle()
-    return
-  }
+  if (path === undefined) return
   drawing = true
   const waiters = asked.get(path) ?? []
   asked.delete(path)

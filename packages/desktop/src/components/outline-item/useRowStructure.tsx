@@ -203,12 +203,17 @@ export function useRowStructure(props: OutlineItemProps, fromShape: ReturnType<t
   // so their hold still goes out.
   const filterAbove = useListFilter()
   const filterHere = item.block.view?.where != null && !isSearchKind ? item.block.id : filterAbove === LIBRARY_BLOCK_ID ? null : filterAbove
+  // The list reads under the list above it that filters, or under its own:
+  // the main process applies the list's own filter where it has one, so a
+  // filter set or cleared changes no read, and its rows land with the view
+  // (U4, drift 5).
+  const readUnder = filterAbove === null || filterAbove === LIBRARY_BLOCK_ID ? item.block.id : filterAbove
   const {
     items: storedChildren,
     loading: childrenLoading,
     held: childrenHeld,
     want: wantChildren,
-  } = useChildren(item.block.id, readsChildren, filterHere !== null ? { within: filterHere } : undefined)
+  } = useChildren(item.block.id, readsChildren, { within: readUnder })
   // A long list open here shows its first rows, and a press for the next
   // (EA10, docs/plans/ea10-long-lists-by-window.md, §5): the rows it holds
   // are the list's first, and these many more follow.
@@ -255,6 +260,8 @@ export function useRowStructure(props: OutlineItemProps, fromShape: ReturnType<t
     [isLiveTag, decoration.editors, childrenLoading, readsChildren, item.block.id, storedChildren, drawnRows, drawnHere],
   )
   const children = !decoration.belowSlots.includes('children') ? NO_ROWS : isSearchKind ? searchChildren : tagRows
+  // The rows it opens on, still read: its body grows once they are in (#1523).
+  const belowLoading = isSearchKind ? searchLoading : childrenLoading
   // A field's own rows sit under the setting they belong to, drawn there
   // and left out of the children drawn below: its search under Values ·
   // Nodes, its Options under Values · Fixed options, its search hidden
@@ -452,6 +459,7 @@ export function useRowStructure(props: OutlineItemProps, fromShape: ReturnType<t
 
   return {
     addTagSlotRow,
+    belowLoading,
     bulletFold: { hasHiddenContent: bulletHasHiddenContent, noDisc: bulletNoDisc },
     bump,
     childCount,

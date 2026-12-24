@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { applyOutlineOps, dropEdit, movesInsideItself, outdentEdit, removeEdit, rowsMovedBy, swapEdit, swapNeighbours, tickEdit } from './outline-edits.js'
+import { applyOutlineOps, dropEdit, movesInsideItself, outdentEdit, rowsMovedBy, swapEdit, swapNeighbours, tickEdit } from './outline-edits.js'
+import { removeEdit } from './outline-remove.js'
 import { facts, outline, ranked, row } from './outline-test-rows.js'
 import { present } from './present.js'
 import type { BlockWithPlacement } from './types/block.js'

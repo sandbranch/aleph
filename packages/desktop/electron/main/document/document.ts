@@ -27,7 +27,7 @@ import { createHash } from 'node:crypto'
 import { statSync } from 'node:fs'
 import { join } from 'node:path'
 import Sqlite, { type Database } from 'better-sqlite3'
-import { bucketOf, type DocumentEntry, present } from '@aleph/shared'
+import { bucketOf, type DocumentEntry, present, now as clockNow } from '@aleph/shared'
 import { auditScope } from '../audit.js'
 import { statement } from '../db/statements.js'
 import { namesTrashedSchema } from '../org-sync/compact.js'
@@ -174,8 +174,8 @@ export function joinWaiting(dir: string, folder: string): boolean {
 
 /** The files the index projects, as the document last saw them: a changed one has it read again. */
 function filesSignature(db: Database): string {
-  const files = db.prepare('SELECT sha256 FROM org_file_state WHERE id = 1').pluck().get() as string | undefined
-  const trash = db.prepare("SELECT sha256 FROM aleph_file_state WHERE name = 'trash.org'").pluck().get() as string | undefined
+  const files = statement(db, 'SELECT sha256 FROM org_file_state WHERE id = 1', { pluck: true }).get() as string | undefined
+  const trash = statement(db, "SELECT sha256 FROM aleph_file_state WHERE name = 'trash.org'", { pluck: true }).get() as string | undefined
   return `${files ?? ''}/${trash ?? ''}`
 }
 
@@ -231,7 +231,7 @@ export class WorkspaceDocument {
     private readonly opts: DocumentOptions,
   ) {
     this.later = opts.later ?? (fn => setImmediate(fn))
-    this.now = opts.now ?? Date.now
+    this.now = opts.now ?? clockNow
     this.clock = opts.clock ?? (() => performance.now())
     this.identity = deviceIdentity(opts.dir)
     this.store = new BucketStore(join(opts.dir, DOCUMENT_DB), newPeer())

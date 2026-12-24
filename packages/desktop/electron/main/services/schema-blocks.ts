@@ -55,25 +55,25 @@ export function dropSchemaBlocksFromLibrary(db: Database, among?: readonly strin
   // A reload's (EA11): the blocks it touched.
   const candidates = (
     among === undefined
-      ? (db
-          .prepare(
-            'SELECT p.block_id AS block_id FROM placements p ' +
-              'WHERE p.parent_id = ? ' +
-              '  AND p.block_id IN (SELECT block_id FROM placements GROUP BY block_id HAVING COUNT(*) > 1)',
-          )
+      ? (statement(
+          db,
+          'SELECT p.block_id AS block_id FROM placements p ' +
+            'WHERE p.parent_id = ? ' +
+            '  AND p.block_id IN (SELECT block_id FROM placements GROUP BY block_id HAVING COUNT(*) > 1)',
+        )
           .all(LIBRARY_BLOCK_ID) as Array<{ block_id: string }>)
-      : (db
-          .prepare(
-            'SELECT p.block_id AS block_id FROM placements p ' +
-              'WHERE p.parent_id = ? AND p.block_id IN (SELECT value FROM json_each(?)) ' +
-              '  AND (SELECT COUNT(*) FROM placements q WHERE q.block_id = p.block_id) > 1',
-          )
+      : (statement(
+          db,
+          'SELECT p.block_id AS block_id FROM placements p ' +
+            'WHERE p.parent_id = ? AND p.block_id IN (SELECT value FROM json_each(?)) ' +
+            '  AND (SELECT COUNT(*) FROM placements q WHERE q.block_id = p.block_id) > 1',
+        )
           .all(LIBRARY_BLOCK_ID, JSON.stringify(among)) as Array<{ block_id: string }>)
   ).map(r => r.block_id)
 
   if (candidates.length === 0) return
 
-  const drop = db.prepare('DELETE FROM placements WHERE block_id = ? AND parent_id = ?')
+  const drop = statement(db, 'DELETE FROM placements WHERE block_id = ? AND parent_id = ?')
   for (const blockId of candidates) {
     if (isSchemaBlock(db, blockId)) drop.run(blockId, LIBRARY_BLOCK_ID)
   }

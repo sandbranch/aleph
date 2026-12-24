@@ -15,7 +15,7 @@
 
 import type { Database } from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { newBlockId, present } from '@aleph/shared'
+import { newBlockId, present, now as clockNow } from '@aleph/shared'
 import { OPTIONS_KIND, TAGS_BLOCK_ID, parseOrgLink, type OrgTagTask } from '@aleph/org'
 import {
   ANCHOR_BLOCK_IDS,
@@ -28,7 +28,7 @@ import {
   type TaskFieldSnapshot,
   type TaskState,
 } from '@aleph/shared'
-import { AppError, nowMs, type Ctx, type WriteSteps } from './context.js'
+import { AppError, type Ctx, type WriteSteps } from './context.js'
 import { statement } from '../db/statements.js'
 import { fieldCount } from './node-places.js'
 import { runSteps } from './write-line.js'
@@ -36,6 +36,7 @@ import { isCalendarBlock } from './calendar-blocks.js'
 import { isSchemaBlock } from './schema-blocks.js'
 import { blocksAtOrBelow, effectiveFieldIds, lineageOf, liveTagIdOf } from './tag-lineage.js'
 import { ensureFieldRow, fieldRowId } from './tag-fields.js'
+import { deleteTaken } from './taken-rows.js'
 
 // ---------------------------------------------------------------------------
 // Settings
@@ -138,7 +139,7 @@ interface BlockRule {
 }
 
 function blockTaskRule(db: Database, blockId: string): BlockRule {
-  const tags = statement(db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY created_at, rowid', { pluck: true }).all(
+  const tags = statement(db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY tag', { pluck: true }).all(
     blockId,
   ) as string[]
   let makesTask = false
@@ -192,7 +193,7 @@ function fieldIsDone(db: Database, blockId: string, m: Mapping): boolean {
 
 /** A value block nothing else uses: no placement, no children, one value row. */
 function isPrivate(db: Database, blockId: string): boolean {
-  const n = (sql: string) => db.prepare(sql).pluck().get(blockId) as number
+  const n = (sql: string) => statement(db, sql, { pluck: true }).get(blockId) as number
   return (
     n('SELECT COUNT(*) FROM placements WHERE block_id = ?') === 0 &&
     n('SELECT COUNT(*) FROM placements WHERE parent_id = ?') === 0 &&
@@ -220,29 +221,40 @@ function fieldRowFor(db: Database, blockId: string, defId: string, now: number):
   return ensureFieldRow(db, { id: fieldRowId(blockId, defId), blockId, propertyId: defId }, now)
 }
 
-/** Take a field's values off, trashing the value blocks only they used. */
-function clearValues(db: Database, rowId: string, now: number): void {
+/**
+ * Take a field's values off, and its row's own value with them: a row left
+ * with none read the value it last took (backlog #1852). Returns the value
+ * blocks only they used, each once, for the caller to settle.
+ */
+function clearValues(db: Database, rowId: string, now: number): string[] {
+  const left = new Set<string>()
   for (const v of valuesOf(db, rowId)) {
     statement(db, 'DELETE FROM block_property_values WHERE id = ?').run(v.id)
-    if (v.ref_block_id !== null && isPrivate(db, v.ref_block_id)) {
-      statement(db, 'INSERT OR REPLACE INTO trash (block_id, trashed_at) VALUES (?, ?)').run(v.ref_block_id, now)
-    }
+    if (v.ref_block_id !== null && isPrivate(db, v.ref_block_id)) left.add(v.ref_block_id)
   }
+  statement(db, "UPDATE block_properties SET value = '', updated_at = ? WHERE id = ?").run(now, rowId)
+  return [...left]
+}
+
+/** A tick's or a load's values taken off: the value blocks only they used go to the trash, as they have since T9. */
+function trashValuesOff(db: Database, rowId: string, now: number): void {
+  for (const id of clearValues(db, rowId, now)) statement(db, 'INSERT OR REPLACE INTO trash (block_id, trashed_at) VALUES (?, ?)').run(id, now)
 }
 
 function insertValue(db: Database, rowId: string, cell: { value: string; refBlockId: string | null; position: number }, now: number): void {
   const { value, refBlockId, position } = cell
-  db.prepare(
+  statement(
+    db,
     'INSERT INTO block_property_values (id, property_id, value, ref_block_id, position, created_at, updated_at) ' +
       'VALUES (?, ?, ?, ?, ?, ?, ?)',
   ).run(randomUUID(), rowId, value, refBlockId, position, now, now)
-  db.prepare('UPDATE block_properties SET value = ?, updated_at = ? WHERE id = ?').run(value, now, rowId)
+  statement(db, 'UPDATE block_properties SET value = ?, updated_at = ? WHERE id = ?').run(value, now, rowId)
 }
 
 /** A private value block holding `content`, as a value cell makes one. */
 function newValueBlock(db: Database, content: string, now: number): string {
   const id = newBlockId(now)
-  db.prepare('INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)').run(id, content, now, now)
+  statement(db, 'INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)').run(id, content, now, now)
   return id
 }
 
@@ -255,18 +267,18 @@ function setField(db: Database, blockId: string, m: Mapping, done: boolean, now:
     const values = valuesOf(db, rowId)
     const only = values.length === 1 ? present(values[0]) : null
     if (only !== null && only.ref_block_id !== null && isPrivate(db, only.ref_block_id)) {
-      db.prepare('UPDATE blocks SET content = ?, updated_at = ? WHERE id = ?').run(text, now, only.ref_block_id)
-      db.prepare('UPDATE block_property_values SET value = ?, updated_at = ? WHERE id = ?').run(text, now, only.id)
+      statement(db, 'UPDATE blocks SET content = ?, updated_at = ? WHERE id = ?').run(text, now, only.ref_block_id)
+      statement(db, 'UPDATE block_property_values SET value = ?, updated_at = ? WHERE id = ?').run(text, now, only.id)
     } else {
-      clearValues(db, rowId, now)
+      trashValuesOff(db, rowId, now)
       insertValue(db, rowId, { value: text, refBlockId: newValueBlock(db, text, now), position: 0 }, now)
     }
   } else {
     const target = done ? present(m.done) : present(m.todo)
-    clearValues(db, rowId, now)
+    trashValuesOff(db, rowId, now)
     insertValue(db, rowId, { value: target.label, refBlockId: target.id, position: 0 }, now)
   }
-  db.prepare('UPDATE blocks SET updated_at = ? WHERE id = ?').run(now, blockId)
+  statement(db, 'UPDATE blocks SET updated_at = ? WHERE id = ?').run(now, blockId)
 }
 
 function fieldHolds(db: Database, blockId: string, m: Mapping, optionId: string): boolean {
@@ -276,10 +288,17 @@ function fieldHolds(db: Database, blockId: string, m: Mapping, optionId: string)
   return values.length === 1 && present(values[0]).ref_block_id === optionId
 }
 
-/** Put a field back as a snapshot found it: the undo of a tick or an untick. */
+/**
+ * Put a field back as a snapshot found it: the undo of a tick or an untick.
+ * A value block the tick made goes for good with its rows, as an undo takes
+ * what its step made (`take-away.ts`; backlog #1852): before, it went to the
+ * trash with no place, which the Trash never listed and a load dropped.
+ */
 function restoreFieldSnapshot(db: Database, snap: TaskFieldSnapshot, now: number): void {
   const rowId = fieldRowFor(db, snap.blockId, snap.propertyId, now)
-  clearValues(db, rowId, now)
+  const kept = new Set(snap.values.map((v) => v.refBlockId))
+  const made = clearValues(db, rowId, now).filter((id) => !kept.has(id))
+  if (made.length > 0) deleteTaken(db, made)
   snap.values.forEach((v, i) => {
     if (v.refBlockId !== null) {
       statement(db, 'DELETE FROM trash WHERE block_id = ?').run(v.refBlockId)
@@ -452,15 +471,14 @@ export function anyTagTask(db: Database): boolean {
  * file's keywords being the truth (your answer, 2026-10-13).
  */
 export function reconcileTaskFieldsAtLoad(db: Database, now: number, among?: readonly string[]): void {
-  if (db.prepare('SELECT 1 FROM tag_tasks LIMIT 1').get() === undefined) return
+  if (statement(db, 'SELECT 1 FROM tag_tasks LIMIT 1').get() === undefined) return
   // A reload's (EA11): the blocks it touched.
-  const tasks = db
-    .prepare(
-      'SELECT DISTINCT b.id FROM blocks b JOIN block_tags bt ON bt.block_id = b.id WHERE b.task_state IS NOT NULL' +
-        (among === undefined ? '' : ' AND b.id IN (SELECT value FROM json_each(?))'),
-    )
-    .pluck()
-    .all(...(among === undefined ? [] : [JSON.stringify(among)])) as string[]
+  const tasks = statement(
+    db,
+    'SELECT DISTINCT b.id FROM blocks b JOIN block_tags bt ON bt.block_id = b.id WHERE b.task_state IS NOT NULL' +
+      (among === undefined ? '' : ' AND b.id IN (SELECT value FROM json_each(?))'),
+    { pluck: true },
+  ).all(...(among === undefined ? [] : [JSON.stringify(among)])) as string[]
   const made = tasks.filter(id => blockTaskRule(db, id).makesTask)
   reconcileBoxes(db, new Map(made.map(id => [id, true])), now)
 }
@@ -515,7 +533,7 @@ function pinned(db: Database, setting: TagTaskSetting): TagTaskSetting {
  */
 export function setTagTask(ctx: Ctx, tagId: string, requested: TagTaskSetting | null): SetTagTaskResult {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const tag = liveTagName(db, tagId)
   if (requested !== null && requested.mode !== 'on' && requested.mode !== 'off') {
     throw AppError.invalidInput(`unknown task mode: ${String(requested.mode)}`)
@@ -546,7 +564,7 @@ export function setTagTask(ctx: Ctx, tagId: string, requested: TagTaskSetting | 
 /** Put fields back as snapshots found them: the undo of a tick (O8, T9). */
 export function restoreTaskFields(ctx: Ctx, snapshots: TaskFieldSnapshot[]): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   db.transaction(() => {
     for (const snap of snapshots) restoreFieldSnapshot(db, snap, now)
   })()
@@ -570,7 +588,7 @@ export function undoTagTask(ctx: Ctx, tagId: string | null, receipt: SetTagTaskR
 export function undoTagTaskSteps(ctx: Ctx, tagId: string | null, receipt: SetTagTaskResult): WriteSteps<void> {
   const { db } = ctx
   function* steps(): Generator<number, void, void> {
-    const now = nowMs()
+    const now = clockNow()
     if (tagId !== null) {
       if (receipt.before === null) db.prepare('DELETE FROM tag_tasks WHERE tag_id = ?').run(tagId)
       else {
@@ -598,9 +616,7 @@ export const STEP_ROWS = 20
 
 /** Each tag's task setting, as the tree read it (pass 1b). */
 export function writeTagTasks(db: Database, pending: ReadonlyArray<{ tagId: string; task: OrgTagTask }>): void {
-  const insert = db.prepare(
-    'INSERT OR REPLACE INTO tag_tasks (tag_id, mode, field_id, done_id, todo_id) VALUES (?, ?, ?, ?, ?)',
-  )
+  const insert = statement(db, 'INSERT OR REPLACE INTO tag_tasks (tag_id, mode, field_id, done_id, todo_id) VALUES (?, ?, ?, ?, ?)')
   const idOf = (raw: string | null) => (raw === null ? null : (parseOrgLink(raw.trim())?.uuid ?? null))
   for (const { tagId, task } of pending) {
     if (task.mode !== 'on' && task.mode !== 'off') continue

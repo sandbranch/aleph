@@ -4,6 +4,7 @@ import { useHistoryInView } from '../contexts/HistoryContext.js'
 import { addDays, dateParts, isoOf, isoOfParts } from '../lib/day-stream.js'
 import { localDataService } from '../services/local-data-service.js'
 import { usePrefetchPage } from './usePrefetchPage.js'
+import { nowDate } from '@aleph/shared/clock'
 
 /** Where a day's buttons and picker take the page: a day's ids, from the top. A step's page is read ahead and fades with no wait. */
 type OnNavigateToDate = (path: CalendarPath, opts?: { step?: boolean }) => void
@@ -117,7 +118,7 @@ export function useCalendarDayNav(currentDate: Date | null, onNavigateToDate: On
     [onNavigateToDate, prefetchPage],
   )
 
-  const navigateToToday = useCallback(() => go(isoOf(new Date()), false, () => localDataService.getOrCreateToday()), [go])
+  const navigateToToday = useCallback(() => go(isoOf(nowDate()), false, () => localDataService.getOrCreateToday()), [go])
 
   const navigateToDate = useCallback(
     (year: number, month: number, day: number) => go(isoOfParts(year, month, day), false, () => localDataService.getOrCreateDate(year, month, day)),
@@ -128,7 +129,7 @@ export function useCalendarDayNav(currentDate: Date | null, onNavigateToDate: On
   const { pastDays, pastIsos } = usePastDays(inPast)
   const pastPrev = currentIso === null ? undefined : pastIsos.filter((iso) => iso < currentIso).at(-1)
   const pastNext = currentIso === null ? undefined : pastIsos.find((iso) => iso > currentIso)
-  const pastToday = pastDays?.has(isoOf(new Date())) === true
+  const pastToday = pastDays?.has(isoOf(nowDate())) === true
   const pathOfPast = useCallback(
     (iso: string): Promise<CalendarPath> => {
       const day = pastDays?.get(iso)

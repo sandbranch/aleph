@@ -42,6 +42,12 @@
 // - A row's links draw the tags of the nodes they link to (`RowFacts.links`):
 //   a list on screen, or a list of entries, whose rows link to a node whose
 //   tags changed, or one that went to the trash or came back, is read again.
+// - A node whose edited time alone moved (`edited`, #1910,
+//   docs/plans/field-edit-refresh.md) raises no topic of its row: what shows
+//   the time reads it from `lib/edited-times.ts`. A list whose view reads the
+//   time (`editedLists`) is read whole where it is on screen, and the entries
+//   kept newest first (References, inverse relations, a tag's page, Unlinked
+//   mentions) where they show the node.
 
 import { cellKeyParts, inlineKeyParts, type ChangeSet, type ChangeSetGlobal } from '@aleph/shared'
 
@@ -49,6 +55,10 @@ import { cellKeyParts, inlineKeyParts, type ChangeSet, type ChangeSetGlobal } fr
 export interface Changes {
   seqs: number[]
   blocks: Set<string>
+  /** Nodes whose edited time alone moved, each with the time named last (#1910). */
+  edited: Map<string, number>
+  /** Lists whose view reads the edited time of such a node of theirs. */
+  editedLists: Set<string>
   /** List keys: a parent's id, 'null' for the roots. */
   lists: Set<string>
   places: Set<string>
@@ -78,6 +88,8 @@ export function mergeChanges(sets: readonly ChangeSet[]): Changes {
   const c: Changes = {
     seqs: [],
     blocks: new Set(),
+    edited: new Map(),
+    editedLists: new Set(),
     lists: new Set(),
     places: new Set(),
     tags: new Set(),
@@ -95,6 +107,7 @@ export function mergeChanges(sets: readonly ChangeSet[]): Changes {
   for (const s of sets) {
     c.seqs.push(s.seq)
     for (const id of s.blocks) c.blocks.add(id)
+    mergeEdited(c, s)
     for (const id of s.lists) c.lists.add(listKey(id))
     for (const id of s.places) c.places.add(id)
     for (const id of s.tags) c.tags.add(id)
@@ -110,6 +123,18 @@ export function mergeChanges(sets: readonly ChangeSet[]): Changes {
     if (s.all === true) c.all = true
   }
   return c
+}
+
+/** A change set's edited times into `c`, each node keeping the one named last, and the lists whose view reads them (#1910). */
+function mergeEdited(c: Changes, s: ChangeSet): void {
+  // The time that arrived last stands, whatever its value: a History restore or a take can carry an older one.
+  for (const [id, at] of s.edited ?? []) c.edited.set(id, at)
+  for (const id of s.editedLists ?? []) c.editedLists.add(id)
+}
+
+/** Whether the change sets name a list: its rows changed, or its view reads a time that moved (#1910). */
+export function namesList(c: Pick<Changes, 'lists' | 'editedLists'>, key: string): boolean {
+  return c.lists.has(key) || c.editedLists.has(key)
 }
 
 /** What a list of entries on screen shows: the blocks of its entries, the lists it read, and the nodes its entries link to. */
@@ -172,6 +197,13 @@ export const FORMULA_PREFIX = 'formula:'
 /** Every formula's value, worked out again: an open's first build, the numbers settings. */
 export const FORMULAS_TOPIC = 'formulas'
 
+/**
+ * The lists of entries kept newest edit first, which a node whose edited time
+ * moved may move in (#1910): References and Unlinked mentions, inverse
+ * relations, a tag's page.
+ */
+const NEWEST_FIRST = ['references:', 'inverse:', 'blocks-by-tag:']
+
 /** How far below a block whose places changed its rows ask again whether they can be ticked: a day sits three below the Calendar. */
 const TICK_DEPTH = 4
 
@@ -203,6 +235,7 @@ export function landingFor(c: Changes, screen: OnScreen): Landing {
     topics.add(`children:${key}`)
     if (screen.lists.has(key)) lists.add(key)
   }
+  landEditedTimes(c, screen, lists, topics)
   const listed = landFormulas(c, screen, rows, lists, topics)
   const byRow = new Map<string, string[]>()
   for (const [key, blocks] of screen.lists) {
@@ -284,6 +317,20 @@ export function landingFor(c: Changes, screen: OnScreen): Landing {
     }
   }
   return { lists: [...lists], rows: [...byRow], topics: [...topics] }
+}
+
+/**
+ * Nodes whose edited time alone moved (#1910): no topic of their rows. A list
+ * on screen whose view reads the time is read whole, and a list of entries
+ * kept newest edit first that shows one of them is read again.
+ */
+function landEditedTimes(c: Changes, screen: OnScreen, lists: Set<string>, topics: Set<string>): void {
+  for (const key of c.editedLists) if (screen.lists.has(key)) lists.add(key)
+  if (c.edited.size === 0) return
+  const edited: ReadonlySet<string> = new Set(c.edited.keys())
+  for (const [topic, shown] of screen.entries) {
+    if (NEWEST_FIRST.some((prefix) => topic.startsWith(prefix)) && anyIn(shown.blocks, edited)) topics.add(topic)
+  }
 }
 
 /**

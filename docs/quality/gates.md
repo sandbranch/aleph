@@ -258,7 +258,7 @@ staged files include one it reads:
 | --- | --- | --- |
 | `eslint` | `scripts/quality/hooks/lint-files.mjs`: ESLint with `--pass-on-unpruned-suppressions` on the staged TypeScript files | `packages/**/*.{ts,tsx}` |
 | `prettier` | `scripts/quality/hooks/format-check.mjs`: see Formatting below | `*.{ts,tsx,mjs}` |
-| `typecheck` | `scripts/quality/hooks/typecheck-changed.mjs`: `tsc --noEmit` for each program a staged file is in (desktop's renderer, main process, `e2e` and `audit`, org, shared, api, embeddings); a change in shared or org also checks desktop and api | `packages/**/*.{ts,tsx}` |
+| `typecheck` | `scripts/quality/hooks/typecheck-changed.mjs`: `tsc --noEmit` for each program a staged file is in (desktop's renderer, main process, `e2e` and `audit`, org, shared, api, embeddings, identity, export); a change in shared or org also checks desktop and api, and a change in identity or export checks desktop's main process | `packages/**/*.{ts,tsx}` |
 | `knip` | `hooks/knip-check.mjs`: knip whole, its counts against the baseline | TypeScript, any `package.json`, `knip.json` |
 | `depcruise` | `pnpm exec depcruise packages --ignore-known`, the whole repo | TypeScript and the two architecture files |
 | `jscpd` | `pnpm exec jscpd --baseline .jscpd-baseline.json --fail-on-new-clones`, the whole repo (0.6 s; a clone's other half sits in a file the commit did not touch, so a changed-files run would miss it) | TypeScript and the two duplication files |
@@ -328,7 +328,7 @@ memory; the names held, and what differed is below).
 | --- | --- | --- | --- |
 | `PreToolUse` | `Edit\|Write\|MultiEdit\|NotebookEdit\|Bash` | `pre-tool-use.mjs` | refuses what would loosen a gate |
 | `PostToolUse` | `Edit\|Write\|MultiEdit` | `post-edit.mjs` | ESLint, the Prettier check and the size ceiling on the file just written; adds the file's path to the session's list of edited files (since 2026-12-07, for the Stop gate) |
-| `SessionStart`, `UserPromptSubmit`, `PreToolUse` (Bash, only a `git push`), `PostToolUse` (every tool, at most every 45 s) | `startup\|resume\|clear\|compact` for the first, none or `Bash` or `*` for the rest | `session-board.mjs` | not a gate: puts the session board's open notes in front of the session, all of them at its start and the new or changed ones after, plus the latest unit-test run on main when it is red, at a session's start and at a prompt when it changed (since 2026-12-06, so the board's read-before-each-task rule no longer depends on a session remembering it) |
+| `SessionStart`, `UserPromptSubmit`, `PreToolUse` (Bash, only a `git push`), `PostToolUse` (every tool, at most every 45 s) | `startup\|resume\|clear\|compact` for the first, none or `Bash` or `*` for the rest | `session-board.mjs` | not a gate: puts the session board's open notes in front of the session, all of them at its start and the new or changed ones after, plus the latest unit-test run on main when it is red, at a session's start and at a prompt when it changed (since 2026-12-06, so the board's read-before-each-task rule no longer depends on a session remembering it), and the Inbox's rows the session has not seen. Those come from a copy every session shares, `inbox.json` in its state folder, which a background run of the script refreshes when it is older than 30 seconds, one run at a time. The hook never waits on the read, which loads the workspace in 6 to 10 s on a busy Mac (since 2026-12-24) |
 | `Stop` | none | `stop-gate.mjs` | the ratchet (with `--only` the files this session edited, since 2026-12-07: their sizes against their ceilings, and the counter rows they raised against HEAD, so another session's file or counter rise is left to that session; and with `--skip-rises`, since 2026-12-06: a rise is judged at the commit, by its message, and an uncommitted one in a shared tree stopped sessions that had not made it) and the commit hook's checks on the files this session edited that changed since HEAD (since 2026-12-07; a session that edited none through the tools holds nothing); keeps the session going until they pass |
 
 **The per-session list (since 2026-12-07).** `post-edit.mjs` appends each edited
@@ -416,6 +416,30 @@ never lets the commit hooks be skipped: `--no-verify` and `LEFTHOOK=0` are
 refused whatever the variable says, and a person who needs either runs the git
 command in their own terminal. A raise of a number the ratchet holds is a
 commit that starts with `ratchet:`, made after the user said so.
+
+**What reaches the user** (the user's word, 2026-12-23). The user's approval is
+needed only for a change that weakens a protection. The gates session decides
+every other change to a protected file itself, whoever asks for it: it reads
+the diff in full, without the asking session's explanation, and commits it
+when it finds that the change weakens nothing, saying why in the commit
+message. A change weakens a protection when it does any of these:
+
+- in a workflow, changes a trigger, a permission, the use of a secret, or a
+  step that runs a contributor's code;
+- loosens a lint rule, a suppression, a check or a hook, or widens what the
+  hooks allow;
+- raises a ceiling, a baseline or a number the ratchet holds, beyond the
+  routine cases above.
+
+Such a change goes to the user with a brief that names what it weakens. The
+reason: the user can't check a gate change on their
+own, so an approval asked for every change becomes a formality, and the one
+change that matters gets the same quick yes. Two changes of 2026-12-23 show
+the line. The PR checks workflow (5e42f0f50) runs a contributor's code, so it
+went to the user. The Mac check's icon flag (e22ee38b9) weakens nothing, and
+under this rule the gates session commits it alone. The rule changes no
+mechanism: a write to a protected file still needs the override, so the gates
+session runs with it.
 
 **`PostToolUse`: what remains.** After an edit to a TypeScript file under
 `packages/`, ESLint (the frozen violations stay silent) and the Prettier check

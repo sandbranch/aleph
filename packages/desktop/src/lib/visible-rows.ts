@@ -80,6 +80,8 @@ export interface RowFacts {
   calendar: boolean
   /** A tree position it can't leave, a year, a month or a day (`Decoration.placeFixed`): no move, no drag. */
   placeFixed: boolean
+  /** A year or a month, which no delete takes (`Decoration.frame`, #1871). */
+  frame: boolean
   /** Open whatever its collapse state says: a day in the continuous calendar, its rows the day. No level to close. */
   stayOpen: boolean
   /**

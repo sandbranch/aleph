@@ -2,6 +2,7 @@ import { useCallback } from 'react'
 import type { TaskState } from '@aleph/shared'
 import { afterClick, afterCmdEnter } from '../lib/task.js'
 import { flushTextEdit, recordSetTaskState } from '../services/history/index.js'
+import { boxesMade } from '../lib/box-made.js'
 import { useDataVersion } from '../contexts/DataVersion.js'
 
 /**
@@ -26,12 +27,20 @@ export function useTaskActions(
   const set = useCallback(
     (next: TaskState | null) => {
       flushTextEdit()
+      // A box your gesture makes fades in as it mounts, at the key or a
+      // commit later (U4 item C, lib/box-made.ts).
+      if (state === null && next !== null) boxesMade([blockId])
       if (atKey?.(next) === true) return
       // The box, the fields a tag maps it onto and the parents counting
       // finished tasks land with its change set.
-      recordSetTaskState(blockId, state, next).then(() => { bump() }, (err: unknown) => {
-        console.error('task state refused', err)
-      })
+      recordSetTaskState(blockId, state, next).then(
+        () => {
+          bump()
+        },
+        (err: unknown) => {
+          console.error('task state refused', err)
+        },
+      )
     },
     [blockId, state, bump, atKey],
   )

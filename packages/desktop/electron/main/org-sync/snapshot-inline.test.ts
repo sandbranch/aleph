@@ -71,7 +71,7 @@ const writerOf = ({ folder, db, ctx, keeper }: Awaited<ReturnType<typeof sentenc
     ctx: () => ctx,
     builds: () => snapshotsHere(folder, () => db),
     pending: () => false,
-    siteIcons: () => ({}),
+    web: () => ({}),
     formulas: (ids) => keeper.snapshotOf(ids),
     inline: (c, ids) => keeper.inlineSnapshotOf(c, ids),
   })
@@ -81,7 +81,7 @@ const joined = (runs: readonly SnapshotRun[]) => runs.map((r) => r.s).join('')
 
 const SAYS_RUNS = [
   { t: 'text', s: 'We have ' },
-  { t: 'text', s: '{=Price*2}', formula: { value: '20' } },
+  { t: 'text', s: '{=Price*2}', formula: { value: '20', links: [id(32)] } },
   { t: 'text', s: ' left' },
 ]
 const BOTH_RUNS = [
@@ -114,7 +114,7 @@ describe('a formula in a sentence in the snapshot', () => {
       opened.keeper.take(opened.ctx, { blocks: [id(32)], places: [], lists: [], results: [] })
       writer.saved()
       writer.flush()
-      expect(runsOf(written(opened.folder), SAYS)[1]).toEqual({ t: 'text', s: '{=Price*2}', formula: { value: '22' } })
+      expect(runsOf(written(opened.folder), SAYS)[1]).toEqual({ t: 'text', s: '{=Price*2}', formula: { value: '22', links: [id(32)] } })
     } finally {
       writer.close()
       opened.db.close()
@@ -129,7 +129,7 @@ describe('a formula in a sentence in the snapshot', () => {
       writer.saved()
       writer.flush()
       const snapshot = written(opened.folder)
-      expect(runsOf(snapshot, SAYS)[1]).toEqual({ t: 'text', s: '{=Price*2}', formula: {} })
+      expect(runsOf(snapshot, SAYS)[1]).toEqual({ t: 'text', s: '{=Price*2}', formula: { links: [id(32)] } })
       expect(runsOf(snapshot, BOTH).filter((r) => r.t === 'text' && r.formula !== undefined)).toEqual([
         { t: 'text', s: '{=1+1}', formula: {} },
         { t: 'text', s: '{=1/0}', formula: {} },

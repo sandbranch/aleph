@@ -8,7 +8,7 @@
 // row somewhere other than where the window put it: the window then reads
 // its lists again, and the row goes back.
 
-import { newBlockId, type LongWriteKind, PROPERTIES_BLOCK_ID, TAGS_BLOCK_ID, TEMPLATE_KIND, withFillTokens, type BlockWithPlacement, type CopyOp, type CreateOp, type DrawnOp, type MadeUnder, type MoveOp, type NoteOp, type OutlineEdit, type OutlineEditAnswer, type OutlineOp, type ReifyOp, type RemovedRow, type RestoreOp, type TaskOp, type TaskStateChange, type TextOp, type TrashOp, type UnwrapOp } from '@aleph/shared'
+import { newBlockId, type LongWriteKind, PROPERTIES_BLOCK_ID, TAGS_BLOCK_ID, TEMPLATE_KIND, withFillTokens, type BlockWithPlacement, type CopyOp, type CreateOp, type DrawnOp, type MadeUnder, type MoveOp, type NoteOp, type OutlineEdit, type OutlineEditAnswer, type OutlineOp, type ReifyOp, type RelabelReceipt, type RemovedRow, type RestoreOp, type TaskOp, type TaskStateChange, type TextOp, type TrashOp, type UnwrapOp, now } from '@aleph/shared'
 import { randomUUID } from 'node:crypto'
 import { createBlock, setBlockNote, setTaskState, updateBlock } from './block-edits.js'
 import { findTagBlock, getTagContainer } from './tag-blocks.js'
@@ -27,6 +27,7 @@ import { fillOnMove, unfillOnMove } from './field-from-parent.js'
 import { copyRowsAt } from './paste-rows.js'
 import { makeDrawnCopy } from './drawn-template.js'
 import { setBlockKind } from './search.js'
+import { takeRelabelReceipt } from './labels.js'
 
 export function applyOutlineEdit(ctx: Ctx, edit: OutlineEdit): OutlineEditAnswer {
   return ctx.db.transaction(() => runSteps(outlineEditSteps(ctx, edit).steps))()
@@ -150,7 +151,7 @@ export function madeUnder(ctx: Ctx, parentId: string): MadeUnder | null {
   return keepingOwnWrappers(ctx, () => {
     ctx.db.exec('SAVEPOINT made_under')
     try {
-      const at = Date.now()
+      const at = now()
       const id = newBlockId(at)
       // Last in the list, as the unwrap's read ahead places its row: the
       // read needs a row there, and no read of the list's keys.
@@ -178,9 +179,10 @@ export function madeUnder(ctx: Ctx, parentId: string): MadeUnder | null {
 }
 
 /** One op, written; what its undo needs that only the main process knows, or null. */
-function applyOp(ctx: Ctx, op: OutlineOp): TaskStateChange | RemovedRow | null {
+function applyOp(ctx: Ctx, op: OutlineOp): TaskStateChange | RemovedRow | RelabelReceipt | null {
   if (op.kind === 'task') return applyTask(ctx, op)
   if (op.kind === 'unwrap') return applyUnwrap(ctx, op)
+  if (op.kind === 'text') return applyText(ctx, op)
   // A Duplicate's rows copied whole, as its paste makes them (./paste-rows.ts).
   if (op.kind === 'copy') {
     copyRowsAt(ctx, op)
@@ -206,7 +208,7 @@ function applyTask(ctx: Ctx, op: TaskOp): TaskStateChange {
   return change
 }
 
-function applyWrite(ctx: Ctx, op: Exclude<OutlineOp, TaskOp | UnwrapOp | CopyOp | DrawnOp>): void {
+function applyWrite(ctx: Ctx, op: Exclude<OutlineOp, TaskOp | UnwrapOp | CopyOp | DrawnOp | TextOp>): void {
   switch (op.kind) {
     case 'move':
       applyMove(ctx, op); return
@@ -214,8 +216,6 @@ function applyWrite(ctx: Ctx, op: Exclude<OutlineOp, TaskOp | UnwrapOp | CopyOp 
       applyReify(ctx, op); return
     case 'create':
       applyCreate(ctx, op); return
-    case 'text':
-      applyText(ctx, op); return
     case 'trash':
       applyTrash(ctx, op); return
     case 'note':
@@ -306,16 +306,25 @@ function applyCreate(ctx: Ctx, op: CreateOp): void {
   if (op.task !== null || op.note !== undefined || took.length > 0) statement(ctx.db, 'UPDATE blocks SET updated_at = ? WHERE id = ?').run(op.at, op.blockId)
 }
 
-function applyText(ctx: Ctx, op: TextOp): void {
+/**
+ * A row's text, its kind with it where the op says so; what its labels
+ * changed, which its undo puts back (backlog #1837), or null for nothing
+ * and for undo's write, which keeps them.
+ */
+function applyText(ctx: Ctx, op: TextOp): RelabelReceipt | null {
   const kind = statement(ctx.db, 'SELECT kind FROM blocks WHERE id = ?', { pluck: true }).get(op.blockId) as string | null | undefined
   if (kind === undefined) throw AppError.notFound(op.blockId)
   // The row's kind changes with its text, as one write (a formula made or
   // unmade, FX2): refused whole when the row's kind moved since the window read it.
+  // Its labels follow once, with the text, from the name under the kind it had (#1730).
   if (op.rowKind !== undefined) {
     if (kind !== op.rowKind.before) throw AppError.invalidInput(`The row's kind changed since the edit was made: ${op.blockId}`)
-    setBlockKind(ctx, op.blockId, op.rowKind.after)
+    setBlockKind(ctx, op.blockId, op.rowKind.after, { labels: 'keep' })
   }
-  updateBlock(ctx, op.blockId, op.content, null, { at: op.at, ...(op.origin !== undefined ? { origin: op.origin.after } : {}) })
+  const labels = op.keepLabels === true ? 'keep' : 'now'
+  updateBlock(ctx, op.blockId, op.content, null, { at: op.at, labels, kindBefore: kind, ...(op.origin !== undefined ? { origin: op.origin.after } : {}) })
+  // Taken here, so the answer is the one way it reaches the step.
+  return takeRelabelReceipt(ctx.db, op.blockId)
 }
 
 function applyReify(ctx: Ctx, op: ReifyOp): void {

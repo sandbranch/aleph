@@ -49,7 +49,7 @@ export function useSearchDraft(blockId: string, source: QuerySource | undefined,
     const save = () => {
       const query = draftToQuery(draft, (id) => keyById.current.get(id))
       void (sourceRef.current?.save(query) ?? localDataService.setSearchQuery(blockId, query)).then(() => {
-        bump()
+        bump(undefined, undefined, { travel: false })
       })
     }
     pendingSave.current = save

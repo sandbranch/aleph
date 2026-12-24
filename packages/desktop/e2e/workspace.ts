@@ -10,7 +10,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
-import { joinFolder, namedByLayout, splitText } from '@aleph/org'
+import { joinFolder, namedByLayout, splitText, splitWrittenMark } from '@aleph/org'
 import { hostTimeZone, present } from '@aleph/shared'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
 import { quitApp } from '../test-support/quit-app.js'
@@ -79,7 +79,15 @@ const BACKGROUND_ENV = {
   ALEPH_SAVE_POOL_BYTES: '0',
   // The update service stays off: no check reaches the releases repository from a test.
   ALEPH_UPDATES: '0',
+  // Claude Desktop's own settings stay out of reach (docs/plans/claude-desktop-setup.md): the app looks
+  // for them in a folder that doesn't exist, unless a spec names a stand-in of its own.
+  ALEPH_CLAUDE_DESKTOP_DIR: join(tmpdir(), 'aleph-e2e-no-claude-desktop'),
 } as Record<string, string>
+
+/** The app's clock pinned at `now` (`ALEPH_NOW`), or the real clock with none. */
+function nowEnv(now: string | undefined): Record<string, string> {
+  return now === undefined ? {} : { ALEPH_NOW: now }
+}
 
 /** What the checks found, read before the index folder goes. */
 function divergences(userData: string): string {
@@ -139,10 +147,13 @@ export async function launchWith(
   {
     checkChanges = true,
     env = {},
+    now,
     parent,
   }: {
     checkChanges?: boolean
     env?: Record<string, string>
+    /** The time the app's clock starts at, in ISO form ("2026-03-02T10:00:00", local time): `ALEPH_NOW` (docs/plans/app-clock.md). */
+    now?: string
     /**
      * The folder the workspace is made in: iCloud Drive's, for a spec that needs a sync service; the app data then
      * lies in a temporary folder of its own, outside it, since a live index never sits in a synced folder (CLAUDE.md).
@@ -165,7 +176,7 @@ export async function launchWith(
       executablePath: APP,
       args: [`--user-data-dir=${userData}`, ...PLATFORM_SWITCHES],
       // A test's own variables after the harness's: a stand-in for a web service.
-      env: { ...(checkChanges ? BACKGROUND_ENV : { ...BACKGROUND_ENV, ALEPH_VERIFY_CHANGES: '0' }), ...env },
+      env: { ...(checkChanges ? BACKGROUND_ENV : { ...BACKGROUND_ENV, ALEPH_VERIFY_CHANGES: '0' }), ...nowEnv(now), ...env },
     })
     next.on('console', (msg) => {
       lines.push(msg.text())
@@ -223,6 +234,16 @@ export async function launchWith(
   return ws
 }
 
+/**
+ * `launchWith` with the app's clock pinned at `now` for every launch a spec
+ * makes (docs/plans/app-clock.md): a spec that reads the day names it once, in
+ * ISO form and local time ("2026-03-18T10:00:00"), and reads its own dates
+ * from the same constant.
+ */
+export function launchOn(now: string): typeof launchWith {
+  return (org, options) => launchWith(org, { now, ...options })
+}
+
 /** A second computer on the workspace of `ws` (`launchPeer`). */
 export interface Peer {
   app: ElectronApplication
@@ -238,7 +259,7 @@ export interface Peer {
  * (`workspace-lock.ts`). Its checks are off unless `env` turns them on: the
  * first session's `close` holds the folder to them.
  */
-export async function launchPeer(ws: Workspace, { env = {} }: { env?: Record<string, string> } = {}): Promise<Peer> {
+export async function launchPeer(ws: Workspace, { env = {}, now }: { env?: Record<string, string>; now?: string } = {}): Promise<Peer> {
   const root = mkdtempSync(join(tmpdir(), 'aleph-e2e-peer-'))
   const userData = join(root, 'userdata')
   const temp = join(root, 'tmp')
@@ -249,7 +270,7 @@ export async function launchPeer(ws: Workspace, { env = {} }: { env?: Record<str
     const app = await electron.launch({
       executablePath: APP,
       args: [`--user-data-dir=${userData}`, ...PLATFORM_SWITCHES],
-      env: { ...BACKGROUND_ENV, ALEPH_VERIFY_ORG_WRITES: '0', ALEPH_VERIFY_CHANGES: '0', ALEPH_VERIFY_RELOAD: '0', TMPDIR: temp, ...env },
+      env: { ...BACKGROUND_ENV, ALEPH_VERIFY_ORG_WRITES: '0', ALEPH_VERIFY_CHANGES: '0', ALEPH_VERIFY_RELOAD: '0', TMPDIR: temp, ...nowEnv(now), ...env },
     })
     const page = await app.firstWindow()
     await page.waitForSelector('.sidebar-item-label', { timeout: 30_000 })
@@ -698,7 +719,7 @@ export function writeWorkspaceText(dir: string, text: string): void {
   }
 }
 
-/** The org files of the workspace folder `dir`, by their paths in it. */
+/** The org files of the workspace folder `dir`, by their paths in it, each without its written mark (#1845). */
 export function workspaceFiles(dir: string): Map<string, string> {
   const out = new Map<string, string>()
   for (const place of ['', 'calendar', 'library']) {
@@ -710,7 +731,7 @@ export function workspaceFiles(dir: string): Map<string, string> {
     }
     for (const name of names) {
       const path = place === '' ? name : `${place}/${name}`
-      if (namedByLayout(path)) out.set(path, readFileSync(join(dir, path), 'utf8'))
+      if (namedByLayout(path)) out.set(path, splitWrittenMark(readFileSync(join(dir, path), 'utf8')).body)
     }
   }
   return out

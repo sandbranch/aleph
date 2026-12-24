@@ -24,7 +24,7 @@ test('a search whose line can’t be read says so, and keeps its line until a cl
     await gotoSection(page, 'Notebook')
     await page.locator(`.outline-item-row[data-row-block-id="${SEARCH}"] .outline-item-toggle`).first().click()
     const panel = page.locator('.search-setup-panel')
-    await expect(panel.locator('.search-setup-error')).toHaveText('This search’s query can’t be read.')
+    await expect(panel.locator('.search-setup-error')).toHaveText('Aleph can’t read what this search looks for. Add a filter to set it again.')
     await expect(panel.locator('.search-setup-empty')).toHaveCount(0)
     // Opening it wrote nothing.
     await page.waitForTimeout(1000)

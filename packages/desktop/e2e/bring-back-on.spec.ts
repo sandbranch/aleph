@@ -8,13 +8,13 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { present } from '@aleph/shared'
-import { gotoSection, launchWith } from './workspace.js'
+import { gotoSection, launchOn } from './workspace.js'
 import { rowWithText } from './rows.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// The day picked is tomorrow on the runner's clock, which the app shares.
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const TASK = 'bb128000-0000-4000-a000-000000000001'
 const SOURCE = `* Root
@@ -24,7 +24,7 @@ ${drawer(TASK)}*** Sand the oars
 ${drawer('bb128000-0000-4000-a000-000000000002')}** Calendar
 ${drawer('00000000-0000-0000-0000-000000000003')}`
 
-const now = new Date()
+const now = new Date(NOW)
 const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
 const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
 const pad = (n: number) => String(n).padStart(2, '0')
@@ -51,7 +51,7 @@ async function pickTomorrow(page: Page) {
 }
 
 test('Bring back on… places the row on a later day, the same row there, and undo takes it off', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')

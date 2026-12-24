@@ -289,3 +289,31 @@ test("the Library's filter keeps its matching nodes, with Orphans, in the settin
     await ws.close()
   }
 })
+
+// U4, drift 5: a page names itself in its read, and so does the read made
+// ahead of it (`usePrefetchPage`), so it opens on the rows its filter keeps.
+test('a page whose view filters, opened from its row, shows the rows its filter keeps', async () => {
+  const filter = ':FILTER_QUERY: {"filter":{"kind":"all","children":[{"kind":"text","text":"budget"}]}}\n'
+  const ws = await launchWith(SOURCE.replace(drawer(LIST), drawer(LIST, filter)))
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    await page.locator(`.outline-item-row[data-row-block-id="${LIST}"]`).first().locator('.outline-item-bullet').first().dblclick()
+    await expect(page.locator('.app-main:not(.app-main--side) .hoist-title')).toHaveText(['Week'])
+    const rows = () =>
+      page.evaluate(
+        (list) =>
+          [...document.querySelectorAll(`.app-main .outline-item-row[data-parent-block-id="${list}"]`)].map((row) =>
+            (row.querySelector('.block-editor-input')?.textContent ?? '').replace(/\u200B/g, '').trim(),
+          ),
+        LIST,
+      )
+    // The two rows the matches sit under. "Buy milk" holds no match.
+    await expect.poll(rows).toEqual(['Meeting with Ana', 'Project'])
+    // No later read brings the rest.
+    await page.waitForTimeout(600)
+    expect(await rows()).toEqual(['Meeting with Ana', 'Project'])
+  } finally {
+    await ws.close()
+  }
+})

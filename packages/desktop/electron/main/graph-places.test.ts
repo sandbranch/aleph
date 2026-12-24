@@ -47,6 +47,8 @@ let session: WorkspaceSession | null = null
 
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'aleph-graph-places-'))
+  // The workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  writeFileSync(join(root, 'home.org'), '')
 })
 
 afterEach(() => {

@@ -40,6 +40,10 @@ dependencies, and none of those is in the desktop app:
   under `@supabase/supabase-js`, `zod` 3.25.76. Severity for Aleph: none
   today, since the server runs nowhere; it must be clear before the server is
   deployed. Backlog: the item filed 2026-11-30 under Tests & tooling, phase 3.
+  **Cleared on 2026-12-09** by ea0061ee7, whose overrides in the root
+  `package.json` resolve each of them to a patched release, and the Supabase
+  client went on 2026-12-08: `pnpm audit --prod` in `packages/api` finds
+  nothing (checked 2026-12-23, backlog #119).
 - **Development tools**, the two criticals: `tinypool` 1.1.1 under Vitest
   3.2.7, prototype pollution in a worker's options leading to code execution;
   exploitable only by code that already runs in the test process. Most of the

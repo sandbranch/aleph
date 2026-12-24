@@ -6,8 +6,11 @@ import type { SideTabId, SideViewId } from './side-tabs.js'
 // 2026-12-02): the window's tabs and the side pane's, kept per workspace on
 // this computer, out of the workspace's files, as the collapsed rows and the
 // recent searches are. A view is transient view state (CLAUDE.md, Views), so
-// the files never hold it. Only the first window keeps them: another one, File
-// › New Window, opens on Today and keeps nothing, as it keeps no size.
+// the files never hold it. Only the first window keeps them for the next
+// launch: another one, File › New Window, opens on Today, as it keeps no size,
+// and keeps its tabs for as long as it is open, in its own session storage,
+// so a reload of it (its page process ending, backlog #1822) comes back on
+// them.
 // Everything read back is checked here, shape by shape; a node gone since is
 // the navigation's to settle (`settledView`).
 
@@ -36,8 +39,11 @@ const MOST = 64
 const tabsKey = (workspace: string) => `aleph:tabs:${workspace}`
 const sideKey = (workspace: string) => `aleph:side-tabs:${workspace}`
 
-/** The window `#window` loads: File › New Window's, which keeps nothing (`loadRenderer`). */
-export const IN_SECOND_WINDOW = typeof window !== 'undefined' && window.location.hash === '#window'
+/** The window `#window` loads: File › New Window's, which keeps nothing past its close (`loadRenderer`). */
+const IN_SECOND_WINDOW = typeof window !== 'undefined' && window.location.hash === '#window'
+
+/** Where this window keeps its tabs: the first window for the next launch, another for its own reloads. */
+const keptIn = (): Storage => (IN_SECOND_WINDOW ? sessionStorage : localStorage)
 
 function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -115,7 +121,7 @@ export function parseKeptSide(raw: unknown): KeptSide | null {
 
 function readStored(key: string): unknown {
   try {
-    const raw = localStorage.getItem(key)
+    const raw = keptIn().getItem(key)
     return raw === null ? null : (JSON.parse(raw) as unknown)
   } catch {
     // why: storage out of reach, or a value that doesn't parse: the window opens as it does with nothing kept.
@@ -125,7 +131,7 @@ function readStored(key: string): unknown {
 
 function store(key: string, value: unknown): void {
   try {
-    localStorage.setItem(key, JSON.stringify(value))
+    keptIn().setItem(key, JSON.stringify(value))
   } catch {
     // why: out of reach: the next launch opens on Today, as it did before tabs were kept.
   }
@@ -148,4 +154,26 @@ export function readKeptSide(workspace: string): KeptSide | null {
 /** Keeps the side pane's tabs; none, and the pane opens closed. */
 export function keepSide(workspace: string, kept: KeptSide | null): void {
   store(sideKey(workspace), kept ?? { tabs: [] })
+}
+
+/**
+ * What `storage` kept under `from` now under `to`, once: a key `to` already
+ * holds is newer and stays, and `from` is gone either way (#1694, a
+ * workspace's folder renamed). Storage out of reach moves nothing.
+ */
+export function moveStoredKey(storage: Storage, from: string, to: string): void {
+  try {
+    const kept = storage.getItem(from)
+    if (kept === null) return
+    if (storage.getItem(to) === null) storage.setItem(to, kept)
+    storage.removeItem(from)
+  } catch {
+    // why: out of reach: the window opens as it does with nothing kept for the new path.
+  }
+}
+
+/** The window's tabs and the side pane's, kept for the workspace at `from`, move to the workspace's folder at `to` (#1694). */
+export function moveKeptTabs(from: string, to: string): void {
+  moveStoredKey(keptIn(), tabsKey(from), tabsKey(to))
+  moveStoredKey(keptIn(), sideKey(from), sideKey(to))
 }

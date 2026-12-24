@@ -90,6 +90,12 @@ export type ActivityEventKind =
   | 'idle'
   /** The screen locked or unlocked, the machine slept or woke (`detail.what`). */
   | 'system'
+  /**
+   * A window's page process ended (`detail.window`, `detail.reason` and
+   * `detail.exitCode` as Electron gives them), and the window loaded its page
+   * again or stopped on the plain page (`detail.answer`: `reload` or `stop`).
+   */
+  | 'gone'
   /** The workspace opened or closed: a launch, a quit, a switch. */
   | 'open'
   | 'close'

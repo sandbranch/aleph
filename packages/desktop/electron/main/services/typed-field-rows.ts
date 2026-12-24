@@ -12,9 +12,19 @@
 import { randomUUID } from 'node:crypto'
 import { pluckGet, rawAll } from './sql-rows.js'
 import { findOrCreatePropertyDefinition, getPropertyDefinitions } from './property-definitions.js'
-import { typedWords, WordMatch, wordMatchOf, searchWords, type BoundFieldRow, type FieldCandidates, type PropertyDefinition, present } from '@aleph/shared'
+import {
+  typedWords,
+  WordMatch,
+  wordMatchOf,
+  searchWords,
+  type BoundFieldRow,
+  type FieldCandidates,
+  type PropertyDefinition,
+  present,
+  now as clockNow,
+} from '@aleph/shared'
 import { FIELDS_KIND, indexToKey } from '@aleph/org'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { FILLED_PROPERTY_ROW_IDS_SQL } from './filled-values.js'
 import { soleLinkTarget } from './canonical.js'
 import { statement } from '../db/statements.js'
@@ -59,7 +69,7 @@ export function reconcileTagFields(ctx: Ctx, fieldsBlockId: string): void {
     fieldsBlockId,
   ).map((r) => r[0] as string)
 
-  const now = nowMs()
+  const now = clockNow()
   const wasRequired = new Set(rawAll(db, 'SELECT property_id FROM tag_properties WHERE tag = ? AND required = 1', tag).map((r) => r[0] as string))
   db.prepare('DELETE FROM tag_properties WHERE tag = ?').run(tag)
   const insert = db.prepare('INSERT OR IGNORE INTO tag_properties (tag, property_id, position, required, created_at) ' + 'VALUES (?, ?, ?, ?, ?)')
@@ -109,7 +119,7 @@ export function bindTypedFieldRow(
     return { defId: blockId, placeholderId: blockId, defWasCreated: false, replacements: [] }
   }
 
-  const now = nowMs()
+  const now = clockNow()
   // A row whose whole content is a link (an @-mention, a pasted [[link]])
   // names a block by id. When that block is a definition, bind it; minting
   // a new property named after the link markup is what used to happen.
@@ -274,7 +284,7 @@ export function searchFieldCandidates(ctx: Ctx, tag: string, query: string): Fie
  */
 export function unbindTypedFieldRow(ctx: Ctx, bound: BoundFieldRow): void {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
 
   if (bound.placeholderTrashed) {
     db.prepare('DELETE FROM trash WHERE block_id = ?').run(bound.placeholderId)

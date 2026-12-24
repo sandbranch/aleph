@@ -14,6 +14,7 @@ import {
   type DateValue,
   type Repeater,
   type RepeatUnit,
+  nowDate,
 } from '@aleph/shared'
 import { CalendarDatePicker } from './CalendarDatePicker.js'
 import { Icon } from './Icon.js'
@@ -81,7 +82,7 @@ function settable(r: Repeater): boolean {
 }
 
 function today(): DateValue {
-  const now = new Date()
+  const now = nowDate()
   return { start: { y: now.getFullYear(), m: now.getMonth() + 1, d: now.getDate(), time: null }, end: null }
 }
 
@@ -257,7 +258,7 @@ export function DateValuePicker({
   }
 
   const addEnd = () => {
-    const today = new Date()
+    const today = nowDate()
     const start: DateTime = draft?.start ?? { y: today.getFullYear(), m: today.getMonth() + 1, d: today.getDate(), time: null }
     setDraft({ start, end: { ...start } })
     setActive('end')

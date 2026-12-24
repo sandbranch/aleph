@@ -9,14 +9,12 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { dayString, PHONE_CAPTURES_DIR, SNAPSHOT_FILE, type GraphSnapshot, type PhoneCapture } from '@aleph/shared'
-import { gotoSection, launchWith, workspaceText } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn, workspaceText } from './workspace.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EB6).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const ORG = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -27,7 +25,7 @@ const CAPTURE = 'cafe1000-0000-4000-a000-000000000001'
 
 /** Today on the test's clock, as a capture names its day. */
 function today(): string {
-  const d = new Date()
+  const d = new Date(NOW)
   return dayString({ y: d.getFullYear(), m: d.getMonth() + 1, d: d.getDate() })
 }
 
@@ -52,7 +50,7 @@ function readSnapshot(workspace: string): GraphSnapshot | null {
 }
 
 test('a capture put in captures/ shows under its day with no reload, and the snapshot holds it', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     // The Calendar opens on today.
@@ -61,7 +59,7 @@ test('a capture put in captures/ shows under its day with no reload, and the sna
       ;(window as unknown as { beforeFiling: boolean }).beforeFiling = true
     })
     // Made an hour ago on the phone, delivered now.
-    const createdAt = Date.now() - 60 * 60_000
+    const createdAt = new Date(NOW).getTime() - 60 * 60_000
     const path = deliver(ws.dir, {
       version: 1,
       day: today(),

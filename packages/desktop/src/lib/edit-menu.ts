@@ -10,6 +10,8 @@
 // Paste as Clones: the next paste is marked, then the window's own paste
 // runs, so the paste handlers read the clipboard as for any paste.
 
+import { now } from '@aleph/shared/clock'
+
 type SelectAllHandler = () => boolean
 
 const selectAllHandlers: SelectAllHandler[] = []
@@ -38,12 +40,12 @@ let pasteAsClonesUntil = 0
 
 /** Mark the next paste as Paste as Clones. */
 export function markPasteAsClones(): void {
-  pasteAsClonesUntil = Date.now() + PASTE_AS_CLONES_MS
+  pasteAsClonesUntil = now() + PASTE_AS_CLONES_MS
 }
 
 /** Whether this paste is Paste as Clones; reading it clears the mark. */
 export function takePasteAsClones(): boolean {
-  const marked = Date.now() < pasteAsClonesUntil
+  const marked = now() < pasteAsClonesUntil
   pasteAsClonesUntil = 0
   return marked
 }

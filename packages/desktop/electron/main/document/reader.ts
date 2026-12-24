@@ -29,7 +29,7 @@ import { CODE_KIND,
   type DocumentValue, present } from '@aleph/shared'
 import { textLinks } from '../db/links.js'
 import { statement } from '../db/statements.js'
-import { builtLineOf } from '../services/built-rows.js'
+import { builtLineOfColumn, builtLineSql } from '../services/built-rows.js'
 import { blockLabel } from '../services/code-blocks.js'
 import { deferredLabelsFrom } from '../services/labels.js'
 import { stripOrgLinks } from '../services/org-links.js'
@@ -210,7 +210,8 @@ export class DocumentReader {
     const row = statement(
       db,
       'SELECT content, kind, note, task_state, closed_at, planning, code_header, aliases, template_tag, template_source_id, ' +
-        'last_repeat, clip_place, clip_document, origin, changed_by, made_at, geo, radius, place_quiet, role, icon, cover, created_at, updated_at FROM blocks WHERE id = ?',
+        'last_repeat, clip_place, clip_document, origin, changed_by, made_at, geo, radius, place_quiet, role, icon, cover, created_at, updated_at, ' +
+        `${builtLineSql('blocks.id')} AS built_line FROM blocks WHERE id = ?`,
     ).get(id) as BlockRow | undefined
     if (row === undefined) return null
     const own: Record<string, OwnValue> = {}
@@ -246,13 +247,28 @@ export class DocumentReader {
   }
 
   /**
+   * Each block's edited time as its record keeps it, to the minute, in one
+   * statement by the primary key: what a change of the time alone reads
+   * (#1931). A block the index doesn't hold is left out.
+   */
+  updatedTimes(ids: readonly string[]): Map<string, number> {
+    const out = new Map<string, number>()
+    if (ids.length === 0) return out
+    const rows = statement(this.db, 'SELECT id, updated_at FROM blocks WHERE id IN (SELECT value FROM json_each(?))', { raw: true }).all(
+      JSON.stringify(ids),
+    ) as Array<[string, number]>
+    for (const [id, at] of rows) out.set(id, minute(at))
+    return out
+  }
+
+  /**
    * A block's text, in `own`: a built row's is its typed text, beside its
    * `:TEXT_BY:` (`textBy`: `typed`, or the building tag's id) and, once
    * building stopped, the `:TEXT:` it keeps (`typed`). Its built text is each
    * computer's own to build (docs/plans/built-text.md, D10).
    */
   private ownText(id: string, row: BlockRow, own: Record<string, OwnValue>): void {
-    const line = builtLineOf(this.db, id)
+    const line = builtLineOfColumn(row['built_line'])
     const text = this.text(line === undefined || line.stopped ? row.content : line.typed, row.kind)
     if (text !== '') own['text'] = text
     if (line === undefined) return

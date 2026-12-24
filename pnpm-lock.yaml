@@ -135,6 +135,9 @@ importers:
       '@aleph/export':
         specifier: workspace:*
         version: link:../export
+      '@aleph/identity':
+        specifier: workspace:*
+        version: link:../identity
       '@aleph/org':
         specifier: workspace:*
         version: link:../org
@@ -210,9 +213,6 @@ importers:
       frimousse:
         specifier: 0.4.0
         version: 0.4.0(react@18.3.1)(typescript@5.9.3)
-      highlight.js:
-        specifier: ^11
-        version: 11.12.0
       loro-crdt:
         specifier: 1.17.1
         version: 1.17.1
@@ -358,6 +358,22 @@ importers:
         specifier: ^4.1.12
         version: 4.1.12(@types/node@20.19.37)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1)(vite@8.3.8(@types/node@20.19.37)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))
 
+  packages/identity:
+    dependencies:
+      '@aleph/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      '@types/node':
+        specifier: 24.9.2
+        version: 24.9.2
+      typescript:
+        specifier: ^5.4.0
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@24.9.2)(@vitest/coverage-v8@4.1.12)(jsdom@25.0.1)(vite@8.3.8(@types/node@24.9.2)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))
+
   packages/org:
     dependencies:
       '@aleph/shared':
@@ -385,6 +401,9 @@ importers:
       fractional-indexing:
         specifier: ^3.2.0
         version: 3.2.0
+      highlight.js:
+        specifier: ^11
+        version: 11.12.0
     devDependencies:
       '@vitest/coverage-v8':
         specifier: 4.1.12

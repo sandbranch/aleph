@@ -1,7 +1,8 @@
 // Remove link (backlog #113): a web link's toolbar and its row's menu each
 // turn the link back into its label as plain text, its styles kept, as the
 // selection's Remove link does; one undo brings the link back. An address
-// written bare is a link again as soon as it is text, so neither offers it.
+// is a link again as soon as it is text, so neither offers it on one written
+// bare, nor on a link whose label is an address (#1517).
 
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
@@ -13,7 +14,9 @@ ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** see [[https://example.com/tides][the tides]] first
 ${drawer('rl113000-0000-4000-a000-000000000001')}*** then *[[https://example.com/ferry][the ferry]]* at six
 ${drawer('rl113000-0000-4000-a000-000000000002')}*** bare https://example.org here
-${drawer('rl113000-0000-4000-a000-000000000003')}`
+${drawer('rl113000-0000-4000-a000-000000000003')}*** full [[https://example.com/a][https://example.com/a/long]] label
+${drawer('rl113000-0000-4000-a000-000000000004')}*** host [[https://example.com/b][example.com]] label
+${drawer('rl113000-0000-4000-a000-000000000005')}`
 
 const row = (page: Page, start: RegExp) => page.locator('.block-editor-input', { hasText: start }).first()
 const toolbar = (page: Page) => page.locator('.floating-toolbar[aria-label="Link"]')
@@ -63,6 +66,27 @@ test('the menu’s Remove link on a link keeps its bold, and a bare address’s 
     await row(page, /^bare/).locator('.auto-link').click({ button: 'right' })
     await expect(menuItems(page).filter({ hasText: 'Edit link…' })).toBeVisible()
     await expect(menuItems(page).filter({ hasText: 'Remove link' })).toHaveCount(0)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('a link whose label is an address offers no Remove link, in its toolbar or its menu', async () => {
+  const ws = await launchWith(SOURCE)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    for (const start of [/^full/, /^host/]) {
+      const link = row(page, start).locator('.web-link')
+      await link.click()
+      await expect(toolbar(page).locator('[data-action="link.edit"]')).toBeVisible()
+      await expect(toolbar(page).locator('[data-action="link.remove"]')).toHaveCount(0)
+      await link.click({ button: 'right' })
+      await expect(menuItems(page).filter({ hasText: 'Edit link…' })).toBeVisible()
+      await expect(menuItems(page).filter({ hasText: 'Remove link' })).toHaveCount(0)
+      await page.keyboard.press('Escape')
+      await expect(menuItems(page)).toHaveCount(0)
+    }
   } finally {
     await ws.close()
   }

@@ -20,7 +20,11 @@ import {
   TAGS_BLOCK_ID,
   flattenOrgLabel,
   formatOrgTimestamp,
+  formatTrashField,
   formatTrashPlace,
+  formatTrashUnlinked,
+  readUnlinked,
+  readValueFrom,
   serializeTrash,
   type TrashNode,
   type TrashPlace,
@@ -43,9 +47,9 @@ export interface ShownTrash {
  * held with an entry (`trash-held.ts`) is the entry's, and shows under it.
  */
 export function trashShown(db: Database): ShownTrash[] {
-  return db
-    .prepare(
-      `SELECT t.block_id AS id, t.trashed_at AS at FROM trash t JOIN blocks b ON b.id = t.block_id
+  return statement(
+    db,
+    `SELECT t.block_id AS id, t.trashed_at AS at FROM trash t JOIN blocks b ON b.id = t.block_id
         WHERE t.root_id IS NULL
           AND EXISTS (SELECT 1 FROM placements p WHERE p.block_id = t.block_id)
           AND (TRIM(b.content) != ''
@@ -55,8 +59,7 @@ export function trashShown(db: Database): ShownTrash[] {
             OR EXISTS (SELECT 1 FROM block_tags g WHERE g.block_id = t.block_id AND g.implied = 0))
           AND NOT (b.content = '' AND EXISTS (SELECT 1 FROM placements tp WHERE tp.block_id = t.block_id AND tp.parent_id = ?))
         ORDER BY t.trashed_at DESC, t.rowid DESC`,
-    )
-    .all(TAGS_BLOCK_ID) as ShownTrash[]
+  ).all(TAGS_BLOCK_ID) as ShownTrash[]
 }
 
 /**
@@ -68,24 +71,23 @@ export function trashShown(db: Database): ShownTrash[] {
  */
 export function trashEntries(db: Database, shown: readonly ShownTrash[], live: (ids: string[]) => ReadonlySet<string>): ShownTrash[] {
   if (shown.length <= 1) return [...shown]
-  const schema = db
-    .prepare(
-      'SELECT value FROM json_each(?) WHERE value IN (SELECT id FROM property_definitions) ' +
-        'OR value IN (SELECT block_id FROM placements WHERE parent_id = ?)',
-    )
-    .pluck()
+  const schema = statement(
+    db,
+    'SELECT value FROM json_each(?) WHERE value IN (SELECT id FROM property_definitions) ' +
+      'OR value IN (SELECT block_id FROM placements WHERE parent_id = ?)',
+    { pluck: true },
+  )
   const isSchema = new Set(schema.all(JSON.stringify(shown.map(s => s.id)), TAGS_BLOCK_ID) as string[])
   const ids = shown.map(s => s.id)
   // Every block above the shown ones, and each one's parents.
-  const above = db
-    .prepare(
-      `WITH RECURSIVE up(id) AS (
+  const above = statement(
+    db,
+    `WITH RECURSIVE up(id) AS (
          SELECT value FROM json_each(?)
          UNION SELECT p.parent_id FROM placements p JOIN up ON p.block_id = up.id WHERE p.parent_id IS NOT NULL
        ) SELECT id FROM up`,
-    )
-    .pluck()
-    .all(JSON.stringify(ids)) as string[]
+    { pluck: true },
+  ).all(JSON.stringify(ids)) as string[]
   const parents = new Map<string, string[]>()
   for (const r of statement(db, 'SELECT block_id, parent_id FROM placements WHERE block_id IN (SELECT value FROM json_each(?)) AND parent_id IS NOT NULL')
     .all(JSON.stringify(above)) as Array<{ block_id: string; parent_id: string }>) {
@@ -142,21 +144,21 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
   if (shown.length === 0) return { text: '', held: new Set(), trashed: new Set(), reads: new Set(), entries: [] }
   const zone = readIndexZone(db)
 
-  const childrenOf = db.prepare('SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position ASC, rowid ASC')
+  const childrenOf = statement(db, 'SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position ASC, rowid ASC')
   // The values a block holds that have no place of their own: each its
   // heading in the block's Properties outline, with its rows under it
   // (docs/plans/fields-as-rows.md), where the block writes it in full.
-  const valueHeadingsOf = db
-    .prepare(
-      `SELECT DISTINCT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id
+  const valueHeadingsOf = statement(
+    db,
+    `SELECT DISTINCT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id
         WHERE bp.block_id = ? AND v.ref_block_id IS NOT NULL AND v.ref_block_id != bp.block_id
           AND EXISTS (SELECT 1 FROM blocks b WHERE b.id = v.ref_block_id)
           AND NOT EXISTS (SELECT 1 FROM placements p WHERE p.block_id = v.ref_block_id)
         ORDER BY v.ref_block_id`,
-    )
-    .pluck()
-  const isTag = db.prepare('SELECT 1 FROM placements WHERE block_id = ? AND parent_id = ?').pluck()
-  const isDefinition = db.prepare('SELECT 1 FROM property_definitions WHERE id = ?').pluck()
+    { pluck: true },
+  )
+  const isTag = statement(db, 'SELECT 1 FROM placements WHERE block_id = ? AND parent_id = ?', { pluck: true })
+  const isDefinition = statement(db, 'SELECT 1 FROM property_definitions WHERE id = ?', { pluck: true })
   const schema = new Map<string, boolean>()
   const isSchema = (id: string): boolean => {
     let s = schema.get(id)
@@ -167,6 +169,10 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
     return s
   }
 
+  // A block with a place that isn't a reference: reached by reference, it is
+  // a link line there, and its heading goes to its own place, as the org file
+  // writes it (#1815). One held only by reference is written in full there.
+  const hasOwnPlace = statement(db, 'SELECT 1 FROM placements WHERE block_id = ? AND parent_id IS NOT NULL AND COALESCE(is_reference, 0) = 0 LIMIT 1', { pluck: true })
   const full = new Set<string>()
   const links = new Set<string>()
   /** Each block written in full, with what it sits under in the file. */
@@ -182,7 +188,8 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
       node.children.push(walk(value, blockId, 'value', path))
     }
     for (const c of childrenOf.all(blockId) as Array<{ block_id: string; is_reference: number | null }>) {
-      if (mainWritten.has(c.block_id) || full.has(c.block_id) || path.has(c.block_id) || isSchema(c.block_id)) {
+      const byReference = c.is_reference === 1 && hasOwnPlace.get(c.block_id) !== undefined
+      if (mainWritten.has(c.block_id) || full.has(c.block_id) || path.has(c.block_id) || isSchema(c.block_id) || byReference) {
         links.add(c.block_id)
         node.children.push({ blockId: c.block_id, parentId: blockId, asLink: true, as: 'block', marks: [], children: [] })
       } else {
@@ -198,9 +205,7 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
   // they were made, a row typed on a day and tagged there wrote the day
   // first, and a load, which makes the Library's place first, wrote the
   // Library first: the file changed at its first load (2026-11-15).
-  const placesOf = db.prepare(
-    `SELECT parent_id, is_reference FROM placements WHERE block_id = ? AND parent_id IS NOT NULL ORDER BY ${CANONICAL_ORDER}`,
-  )
+  const placesOf = statement(db, `SELECT parent_id, is_reference FROM placements WHERE block_id = ? AND parent_id IS NOT NULL ORDER BY ${CANONICAL_ORDER}`)
   const roots: Array<{ node: TrashNode; at: number }> = []
   const asRoot = (s: ShownTrash) => {
     const home =
@@ -214,29 +219,27 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
   for (const s of shown) if (!full.has(s.id)) asRoot(s)
 
   const fullIds = JSON.stringify([...full])
-  const trashedAt = new Map(
-    (
-      db.prepare('SELECT block_id, trashed_at FROM trash WHERE root_id IS NULL AND block_id IN (SELECT value FROM json_each(?))').all(fullIds) as Array<{
-        block_id: string
-        trashed_at: number
-      }>
-    ).map(r => [r.block_id, r.trashed_at]),
-  )
+  const trashRows = statement(db, 'SELECT block_id, trashed_at, unlinked, value_from FROM trash WHERE root_id IS NULL AND block_id IN (SELECT value FROM json_each(?))')
+    .all(fullIds) as Array<{ block_id: string; trashed_at: number; unlinked: string | null; value_from: string | null }>
+  const trashedAt = new Map(trashRows.map(r => [r.block_id, r.trashed_at]))
+  // What its going changed (docs/plans/restore-puts-links-back.md): lines after its places.
+  const records = new Map(trashRows.map(r => [r.block_id, recordLines(r.unlinked, r.value_from)]))
   const reads = new Set<string>([...full, ...links])
   // The years, months and days the places name: one the org file leaves out, a load makes again. Named
   // whatever the org file holds, so a save that leaves the trash file as it was still finds them held.
   const dated = new Set<string>()
   const labelById = (() => {
-    const row = db.prepare('SELECT content, kind FROM blocks WHERE id = ?')
+    const row = statement(db, 'SELECT content, kind FROM blocks WHERE id = ?')
     return (id: string): string => {
       const r = row.get(id) as { content: string; kind: string | null } | undefined
       if (r === undefined) return ''
       return labelOf(r.content, r.kind, flattenOrgLabel)
     }
   })()
-  const placeOf = db.prepare('SELECT position, rowid FROM placements WHERE block_id = ? AND parent_id = ?')
+  const placeOf = statement(db, 'SELECT position, rowid FROM placements WHERE block_id = ? AND parent_id = ?')
   const BACK = 16
-  const rowsBefore = db.prepare(
+  const rowsBefore = statement(
+    db,
     'SELECT block_id AS id, position, rowid FROM placements WHERE parent_id = @parent AND (position, rowid) < (@position, @rowid) ' +
       `ORDER BY position DESC, rowid DESC LIMIT ${BACK}`,
   )
@@ -287,18 +290,18 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
       if (p.afterId !== null) reads.add(p.afterId)
       for (const id of calendarChain(p.parentId)) dated.add(id)
     })
+    node.marks.push(...(records.get(node.blockId) ?? []))
   }
 
   // The rows' data: the blocks written in full, the placement lines' blocks
   // for their labels, and the values the rows hold, for the lines that
   // write a value whole.
-  const values = db
-    .prepare(
-      'SELECT DISTINCT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id ' +
-        'WHERE bp.block_id IN (SELECT value FROM json_each(?)) AND v.ref_block_id IS NOT NULL',
-    )
-    .pluck()
-    .all(fullIds) as string[]
+  const values = statement(
+    db,
+    'SELECT DISTINCT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id ' +
+      'WHERE bp.block_id IN (SELECT value FROM json_each(?)) AND v.ref_block_id IS NOT NULL',
+    { pluck: true },
+  ).all(fullIds) as string[]
   for (const v of values) reads.add(v)
   const model = SerializeModel.loadScope(db, [...full, ...links, ...values])
   for (const id of model.definitionsNamedBy(full)) reads.add(id)
@@ -321,6 +324,17 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
   }
 }
 
+/**
+ * The drawer lines of an entry's records: the row and the field a value
+ * left, then what a Delete everywhere made plain. Their links carry no
+ * label, so nothing they name is read.
+ */
+function recordLines(unlinked: string | null, valueFrom: string | null): string[] {
+  const from = readValueFrom(valueFrom)
+  const plain = readUnlinked(unlinked)
+  return [...(from === null ? [] : [formatTrashField(from)]), ...(plain === null ? [] : formatTrashUnlinked(plain))]
+}
+
 /** A place's year, month and day, by their dates' ids, when it is one of the Calendar's; none otherwise. */
 function calendarChain(id: string): string[] {
   const date = dateOfId(id)
@@ -331,14 +345,13 @@ function calendarChain(id: string): string[] {
 
 /** The blocks a tag's own settings name: what it extends, its child tag, its task field and options. */
 function tagSettingsNames(db: Database, tagId: string): string[] {
-  return db
-    .prepare(
-      'SELECT parent_id FROM tag_extends WHERE tag_id = @id ' +
-        'UNION SELECT child_id FROM tag_children WHERE tag_id = @id ' +
-        'UNION SELECT field_id FROM tag_tasks WHERE tag_id = @id AND field_id IS NOT NULL ' +
-        'UNION SELECT done_id FROM tag_tasks WHERE tag_id = @id AND done_id IS NOT NULL ' +
-        'UNION SELECT todo_id FROM tag_tasks WHERE tag_id = @id AND todo_id IS NOT NULL',
-    )
-    .pluck()
-    .all({ id: tagId }) as string[]
+  return statement(
+    db,
+    'SELECT parent_id FROM tag_extends WHERE tag_id = @id ' +
+      'UNION SELECT child_id FROM tag_children WHERE tag_id = @id ' +
+      'UNION SELECT field_id FROM tag_tasks WHERE tag_id = @id AND field_id IS NOT NULL ' +
+      'UNION SELECT done_id FROM tag_tasks WHERE tag_id = @id AND done_id IS NOT NULL ' +
+      'UNION SELECT todo_id FROM tag_tasks WHERE tag_id = @id AND todo_id IS NOT NULL',
+    { pluck: true },
+  ).all({ id: tagId }) as string[]
 }

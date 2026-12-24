@@ -50,6 +50,40 @@ export interface WorkspaceStatus {
   progress?: OpeningProgress
   /** With `unreadable`, after a job that failed: the phase it stopped in (EA15d, §4.1). */
   failedIn?: string
+  /**
+   * Set once a move of the workspace's folder opened it where it stands now
+   * (#1694): the path it was opened from. The window moves its tabs and recent
+   * searches, kept by path, to the new one as it loads, unless the new path
+   * has its own.
+   */
+  movedFrom?: string
+}
+
+/** Why a typed name left its workspace's folder as it was (`WorkspaceRenameResult`). */
+export type WorkspaceRenameWhy =
+  /** Another folder holds the name already. */
+  | 'taken'
+  /** The folder's parent can't be written. */
+  | 'unwritable'
+  /** The folder is a volume's root, or a link to the folder. */
+  | 'unmovable'
+  /** Nothing of the name can be a folder's. */
+  | 'unnamable'
+  /** The last save before the move failed: nothing moved, so no edit is left behind. */
+  | 'unsaved'
+  /** The system refused the move: `detail` holds its reason. */
+  | 'failed'
+
+/**
+ * What renaming the open workspace did (docs/plans/rename-the-folder.md): its
+ * name is set either way. `kept` with no `why` is a folder that already has the
+ * name's form, or a name cleared.
+ */
+export interface WorkspaceRenameResult {
+  folder: 'renamed' | 'kept'
+  why?: WorkspaceRenameWhy
+  /** With `failed`: the system's error code, or its message. */
+  detail?: string
 }
 
 /** One entry in the workspace switcher's recent list. `path` is the

@@ -23,6 +23,21 @@ const BUILT: { words: string; tests: string[] }[] = [
     tests: [`${main}/org-sync/kept-index.test.ts`, `${main}/org-sync/org-writer.test.ts`, `${main}/org-sync/clone-repairs.test.ts`],
   },
   { words: "related blocks' ranking", tests: [`${main}/services/related.test.ts`, `${main}/semantic/related-vector.test.ts`] },
+  {
+    words: 'device approval and removal',
+    tests: [
+      'packages/identity/src/statements.test.ts',
+      `${main}/identity/service.test.ts`,
+      `${main}/identity/service-folder.test.ts`,
+      `${main}/identity/service-holders.test.ts`,
+      `${main}/identity/folder-file.test.ts`,
+      `${main}/identity/folder-scan.test.ts`,
+    ],
+  },
+  {
+    words: 'identity recovery',
+    tests: ['packages/identity/src/recovery.test.ts', `${main}/identity/service.test.ts`, `${main}/identity/service-recovery.test.ts`],
+  },
 ]
 
 /** A path not built yet: the words CLAUDE.md uses, and the file name that would show its first code. */

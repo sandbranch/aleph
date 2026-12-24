@@ -1,0 +1,468 @@
+# An outside contributor's pull request, checked on GitHub's machines, so the
+# contributor's code never runs on the author's Mac (the user's ruling of
+# 2026-12-23: code from strangers never runs on his company Mac). Two jobs, on
+# a Mac and on Linux, each build the pull request's app unpacked, with no
+# certificate, and run e2e specs against it: on the Mac, the packaged-app spec
+# and the specs that load each package kept outside the bundle; on both, every
+# spec the pull request adds or changes. When the pull request brings
+# scripts/quantize-model.py or scripts/check-model.ts, both jobs run them too.
+# It reports and blocks nothing: no check is required.
+#
+# When: only when someone adds the label `run-checks` to a pull request, which
+# takes triage or write access. A push to the pull request starts nothing: to
+# check new commits, remove the label and add it back. Each job takes about 15
+# to 25 minutes.
+#
+# Why it is safe: a `pull_request` run from a fork is GitHub's sandbox for
+# untrusted code. It gets no secrets, its token can only read, and a cache it
+# saves stays its own (this workflow restores none and saves none). Never move
+# it to `pull_request_target`, `workflow_run` or `workflow_dispatch`: those run
+# with the repository's secrets and a token that can write, and the
+# contributor's code must never run under them (docs/testing.md).
+#
+# Start it: the pull request's Labels › run-checks, or
+#   gh pr edit <number> --add-label run-checks
+# Read it: Actions › PR checks. Each job's summary lists what ran, the size of
+# app.asar and the model's SHA-256, and a failed test is an annotation on the
+# run. The Playwright reports are the artifacts e2e-macOS and e2e-Linux, and a
+# model the pull request makes is model-macOS and model-Linux. A report is a
+# web page the pull request's code wrote, so it is read away from the Mac.
+
+name: PR checks
+
+on:
+  pull_request:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+# One run per pull request and label: adding the label again cancels the run
+# before it. The label's name is in the group because adding any other label
+# also starts a run, whose jobs are skipped, and that run must cancel nothing.
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}-${{ github.event.label.name }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    # bash -eo pipefail: a step stops at its first failing command.
+    shell: bash
+
+env:
+  # onnxruntime-node's install fetches a CUDA add-on the build never ships.
+  ONNXRUNTIME_NODE_INSTALL: skip
+  PLAYWRIGHT_HTML_OPEN: never
+
+jobs:
+  mac:
+    name: Mac
+    if: github.event.label.name == 'run-checks'
+    # Apple silicon, the only Mac Aleph builds for.
+    runs-on: macos-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: packages/desktop
+    env:
+      E2E_APP: ${{ github.workspace }}/packages/desktop/release/mac-arm64/Aleph.app/Contents/MacOS/Aleph
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: the base the pull request's specs are found
+          # against, and git's count of commits, which the build's version carries.
+          fetch-depth: 0
+          # The token stays out of .git/config, where the pull request's code would find it.
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Electron 44's Node. No `cache`: a run restores nothing of main's and leaves nothing behind.
+          node-version: 24
+      - name: Install
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+      - name: Xcode 26 or later, for the Icon Composer icon
+        # electron-builder compiles build/icon-dev.icon with Xcode's actool,
+        # and refuses an actool older than 26.
+        run: |
+          actool_major() { xcrun actool --version 2> /dev/null | grep -A1 short-bundle-version | grep -oE '[0-9]+' | head -1; }
+          major=$(actool_major || true)
+          if [ "${major:-0}" -lt 26 ]; then
+            xcode=$(ls -d /Applications/Xcode_26*.app 2> /dev/null | sort -V | tail -1 || true)
+            if [ -z "$xcode" ]; then
+              echo "::error::This runner has no Xcode 26, whose actool electron-builder needs for build/icon-dev.icon"
+              exit 1
+            fi
+            sudo xcode-select -s "$xcode/Contents/Developer"
+          fi
+          xcodebuild -version
+
+      # PR #5's model (the same three steps in the Linux job). The pull
+      # request's quantize-model.py makes the model from the hub's
+      # full-precision graph, and the file it makes is kept as evidence and
+      # put where fetch-model.mjs looks first. A file there whose SHA-256
+      # matches the pin is left alone. One that differs is fetched again from
+      # the models release, which does not exist yet, so the step fails.
+      - name: Python, for the pull request's quantize-model.py
+        if: hashFiles('packages/desktop/scripts/quantize-model.py') != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The model, made here by the pull request's quantize-model.py
+        if: hashFiles('packages/desktop/scripts/quantize-model.py') != ''
+        env:
+          # Both runners make the file with the same Python.
+          UV_PYTHON: '3.12'
+        run: |
+          # What fetch-model.mjs expects, read from it as text: the folder (its
+          # MODEL_ID), the graph's file and the SHA-256 it pins, and the hub's
+          # repository and revision.
+          export PLAN="$RUNNER_TEMP/model-plan.json"
+          node - << 'JS'
+          const fs = require("fs")
+          const src = fs.readFileSync("scripts/fetch-model.mjs", "utf8")
+          const fail = (why) => {
+            console.log(`::error::scripts/fetch-model.mjs: ${why}`)
+            process.exit(1)
+          }
+          const id = /const MODEL_ID = ['"]([^'"]+)['"]/.exec(src)?.[1] ?? fail("it names no MODEL_ID")
+          const graphs = [...src.matchAll(/['"]([^'"\s]+\.onnx)['"]\s*:/g)]
+          if (graphs.length !== 1) fail(`its FILES should name one .onnx file, and it names ${graphs.length}`)
+          const graph = graphs[0][1]
+          const pin = /[0-9a-f]{64}/.exec(src.slice(graphs[0].index))?.[0] ?? fail(`it pins no SHA-256 for ${graph}`)
+          const hub = /huggingface\.co\/([\w.-]+\/[\w.-]+)\/resolve\/([0-9a-f]{40})/.exec(src)
+          const repo = hub?.[1] ?? /const REPO = ['"]([^'"]+)['"]/.exec(src)?.[1] ?? fail("it names no hub repository")
+          const revision = hub?.[2] ?? /const REVISION = ['"]([0-9a-f]{40})['"]/.exec(src)?.[1] ?? fail("it pins no hub revision")
+          const safe = (p) => /^[\w.@-]+(\/[\w.@-]+)*$/.test(p) && !p.split("/").some((part) => part === "." || part === "..")
+          if (![id, graph, repo].every(safe)) fail("a name in it holds characters a path should not")
+          fs.writeFileSync(process.env.PLAN, JSON.stringify({ id, graph, pin, repo, revision }))
+          JS
+          plan() { node -p 'require(process.env.PLAN)[process.argv[1]]' "$1"; }
+          graph=$(plan graph)
+          name=$(basename "$graph")
+          src="$RUNNER_TEMP/model-source"
+          out="$RUNNER_TEMP/model"
+          mkdir -p "$src" "$out"
+
+          # The hub's full-precision graph, and its weights' file when the revision keeps them beside it.
+          hub="https://huggingface.co/$(plan repo)/resolve/$(plan revision)/onnx"
+          curl -fsSL --retry 3 -o "$src/model.onnx" "$hub/model.onnx"
+          if [ "$(curl -sIL -o /dev/null -w '%{http_code}' "$hub/model.onnx_data")" = 200 ]; then
+            curl -fsSL --retry 3 -o "$src/model.onnx_data" "$hub/model.onnx_data"
+          fi
+          ls -l "$src"
+
+          python -m pip install --disable-pip-version-check --quiet uv==0.14.0
+          # The versions uv resolved, the unpinned ones among them, for a hash that differs between the runners.
+          uvx --with onnxruntime==1.32.0 --with onnx==1.24.0 --with onnx_ir==1.2.0 python -c 'import importlib.metadata as m, platform; print("python", platform.python_version()); [print(p, m.version(p)) for p in ("onnxruntime", "onnx", "onnx_ir", "numpy", "protobuf")]'
+          uvx --with onnxruntime==1.32.0 --with onnx==1.24.0 --with onnx_ir==1.2.0 python scripts/quantize-model.py "$src/model.onnx" "$out/$name"
+
+          sha() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+          made=$(sha "$out/$name")
+          source_sha=$(sha "$src/model.onnx")
+          pin=$(plan pin)
+          echo "$made  $name" > "$out/$name.sha256"
+          echo "MODEL SHA-256 on $RUNNER_OS: $made  $name"
+          echo "::notice title=Model SHA-256 on $RUNNER_OS::$made $name (fetch-model.mjs pins $pin)"
+          if [ "$made" = "$pin" ]; then
+            verdict="The file made here is the one fetch-model.mjs pins."
+          else
+            verdict="The file made here differs from the one fetch-model.mjs pins, so fetch-model.mjs refuses it in the next steps."
+          fi
+          {
+            echo "### The model made on $RUNNER_OS"
+            echo ""
+            echo "| File | SHA-256 |"
+            echo "| --- | --- |"
+            echo "| onnx/model.onnx at $(plan revision), the source | \`$source_sha\` |"
+            echo "| $name, made here | \`$made\` |"
+            echo "| $name, as fetch-model.mjs pins it | \`$pin\` |"
+            echo ""
+            echo "$verdict"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          dest="build/models/$(plan id)/$graph"
+          mkdir -p "$(dirname "$dest")"
+          cp "$out/$name" "$dest"
+      - name: Keep the model made here
+        if: ${{ !cancelled() && hashFiles('packages/desktop/scripts/quantize-model.py') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-${{ runner.os }}
+          path: ${{ runner.temp }}/model
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: The model semantic search ships with
+        id: model
+        run: node scripts/fetch-model.mjs
+      - name: The map's world
+        run: pnpm exec tsx scripts/map-world.ts
+      - name: Build
+        run: node_modules/.bin/electron-vite build
+      - name: Package, unpacked and ad-hoc signed
+        id: package
+        env:
+          # No identity is looked up in a keychain. electron-builder.yml's
+          # identity '-' is the ad-hoc signature, made with no certificate and
+          # no key, as every Mac build for e2e is. Apple silicon runs no binary
+          # without one, and flipping the fuses breaks Electron's own.
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+          # electron-builder skips all signing in a pull request's build unless
+          # told otherwise; its warning is about certificates, and this job holds none.
+          CSC_FOR_PULL_REQUEST: 'true'
+        # The app takes the PNG the Linux build uses as its icon. GitHub's
+        # runners carry an older Xcode than the Mac's, and their actool crashes
+        # on build/icon-dev.icon, which Icon Composer in Xcode 27 saved. This
+        # check tests the code, and the icon plays no part in it.
+        run: node_modules/.bin/electron-builder --mac --dir -c.mac.notarize=false -c.mac.icon=build/exports/icon-iOS-Default-1024@1x.png $(node scripts/aleph-version.mjs --builder)
+
+      # The packaged-app spec, and each package kept outside the bundle loaded
+      # at least once (electron.vite.config.ts leaves package.json's
+      # dependencies outside the main process's bundle):
+      # - packaged-app.spec.ts: the windows' settings, the policy and the
+      #   fuses. Any launch also loads better-sqlite3, loro-crdt (the
+      #   document's WASM) and electron-updater, which the main process
+      #   imports as it starts, and opens the index with better-sqlite3.
+      # - semantic-index.spec.ts: onnxruntime-node, the tokenizer and the
+      #   model, in the semantic worker.
+      # - keep-page.spec.ts: readability, read from app.asar into a kept page.
+      # - history.spec.ts: History's git, from Resources/git.
+      # - map.spec.ts, its one test of a piece cut offline: the map's tile
+      #   packages (@mapbox/vector-tile, @maplibre/geojson-vt,
+      #   @maplibre/vt-pbf, pbf) in the cut worker, and the built-in world.
+      - name: E2E, the packaged app and the packages outside the bundle
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ runner.temp }}/e2e/report-packaged
+        run: >-
+          env -u ELECTRON_RUN_AS_NODE node_modules/.bin/playwright test
+          e2e/packaged-app.spec.ts e2e/semantic-index.spec.ts e2e/keep-page.spec.ts e2e/history.spec.ts
+          --workers=1 --reporter=list,github,html --output="$RUNNER_TEMP/e2e/results-packaged"
+      - name: E2E, the map's piece cut offline
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ runner.temp }}/e2e/report-map
+        run: >-
+          env -u ELECTRON_RUN_AS_NODE node_modules/.bin/playwright test e2e/map.spec.ts
+          --grep "cut from the built-in world"
+          --workers=1 --reporter=list,github,html --output="$RUNNER_TEMP/e2e/results-map"
+      - name: E2E, the specs the pull request adds or changes
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ runner.temp }}/e2e/report-pull-request
+        run: |
+          # The checkout is the pull request merged into main. Its first parent
+          # is main as the pull request meets it, so the diff from it is the
+          # pull request's own.
+          git rev-parse -q --verify HEAD^2 > /dev/null || { echo "::error::HEAD is not the pull request's merge commit"; exit 1; }
+          echo "### E2E specs the pull request adds or changes" >> "$GITHUB_STEP_SUMMARY"
+          filters=()
+          while IFS= read -r -d '' spec; do
+            echo "- \`$spec\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Playwright reads each argument as a pattern: the name's dots and brackets escaped, its end anchored.
+            filters+=("$(printf '%s' "$spec" | sed 's/[][\.*^$()+?{}|]/\\&/g')\$")
+          done < <(git diff -z --relative --name-only --diff-filter=AMR HEAD^1 HEAD -- 'e2e/*.spec.ts')
+          if [ ${#filters[@]} -eq 0 ]; then
+            echo "None." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          env -u ELECTRON_RUN_AS_NODE node_modules/.bin/playwright test "${filters[@]}" \
+            --pass-with-no-tests --workers=1 --reporter=list,github,html --output="$RUNNER_TEMP/e2e/results-pull-request"
+      - name: The pull request's check-model.ts
+        if: ${{ !cancelled() && steps.model.outcome == 'success' && hashFiles('packages/desktop/scripts/check-model.ts') != '' }}
+        run: pnpm exec tsx scripts/check-model.ts
+      - name: The size of app.asar
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: |
+          res=release/mac-arm64/Aleph.app/Contents/Resources
+          line="app.asar: $(du -m "$res/app.asar" | cut -f1) MB, app.asar.unpacked: $(du -sm "$res/app.asar.unpacked" | cut -f1) MB (docs/testing.md: a whole build's app.asar is 110 to 116 MB, and one with no dependencies packed about 38)"
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the e2e reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ runner.os }}
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
+          retention-days: 14
+
+  linux:
+    name: Linux
+    if: github.event.label.name == 'run-checks'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: packages/desktop
+    env:
+      E2E_APP: ${{ github.workspace }}/packages/desktop/release/linux-unpacked/aleph
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The whole history: the base the pull request's specs are found
+          # against, and git's count of commits, which the build's version carries.
+          fetch-depth: 0
+          # The token stays out of .git/config, where the pull request's code would find it.
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          # Electron 44's Node. No `cache`: a run restores nothing of main's and leaves nothing behind.
+          node-version: 24
+      - name: Install
+        working-directory: .
+        run: pnpm install --frozen-lockfile
+
+      # PR #5's model: the same three steps as the Mac job's, which say why.
+      - name: Python, for the pull request's quantize-model.py
+        if: hashFiles('packages/desktop/scripts/quantize-model.py') != ''
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: The model, made here by the pull request's quantize-model.py
+        if: hashFiles('packages/desktop/scripts/quantize-model.py') != ''
+        env:
+          # Both runners make the file with the same Python.
+          UV_PYTHON: '3.12'
+        run: |
+          # What fetch-model.mjs expects, read from it as text: the folder (its
+          # MODEL_ID), the graph's file and the SHA-256 it pins, and the hub's
+          # repository and revision.
+          export PLAN="$RUNNER_TEMP/model-plan.json"
+          node - << 'JS'
+          const fs = require("fs")
+          const src = fs.readFileSync("scripts/fetch-model.mjs", "utf8")
+          const fail = (why) => {
+            console.log(`::error::scripts/fetch-model.mjs: ${why}`)
+            process.exit(1)
+          }
+          const id = /const MODEL_ID = ['"]([^'"]+)['"]/.exec(src)?.[1] ?? fail("it names no MODEL_ID")
+          const graphs = [...src.matchAll(/['"]([^'"\s]+\.onnx)['"]\s*:/g)]
+          if (graphs.length !== 1) fail(`its FILES should name one .onnx file, and it names ${graphs.length}`)
+          const graph = graphs[0][1]
+          const pin = /[0-9a-f]{64}/.exec(src.slice(graphs[0].index))?.[0] ?? fail(`it pins no SHA-256 for ${graph}`)
+          const hub = /huggingface\.co\/([\w.-]+\/[\w.-]+)\/resolve\/([0-9a-f]{40})/.exec(src)
+          const repo = hub?.[1] ?? /const REPO = ['"]([^'"]+)['"]/.exec(src)?.[1] ?? fail("it names no hub repository")
+          const revision = hub?.[2] ?? /const REVISION = ['"]([0-9a-f]{40})['"]/.exec(src)?.[1] ?? fail("it pins no hub revision")
+          const safe = (p) => /^[\w.@-]+(\/[\w.@-]+)*$/.test(p) && !p.split("/").some((part) => part === "." || part === "..")
+          if (![id, graph, repo].every(safe)) fail("a name in it holds characters a path should not")
+          fs.writeFileSync(process.env.PLAN, JSON.stringify({ id, graph, pin, repo, revision }))
+          JS
+          plan() { node -p 'require(process.env.PLAN)[process.argv[1]]' "$1"; }
+          graph=$(plan graph)
+          name=$(basename "$graph")
+          src="$RUNNER_TEMP/model-source"
+          out="$RUNNER_TEMP/model"
+          mkdir -p "$src" "$out"
+
+          # The hub's full-precision graph, and its weights' file when the revision keeps them beside it.
+          hub="https://huggingface.co/$(plan repo)/resolve/$(plan revision)/onnx"
+          curl -fsSL --retry 3 -o "$src/model.onnx" "$hub/model.onnx"
+          if [ "$(curl -sIL -o /dev/null -w '%{http_code}' "$hub/model.onnx_data")" = 200 ]; then
+            curl -fsSL --retry 3 -o "$src/model.onnx_data" "$hub/model.onnx_data"
+          fi
+          ls -l "$src"
+
+          python -m pip install --disable-pip-version-check --quiet uv==0.14.0
+          # The versions uv resolved, the unpinned ones among them, for a hash that differs between the runners.
+          uvx --with onnxruntime==1.32.0 --with onnx==1.24.0 --with onnx_ir==1.2.0 python -c 'import importlib.metadata as m, platform; print("python", platform.python_version()); [print(p, m.version(p)) for p in ("onnxruntime", "onnx", "onnx_ir", "numpy", "protobuf")]'
+          uvx --with onnxruntime==1.32.0 --with onnx==1.24.0 --with onnx_ir==1.2.0 python scripts/quantize-model.py "$src/model.onnx" "$out/$name"
+
+          sha() { if command -v sha256sum > /dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+          made=$(sha "$out/$name")
+          source_sha=$(sha "$src/model.onnx")
+          pin=$(plan pin)
+          echo "$made  $name" > "$out/$name.sha256"
+          echo "MODEL SHA-256 on $RUNNER_OS: $made  $name"
+          echo "::notice title=Model SHA-256 on $RUNNER_OS::$made $name (fetch-model.mjs pins $pin)"
+          if [ "$made" = "$pin" ]; then
+            verdict="The file made here is the one fetch-model.mjs pins."
+          else
+            verdict="The file made here differs from the one fetch-model.mjs pins, so fetch-model.mjs refuses it in the next steps."
+          fi
+          {
+            echo "### The model made on $RUNNER_OS"
+            echo ""
+            echo "| File | SHA-256 |"
+            echo "| --- | --- |"
+            echo "| onnx/model.onnx at $(plan revision), the source | \`$source_sha\` |"
+            echo "| $name, made here | \`$made\` |"
+            echo "| $name, as fetch-model.mjs pins it | \`$pin\` |"
+            echo ""
+            echo "$verdict"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          dest="build/models/$(plan id)/$graph"
+          mkdir -p "$(dirname "$dest")"
+          cp "$out/$name" "$dest"
+      - name: Keep the model made here
+        if: ${{ !cancelled() && hashFiles('packages/desktop/scripts/quantize-model.py') != '' }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: model-${{ runner.os }}
+          path: ${{ runner.temp }}/model
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: The model semantic search ships with
+        id: model
+        run: node scripts/fetch-model.mjs
+      - name: The map's world
+        run: pnpm exec tsx scripts/map-world.ts
+      - name: Build
+        run: node_modules/.bin/electron-vite build
+      - name: Package, unpacked
+        id: package
+        run: node_modules/.bin/electron-builder --linux --dir $(node scripts/aleph-version.mjs --builder)
+      - name: Chromium's sandbox, and a virtual display
+        # Ubuntu 24.04 lets a program start a user namespace only when
+        # AppArmor names it, and Chromium's sandbox needs one: without this the
+        # app stops at launch. The specs then run on a virtual display, as in
+        # the cloud (docs/testing.md, In the cloud).
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0 || echo "This kernel has no such setting."
+          command -v xvfb-run > /dev/null || { sudo apt-get update -qq && sudo apt-get install -y -qq xvfb; }
+      - name: E2E, the specs the pull request adds or changes
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        env:
+          PLAYWRIGHT_HTML_OUTPUT_DIR: ${{ runner.temp }}/e2e/report-pull-request
+        run: |
+          # The checkout is the pull request merged into main. Its first parent
+          # is main as the pull request meets it, so the diff from it is the
+          # pull request's own. A failure here may be one Linux can't check
+          # (docs/testing.md, In the cloud, What Linux can't check).
+          git rev-parse -q --verify HEAD^2 > /dev/null || { echo "::error::HEAD is not the pull request's merge commit"; exit 1; }
+          echo "### E2E specs the pull request adds or changes" >> "$GITHUB_STEP_SUMMARY"
+          filters=()
+          while IFS= read -r -d '' spec; do
+            echo "- \`$spec\`" | tee -a "$GITHUB_STEP_SUMMARY"
+            # Playwright reads each argument as a pattern: the name's dots and brackets escaped, its end anchored.
+            filters+=("$(printf '%s' "$spec" | sed 's/[][\.*^$()+?{}|]/\\&/g')\$")
+          done < <(git diff -z --relative --name-only --diff-filter=AMR HEAD^1 HEAD -- 'e2e/*.spec.ts')
+          if [ ${#filters[@]} -eq 0 ]; then
+            echo "None." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          env -u ELECTRON_RUN_AS_NODE xvfb-run -a -s "-screen 0 1440x900x24" node_modules/.bin/playwright test "${filters[@]}" \
+            --pass-with-no-tests --workers=1 --reporter=list,github,html --output="$RUNNER_TEMP/e2e/results-pull-request"
+      - name: The pull request's check-model.ts
+        if: ${{ !cancelled() && steps.model.outcome == 'success' && hashFiles('packages/desktop/scripts/check-model.ts') != '' }}
+        run: pnpm exec tsx scripts/check-model.ts
+      - name: The size of app.asar
+        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
+        run: |
+          res=release/linux-unpacked/resources
+          line="app.asar: $(du -m "$res/app.asar" | cut -f1) MB, app.asar.unpacked: $(du -sm "$res/app.asar.unpacked" | cut -f1) MB (docs/testing.md: a whole build's app.asar is 110 to 116 MB, and one with no dependencies packed about 38)"
+          echo "$line"
+          echo "$line" >> "$GITHUB_STEP_SUMMARY"
+      - name: Keep the e2e reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-${{ runner.os }}
+          path: ${{ runner.temp }}/e2e
+          if-no-files-found: ignore
+          retention-days: 14

@@ -101,3 +101,18 @@ export const TextInput = forwardRef<HTMLInputElement, TextInputProps>(function T
     </span>
   )
 })
+
+export interface TextAreaProps extends Omit<ComponentPropsWithoutRef<'textarea'>, 'rows'> {
+  /** How many lines show: the field keeps that height, wraps its text, and scrolls past it, with no resize handle. */
+  lines: number
+}
+
+/**
+ * The field's multi-line form, for text a person types in several lines,
+ * such as a recovery sheet's 24 words read off paper: the boxed field's look
+ * (the same fill, edge, corner and focus, from the "Text field" block of
+ * primitives.css), a fixed number of visible lines, the text wrapping.
+ */
+export const TextArea = forwardRef<HTMLTextAreaElement, TextAreaProps>(function TextArea({ lines, className, ...rest }, ref) {
+  return <textarea ref={ref} rows={lines} className={join('input', 'input--lines', className)} {...rest} />
+})

@@ -91,4 +91,58 @@
   .outline-item.doc-row {
     break-inside: auto;
   }
+
+  /* The recovery sheet (docs/plans/n1-identity.md, D14): while it is on
+     screen, the page prints the sheet alone, under its title line and the
+     date. The window and the dialog's other parts go; the dialog stands on
+     the paper as plain text (its glass is a background, which paper leaves
+     out). `:not(#root)` matches the weight of the rule
+     above that leaves out what the body holds besides the app. */
+  :root:has(.recovery-sheet) #root,
+  :root:has(.recovery-sheet) body > :not(.confirm-backdrop:has(.recovery-sheet)) {
+    display: none !important;
+  }
+
+  :root:has(.recovery-sheet) body > .confirm-backdrop:has(.recovery-sheet):not(#root) {
+    display: block !important;
+    position: static;
+    background: none;
+    animation: none;
+  }
+
+  :root:has(.recovery-sheet) .confirm-dialog {
+    width: auto;
+    padding: 0;
+    border: none;
+    backdrop-filter: none;
+    animation: none;
+    transform: none;
+  }
+
+  .confirm-dialog:has(.recovery-sheet) .confirm-title,
+  .confirm-dialog:has(.recovery-sheet) .confirm-actions,
+  .confirm-body:has(.recovery-sheet) > :not(.identity-step),
+  .identity-step:has(.recovery-sheet) > :not(.recovery-sheet) {
+    display: none !important;
+  }
+
+  .recovery-sheet-print-head {
+    display: block;
+    margin-bottom: 8mm;
+  }
+
+  .recovery-sheet-print-title {
+    font-size: var(--type-heading-size);
+    font-weight: var(--weight-semibold);
+    color: var(--ink);
+  }
+
+  .recovery-sheet-print-date {
+    font-size: var(--type-caption-size);
+    color: var(--ink);
+  }
+
+  .recovery-sheet-word {
+    color: var(--ink);
+  }
 }

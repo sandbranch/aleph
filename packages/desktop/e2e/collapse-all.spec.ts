@@ -6,15 +6,13 @@
 
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
-import { gotoSection, launchWith } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn } from './workspace.js'
 import { madeAt } from '../test-support/org-headings.js'
 import { editorWithText, rowWithText } from './rows.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const STAMP = '[2026-10-18 Sun 09:00]'
 const { drawer } = madeAt(STAMP)
@@ -46,7 +44,7 @@ ${drawer('ca000000-0000-4000-a000-000000000006')}*** Charlie
 ${drawer('ca000000-0000-4000-a000-000000000007')}`
 
 test('Collapse all folds every row of the page, the deeper ones too, and leaves another page alone', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -87,7 +85,7 @@ const MANY = Array.from({ length: 260 }, (_, i) =>
 ).join('')
 
 test('on a windowed page, a row the window has left unmounted folds too', async () => {
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}${MANY}`)
   const { page } = ws
@@ -115,10 +113,10 @@ ${drawer('00000000-0000-0000-0000-000000000008')}${MANY}`)
 })
 
 test('in the continuous calendar, the days stay open and the rows in them fold', async () => {
-  const d = new Date()
+  const d = new Date(NOW)
   const y = d.getFullYear()
   const m = d.getMonth() + 1
-  const ws = await launchWith(`* Root
+  const ws = await launch(`* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** a home row
 ** Calendar

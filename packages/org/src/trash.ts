@@ -7,10 +7,13 @@
 // parent, the row before it there, and `reference` when the place was one.
 // Before a load, `graftTrash` puts each entry back under its first place
 // that the org file still has, after its row, and every other place as a
-// placement line, so the load builds the whole outline in one pass.
+// placement line, so the load builds the whole outline in one pass. The
+// lines' order is the order the index made the places in, which the load
+// gives them again (`places`, backlog #1841).
 
-import { DAYS_BLOCK_ID, calendarOrder, dateOfId, datedIdOfHeading, dayBlockId, dayHeading, formatOrgLink, labelOf, monthBlockId, monthHeading, present, yearBlockId } from '@aleph/shared'
+import { DAYS_BLOCK_ID, calendarOrder, dateOfId, datedIdOfHeading, dayBlockId, dayHeading, formatOrgLink, labelOf, monthBlockId, monthHeading, present, unescapeOrgLabel, yearBlockId } from '@aleph/shared'
 import { flattenOrgLabel, parsePlacementLine } from './links.js'
+import type { TrashUnlinked, TrashValueFrom } from '@aleph/shared'
 import { LIBRARY_BLOCK_ID, plainOrgBlock, ROOT_BLOCK_ID, type OrgBlock } from './types.js'
 
 /** A place a trashed block held. */
@@ -39,11 +42,124 @@ export function parseTrashPlace(raw: string): TrashPlace | null {
   return { parentId: present(ids[0]), afterId: ids[1] ?? null, reference: /\sreference$/u.test(raw.trim()) }
 }
 
+// What an entry's going changed (docs/plans/restore-puts-links-back.md):
+// `:TRASHED_MENTION:` lines, each a row a Delete everywhere made plain text
+// and its text before; `:TRASHED_VALUE:` lines, each a value's holder and
+// the plain node it gave the value, that link labelled with the value's own
+// label when it had one (#1809), so Emacs shows it as the link's text;
+// `:TRASHED_FIELD:`, the row and the field a value's node left. The links
+// to rows carry no label, so a rename of a row they name renders no trash
+// file. The index keeps each record as JSON in a column of the trash table,
+// built by one helper each, so a session's and a load's match byte for byte.
+
+const MENTION_LINE = /^\[\[id:([^\]\s]+)\]\] (.*)$/u
+const VALUE_LINE = /^\[\[id:([^\]\s]+)\]\] \[\[id:([^\]\s]+)\](?:\[(.*)\])?\]\s*$/u
+const FIELD_LINE = /^\[\[id:([^\]\s]+)\]\] (?:\[\[id:([^\]\s]+)\]\]|([^\s:]+))\s*$/u
+
+/** The drawer lines of what a Delete everywhere made plain: mentions first, `+` on the second and later of each key. */
+export function formatTrashUnlinked(u: TrashUnlinked): string[] {
+  return [
+    ...u.mentions.map((m, i) => `:TRASHED_MENTION${i === 0 ? '' : '+'}: [[id:${m.blockId}]] ${m.before}`),
+    ...u.values.map(
+      (v, i) =>
+        `:TRASHED_VALUE${i === 0 ? '' : '+'}: [[id:${v.holderId}]] ${ownLabel(v) !== null ? formatOrgLink(v.plainId, v.label ?? '') : `[[id:${v.plainId}]]`}`,
+    ),
+  ]
+}
+
+/** The record the lines name, as `OrgBlock` holds them; null when no line reads. */
+export function parseTrashUnlinked(mentions: readonly string[], values: readonly string[]): TrashUnlinked | null {
+  const u: TrashUnlinked = { mentions: [], values: [] }
+  for (const line of mentions) {
+    const m = MENTION_LINE.exec(line)
+    if (m !== null) u.mentions.push({ blockId: present(m[1]), before: m[2] ?? '' })
+  }
+  for (const line of values) {
+    const m = VALUE_LINE.exec(line)
+    if (m === null) continue
+    const label = unescapeOrgLabel(m[3] ?? '')
+    u.values.push({ holderId: present(m[1]), plainId: present(m[2]), ...(label !== '' ? { label } : {}) })
+  }
+  return u.mentions.length === 0 && u.values.length === 0 ? null : u
+}
+
+/** A recorded value's own label; null when it showed the node's name (none, or a record written before #1809 kept it). */
+export function ownLabel(v: TrashUnlinked['values'][number]): string | null {
+  return typeof v.label === 'string' && v.label !== '' ? v.label : null
+}
+
+/** The `trash.unlinked` column for `u`, its keys in one order; null when it names nothing. */
+export function unlinkedColumn(u: TrashUnlinked | null): string | null {
+  if (u === null || (u.mentions.length === 0 && u.values.length === 0)) return null
+  return JSON.stringify({
+    mentions: u.mentions.map(m => ({ blockId: m.blockId, before: m.before })),
+    values: u.values.map(v => {
+      const label = ownLabel(v)
+      return label !== null ? { holderId: v.holderId, plainId: v.plainId, label } : { holderId: v.holderId, plainId: v.plainId }
+    }),
+  })
+}
+
+/** The record a `trash.unlinked` column holds; null for none or a malformed one. */
+export function readUnlinked(column: string | null): TrashUnlinked | null {
+  if (column === null) return null
+  try {
+    const u = JSON.parse(column) as TrashUnlinked
+    return Array.isArray(u.mentions) && Array.isArray(u.values) ? u : null
+  } catch {
+    // why: a column no helper wrote reads as no record, and the Restore leaves the text as it is.
+    return null
+  }
+}
+
+/** The `:TRASHED_FIELD:` line: the row's link, then the field's link, or the ad hoc key. */
+export function formatTrashField(f: TrashValueFrom): string {
+  return `:TRASHED_FIELD: [[id:${f.holderId}]] ${f.fieldId !== null ? `[[id:${f.fieldId}]]` : (f.key ?? '')}`
+}
+
+/** The row and the field a `:TRASHED_FIELD:` line names; null for anything else. */
+export function parseTrashField(raw: string): TrashValueFrom | null {
+  const m = FIELD_LINE.exec(raw)
+  if (m === null) return null
+  return { holderId: present(m[1]), fieldId: m[2] ?? null, key: m[2] === undefined ? (m[3] ?? null) : null }
+}
+
+/** The `trash.value_from` column for `f`, its keys in one order; null for none. */
+export function valueFromColumn(f: TrashValueFrom | null): string | null {
+  if (f === null) return null
+  return f.fieldId !== null ? JSON.stringify({ holderId: f.holderId, fieldId: f.fieldId }) : JSON.stringify({ holderId: f.holderId, key: f.key })
+}
+
+/** The row and the field a `trash.value_from` column holds; null for none or a malformed one. */
+export function readValueFrom(column: string | null): TrashValueFrom | null {
+  if (column === null) return null
+  try {
+    const v = JSON.parse(column) as { holderId?: unknown; fieldId?: unknown; key?: unknown }
+    const fieldId = typeof v.fieldId === 'string' ? v.fieldId : null
+    const key = typeof v.key === 'string' ? v.key : null
+    if (typeof v.holderId !== 'string' || (fieldId === null && key === null)) return null
+    return { holderId: v.holderId, fieldId, key: fieldId === null ? key : null }
+  } catch {
+    // why: a column no helper wrote reads as no record, and the Trash names the Library as before.
+    return null
+  }
+}
+
 /** The org file's headings with the trash's put back, and what the trash holds. */
 export interface GraftedTrash {
   blocks: OrgBlock[]
   /** Each trashed heading's id, and when it went. */
   trashed: Map<string, number>
+  /** What a Delete everywhere made plain, by the trashed heading that carries it. */
+  unlinked: Map<string, TrashUnlinked>
+  /** The row and the field a value's node left, by the trashed heading that carries it. */
+  from: Map<string, TrashValueFrom>
+  /**
+   * The parents of each trashed heading's places outside the trash, in the
+   * order its lines name them, an entry's home first: the order the index
+   * made them in, which the outline's order can't hold. Only for two or more.
+   */
+  places: Map<string, string[]>
 }
 
 /** One heading set under a parent: an entry's rows, or a placement line. */
@@ -63,7 +179,10 @@ interface Item {
  */
 export function graftTrash(files: readonly OrgBlock[], trash: readonly OrgBlock[]): GraftedTrash {
   const trashed = new Map<string, number>()
-  if (trash.length === 0) return { blocks: [...files], trashed }
+  const unlinked = new Map<string, TrashUnlinked>()
+  const from = new Map<string, TrashValueFrom>()
+  const places = new Map<string, string[]>()
+  if (trash.length === 0) return { blocks: [...files], trashed, unlinked, from, places }
   const main = withCalendarPlaces(files, trash)
 
   // Where each heading's subtree ends, and each id's heading.
@@ -73,9 +192,9 @@ export function graftTrash(files: readonly OrgBlock[], trash: readonly OrgBlock[
     if (b.id !== null && !at.has(b.id)) at.set(b.id, i)
   })
 
-  const g: Graft = { main, at, byParent: new Map<number, Item[]>(), trashed }
+  const g: Graft = { main, at, byParent: new Map<number, Item[]>(), trashed, unlinked, from, places }
   for (const entry of entries(trash)) placeEntry(g, entry)
-  return { blocks: withInserts(main, insertsOf(main, end, g.byParent)), trashed }
+  return { blocks: withInserts(main, insertsOf(main, end, g.byParent)), trashed, unlinked, from, places }
 }
 
 /** What `graftTrash` collects while it places the trash's entries. */
@@ -86,6 +205,9 @@ interface Graft {
   /** The items to set under each parent. */
   readonly byParent: Map<number, Item[]>
   readonly trashed: Map<string, number>
+  readonly unlinked: Map<string, TrashUnlinked>
+  readonly from: Map<string, TrashValueFrom>
+  readonly places: Map<string, string[]>
 }
 
 function place(g: Graft, parent: number, item: Item): void {
@@ -121,13 +243,31 @@ function placeEntry(g: Graft, entry: OrgBlock[]): void {
   const shift = present(g.main[parent]).level
   place(g, parent, { id: root.id, afterId: home.afterId, blocks: rows.map(b => ({ ...b, level: b.level + shift })) })
   for (const p of places.slice(1)) placeLink(g, root, root.id, p)
+  keepOrder(g, root.id, places)
   for (const b of rows) {
     if (b.id === null || b.trashedAt === null) continue
     g.trashed.set(b.id, b.trashedAt)
+    keepRecords(g, b.id, b)
     // A block trashed inside the entry: its places outside it.
     if (b === root) continue
-    for (const p of resolved(g, b.trashedFrom)) placeLink(g, b, b.id, p)
+    const outside = resolved(g, b.trashedFrom)
+    for (const p of outside) placeLink(g, b, b.id, p)
+    keepOrder(g, b.id, outside)
   }
+}
+
+/** The order of a trashed heading's places, when it names two or more. */
+function keepOrder(g: Graft, id: string, places: readonly TrashPlace[]): void {
+  const parents = [...new Set(places.map(p => p.parentId))]
+  if (parents.length > 1) g.places.set(id, parents)
+}
+
+/** What a trashed heading's going changed, as its drawer lines name it. */
+function keepRecords(g: Graft, id: string, b: OrgBlock): void {
+  const record = parseTrashUnlinked(b.trashedMentions, b.trashedValues)
+  if (record !== null) g.unlinked.set(id, record)
+  const field = b.trashedField === null ? null : parseTrashField(b.trashedField)
+  if (field !== null) g.from.set(id, field)
 }
 
 /** Where each item goes, in the order the places name. */

@@ -3,7 +3,7 @@
 // seeded from the same files.
 
 import { expect } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { hostTimeZone } from '@aleph/shared'
@@ -41,18 +41,67 @@ export async function withDevices(
   source = SOURCE,
 ): Promise<void> {
   const root = mkdtempSync(join(tmpdir(), 'aleph-devices-'))
+  try {
+    await devicesUnder(root, fn, writes, loadedAndSaved(root, source))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+/**
+ * Sets the two devices up under `image` as `withDevices` does, and closes
+ * them: their folder and app data stay there for `withSavedDevices`, and the
+ * caller removes them (#1962).
+ */
+export async function saveDevices(image: string): Promise<void> {
+  await devicesUnder(image, () => {}, [true, true], loadedAndSaved(image, SOURCE))
+}
+
+/**
+ * `withDevices`, started from a copy of what `saveDevices` left under
+ * `image`: each device opens its index and document as they stand, as at a
+ * later launch, with no load and no seed. A file of many cases makes the pair
+ * once, since a pair costs three new indexes and two documents (#1962).
+ */
+export async function withSavedDevices(image: string, fn: (a: Device, b: Device) => void | Promise<void>): Promise<void> {
+  const root = mkdtempSync(join(tmpdir(), 'aleph-devices-'))
+  try {
+    cpSync(image, root, { recursive: true })
+    await devicesUnder(root, fn, [true, true], null)
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
+/** The text Aleph saves once it has loaded `source`, which both devices load. */
+function loadedAndSaved(root: string, source: string): string {
+  const zone = hostTimeZone()
+  const first = openDatabase(join(root, 'source'))
+  loadWorkspace(first, throughFolder(source, zone), { zone })
+  const text = renderWorkspace(first).text
+  first.close()
+  return text
+}
+
+/** The two devices under `root`: each loads `text`, or, with none, opens the index `root` holds. Closed after `fn`. */
+async function devicesUnder(
+  root: string,
+  fn: (a: Device, b: Device) => void | Promise<void>,
+  writes: readonly [boolean, boolean],
+  text: string | null,
+): Promise<void> {
   const zone = hostTimeZone()
   const folder = join(root, 'folder')
+  // A workspace folder holds `home.org`: no write lands in one that doesn't (#1694).
+  // A saved pair's copy already has both.
+  mkdirSync(folder, { recursive: true })
+  if (!existsSync(join(folder, 'home.org'))) writeFileSync(join(folder, 'home.org'), '')
   const made: Device[] = []
   try {
-    const first = openDatabase(join(root, 'source'))
-    loadWorkspace(first, throughFolder(source, zone), { zone })
-    const text = renderWorkspace(first).text
-    first.close()
     for (const [i, name] of ['a', 'b'].entries()) {
       const dir = join(root, name)
       const db = openDatabase(dir)
-      loadWorkspace(db, text, { zone })
+      if (text !== null) loadWorkspace(db, text, { zone })
       const clock = { now: Date.UTC(2026, 10, 5, 12) }
       const role = { writes: writes[i] ?? true }
       const doc = new WorkspaceDocument(db, { dir, folder, zone, later: () => {}, now: () => clock.now, writes: () => role.writes })
@@ -69,7 +118,6 @@ export async function withDevices(
       d.doc.close()
       d.ctx.db.close()
     }
-    rmSync(root, { recursive: true, force: true })
   }
 }
 

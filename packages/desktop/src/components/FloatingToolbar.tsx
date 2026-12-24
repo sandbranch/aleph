@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { chromeInset } from '../lib/chrome.js'
 import { popFrom } from '../lib/overlay-motion.js'
+import { useOverlayLeave } from '../hooks/useOverlayLeave.js'
 import type { FLUENT_ICONS } from '../assets/icons/fluent-icons.js'
 import { Icon, type IconName } from './Icon.js'
 import { Button } from './buttons/Button.js'
@@ -17,8 +18,9 @@ export type ToolbarIcon = { [K in IconName]: 16 extends keyof (typeof FLUENT_ICO
 // selection (`SelectionToolbar`), a web link's over its pill
 // (`LinkToolbar`, docs/plans/web-link-pill.md) and the rows' over a
 // selection of rows (`RowsToolbar`, docs/plans/rows-toolbar.md). It appears with the
-// overlays' pop and leaves at once, since a press on its button or a key
-// already moved on. Its buttons never take the focus, so what they act on
+// overlays' pop. It leaves at once, since a press on its button or a key
+// already moved on, unless its owner says it fades (`fadesOut`): the rows'
+// toolbar does when its selection is let go (D148). Its buttons never take the focus, so what they act on
 // stays selected through a press.
 
 // Between the anchor and the toolbar, and from the window's edges.
@@ -36,6 +38,7 @@ export function FloatingToolbar({
   label,
   moveEvent,
   onGone,
+  fadesOut,
   children,
 }: {
   anchor: ToolbarAnchor
@@ -45,11 +48,20 @@ export function FloatingToolbar({
   moveEvent?: string
   /** The anchor left the page: the toolbar's owner takes it away. */
   onGone?: () => void
+  /**
+   * Asked as it unmounts: whether it leaves as a menu does, its copy fading
+   * over `quick` (D29). Without it, it goes at once (D86), as the formatting
+   * and link toolbars do, where a key or a click already moved on.
+   */
+  fadesOut?: () => boolean
   children: ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
   const onGoneRef = useRef(onGone)
   onGoneRef.current = onGone
+  const fadesOutRef = useRef(fadesOut)
+  fadesOutRef.current = fadesOut
+  useOverlayLeave(ref, () => fadesOutRef.current?.() === true)
 
   useLayoutEffect(() => {
     const el = ref.current

@@ -14,6 +14,7 @@ import {
   configRowOf,
   type TaskState,
   present,
+  now,
 } from '@aleph/shared'
 import { listingRow, sidebarRow } from '../../lib/decoration.js'
 import { rowKeyFor } from '../../lib/row-key.js'
@@ -219,7 +220,7 @@ export function useRowShape(props: OutlineItemProps) {
       // A tag's row placed in the outline is schema, which takes no box: the
       // main process refuses it.
       if (!atKeyRow || placement === null || liveLoaded || isLiveTag) return false
-      const made = tickEdit({ ...item, placement }, next, Date.now())
+      const made = tickEdit({ ...item, placement }, next, now())
       return made !== null && editAtKey({ label: 'setTaskState', ...made, primaryBlockId: item.block.id })
     },
     [item, atKeyRow, liveLoaded, isLiveTag],

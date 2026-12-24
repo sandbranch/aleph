@@ -5,6 +5,7 @@
 // moves whole and Emacs can follow it.
 
 import { escapeOrgLabel } from '../org-label.js'
+import { nowDate } from '../clock.js'
 
 /** What saving an attachment's bytes returns. */
 export interface SavedAsset {
@@ -48,7 +49,7 @@ export function formatOrgFileLink(relPath: string, label: string): string {
  * extension. A drop or a pick keeps the source's own name instead
  * (decided 2026-10-02, docs/plans/attachments.md).
  */
-export function pastedAssetName(ext: string, at = new Date()): string {
+export function pastedAssetName(ext: string, at = nowDate()): string {
   const pad = (n: number) => String(n).padStart(2, '0')
   const stamp = `${at.getFullYear()}-${pad(at.getMonth() + 1)}-${pad(at.getDate())}-${pad(at.getHours())}-${pad(at.getMinutes())}-${pad(at.getSeconds())}`
   const suffix = ext.startsWith('.') ? ext : ext === '' ? '' : `.${ext}`

@@ -20,7 +20,7 @@
 // receipt: undo writes the one back, redo the other.
 
 import { randomUUID } from 'node:crypto'
-import { newBlockId, parseViewLayout, parseViewWhere, present } from '@aleph/shared'
+import { newBlockId, parseViewLayout, parseViewWhere, present, now as clockNow } from '@aleph/shared'
 import type { Database } from 'better-sqlite3'
 import { indexToKey } from '@aleph/org'
 import {
@@ -196,7 +196,7 @@ function childrenOf(db: Database, parent: string, live: boolean): Child[] {
  */
 export function restoreVersion(ctx: Ctx, version: Database, pageId: string): RestoreReceipt {
   const live = ctx.db
-  const now = Date.now()
+  const now = clockNow()
   const page = subtreeIds(live, pageId)
 
   const exists = (id: string) => live.prepare('SELECT 1 FROM blocks WHERE id = ?').get(id) !== undefined

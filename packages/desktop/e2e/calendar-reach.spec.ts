@@ -7,16 +7,14 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from 'playwright'
 import { dayBlockId, present } from '@aleph/shared'
-import { invokedCalls, launchWith, tapInvokes, workspaceText } from './workspace.js'
+import { invokedCalls, launchOn, tapInvokes, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
-import { MONTHS, continuous, dated, datetree, dayAtLine, dayName, madeDay, neverMade, pad, press } from './calendar-days.js'
+import { MONTHS, continuous, dated, datetree, dayAtLine, dayName, madeDay, neverMade, pad, press, CALENDAR_NOW as NOW } from './calendar-days.js'
 import { centreBelow, elementInk, textInk } from './ink.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first.
-await awayFromMidnight()
+// The app's clock starts on the day the calendar helpers name (docs/plans/app-clock.md).
+const launch = launchOn(NOW)
 
 const HOME = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
@@ -73,7 +71,7 @@ async function pickIn(page: Page, offset: number) {
 const folds = (page: Page) => page.locator('.day-stream-fold')
 
 test('past the week back, the list holds the days that exist and folds a run of empty dates into one line', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -93,7 +91,7 @@ test('past the week back, the list holds the days that exist and folds a run of 
 })
 
 test('the scroll ends with the oldest day under the trail, ‘Pick an earlier day…’ under its rows', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -115,7 +113,7 @@ test('the scroll ends with the oldest day under the trail, ‘Pick an earlier da
 })
 
 test('a date picked in a fold shows as never made and writes nothing; writing there makes the day with its date’s id', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -158,7 +156,7 @@ test('a date picked in a fold shows as never made and writes nothing; writing th
 })
 
 test('‘Pick an earlier day…’ opens a date before the oldest day as never made, and the list ends under it', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -178,7 +176,7 @@ test('‘Pick an earlier day…’ opens a date before the oldest day as never m
 })
 
 test('a date picked and left unwritten drops out when the next date is revealed', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -203,7 +201,7 @@ test('a date picked and left unwritten drops out when the next date is revealed'
 })
 
 test('Previous day steps into a fold one date at a time, and Next day comes back', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -221,7 +219,7 @@ test('Previous day steps into a fold one date at a time, and Next day comes back
 })
 
 test('a date picked past the week ahead shows among the days ahead and makes no day', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -232,10 +230,10 @@ test('a date picked past the week ahead shows among the days ahead and makes no 
     await expect(picker).toBeVisible()
     for (let i = 0; i < 3; i++) await picker.getByRole('button', { name: 'Next month' }).click()
     await picker.locator('.calendar-date-picker-cell', { hasText: /^1$/ }).first().click()
-    const target = new Date()
+    const target = new Date(NOW)
     target.setDate(1)
     target.setMonth(target.getMonth() + 3)
-    const year = target.getFullYear() === new Date().getFullYear() ? '' : ` ${target.getFullYear()}`
+    const year = target.getFullYear() === new Date(NOW).getFullYear() ? '' : ` ${target.getFullYear()}`
     const name = `${['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][target.getDay()] ?? ''}, 1 ${String(MONTHS[target.getMonth()])}${year}`
     await expect.poll(() => dayAtLine(page)).toBe(name)
     await expect(page.locator('.day-stream-day.is-empty .day-heading-label', { hasText: name })).toBeVisible()
@@ -247,7 +245,7 @@ test('a date picked past the week ahead shows among the days ahead and makes no 
 })
 
 test('the arrows reach a fold’s button; Enter opens its picker on a day, Escape brings the focus back', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)
@@ -286,7 +284,7 @@ test('the arrows reach a fold’s button; Enter opens its picker on a day, Escap
 })
 
 test('Previous day never fades, and three quick presses land on the third day back (#1502)', async () => {
-  const ws = await launchWith(STEPS)
+  const ws = await launch(STEPS)
   const { page } = ws
   try {
     await continuous(page)
@@ -345,7 +343,7 @@ async function standOnOneLine(page: Page, scheme: 'light' | 'dark', shot: (name:
 }
 
 test('a fold’s line, its button and the end’s button stand on one line, from the pixels, in both themes', async () => {
-  const ws = await launchWith(REACH)
+  const ws = await launch(REACH)
   const { page } = ws
   try {
     await continuous(page)

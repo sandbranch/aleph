@@ -124,8 +124,12 @@ const ALLOWED_EMPTY_CLASSES = new Set<string>([
   'map-empty', // the Map's "No places yet" panel: a card with an action, named by its spec
 ])
 
-/** The one `<textarea>`: a block's note, drawn as text in the row, with no box. */
-const RAW_TEXTAREAS = new Set(['components/BlockNote.tsx'])
+/** The `<textarea>`s: a block's note, drawn as text in the row, with no box; and the field primitive's multi-line form. */
+const RAW_TEXTAREAS = new Set([
+  'components/BlockNote.tsx',
+  // The field primitive's multi-line form, for text a person types in several lines, such as a recovery sheet.
+  'components/buttons/TextInput.tsx',
+])
 
 const NOT_TEXT = new Set(['checkbox', 'radio', 'range', 'color', 'file', 'hidden'])
 

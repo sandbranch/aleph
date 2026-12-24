@@ -16,7 +16,7 @@
 
 import type { Database } from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { calendarIso, calendarOrder, generateKeyBetween, readDayHeading, type CalendarDay, type CalendarYear, present } from '@aleph/shared'
+import { ANCHOR_BLOCK_IDS, ANCHOR_LABELS, calendarIso, calendarOrder, generateKeyBetween, readDayHeading, type CalendarDay, type CalendarYear, present } from '@aleph/shared'
 import { DAYS_BLOCK_ID, LIBRARY_BLOCK_ID } from '@aleph/org'
 import { statement } from '../db/statements.js'
 import { AppError, type Ctx } from './context.js'
@@ -94,14 +94,12 @@ export function isCalendarBlock(db: Database, blockId: string): boolean {
  */
 export function dropCalendarBlocksFromLibrary(db: Database, among?: readonly string[]): void {
   if (among === undefined) {
-    db.prepare(
-      `${CALENDAR_BLOCKS_CTE}DELETE FROM placements WHERE parent_id = ? AND block_id IN (SELECT id FROM cal)`,
-    ).run(DAYS_BLOCK_ID, LIBRARY_BLOCK_ID)
+    statement(db, `${CALENDAR_BLOCKS_CTE}DELETE FROM placements WHERE parent_id = ? AND block_id IN (SELECT id FROM cal)`).run(DAYS_BLOCK_ID, LIBRARY_BLOCK_ID)
     return
   }
   // A reload's (EA11): the blocks it touched, each walked up from.
-  const drop = db.prepare('DELETE FROM placements WHERE parent_id = ? AND block_id = ?')
-  const filed = db.prepare('SELECT 1 FROM placements WHERE parent_id = ? AND block_id = ?').pluck()
+  const drop = statement(db, 'DELETE FROM placements WHERE parent_id = ? AND block_id = ?')
+  const filed = statement(db, 'SELECT 1 FROM placements WHERE parent_id = ? AND block_id = ?', { pluck: true })
   for (const id of among) if (filed.get(LIBRARY_BLOCK_ID, id) !== undefined && isCalendarBlock(db, id)) drop.run(LIBRARY_BLOCK_ID, id)
 }
 
@@ -116,12 +114,11 @@ interface CalendarRow {
 }
 
 function calendarRows(db: Database, parentId: string): CalendarRow[] {
-  return db
-    .prepare(
-      'SELECT p.id AS id, b.content AS content, p.position AS position FROM placements p ' +
-        'JOIN blocks b ON b.id = p.block_id WHERE p.parent_id = ? ORDER BY p.position ASC',
-    )
-    .all(parentId) as CalendarRow[]
+  return statement(
+    db,
+    'SELECT p.id AS id, b.content AS content, p.position AS position FROM placements p ' +
+      'JOIN blocks b ON b.id = p.block_id WHERE p.parent_id = ? ORDER BY p.position ASC',
+  ).all(parentId) as CalendarRow[]
 }
 
 /**
@@ -153,6 +150,43 @@ export function assertCalendarStays(db: Database, parentId: string | null, block
   const content = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true }).get(blockId) as string | undefined
   if (content !== undefined && calendarOrder(level, content) !== null) {
     throw AppError.invalidInput('A year, a month or a day stays at its date in the Calendar. The rows inside a day can move.')
+  }
+}
+
+/**
+ * Refuse taking away a piece of the workspace's frame (#1871): an anchor (the
+ * Calendar, Home, the Library and the rest), or a year or a month of the
+ * Calendar. `assertFramePlaceStays` asks it of one place, before a delete or a
+ * detach of that place writes anything; `assertFrameStays` of every place of a
+ * block, before it goes to the Trash. A year or a month holds its days, so one
+ * call would empty a whole year into the Trash, and an anchor holds a section
+ * of the workspace. The window offers no such delete (the rows' and the
+ * titles' menus leave it off, and a selection holding one rings); a
+ * connection reaches the services directly, so the rule is held here. A day
+ * goes with its rows, as a page does, and a row written at a calendar level
+ * by hand, whose heading names no date there, goes as any row does.
+ */
+export function assertFramePlaceStays(db: Database, parentId: string | null, blockId: string): void {
+  assertAnchorStays(blockId)
+  const level = levelUnder(db, parentId)
+  if (level !== 1 && level !== 2) return
+  const content = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true }).get(blockId) as string | undefined
+  if (content !== undefined && calendarOrder(level, content) !== null) {
+    throw AppError.invalidInput('A year or a month of the Calendar holds its days and can’t be deleted. A day, and the rows inside it, can.')
+  }
+}
+
+/** `assertFramePlaceStays` for every place of `blockId`: asked before it goes to the Trash. */
+export function assertFrameStays(db: Database, blockId: string): void {
+  assertAnchorStays(blockId)
+  const parents = statement(db, 'SELECT parent_id FROM placements WHERE block_id = ? AND parent_id IS NOT NULL', { pluck: true }).all(blockId) as string[]
+  for (const parentId of parents) assertFramePlaceStays(db, parentId, blockId)
+}
+
+/** Refuse a delete or a move of an anchor: each is a section of every workspace, at its place for good. */
+export function assertAnchorStays(blockId: string): void {
+  if (ANCHOR_BLOCK_IDS.has(blockId)) {
+    throw AppError.invalidInput(`${ANCHOR_LABELS[blockId] ?? 'This section'} is part of every workspace and stays where it is.`)
   }
 }
 
@@ -214,8 +248,8 @@ export function calendarPosition(db: Database, parentId: string, depth: number, 
  * already in order is left alone.
  */
 export function sortCalendar(db: Database, only?: ReadonlyArray<{ parentId: string; depth: number }>): void {
-  const setPosition = db.prepare('UPDATE placements SET position = ? WHERE id = ?')
-  const blockOf = db.prepare('SELECT block_id FROM placements WHERE id = ?').pluck()
+  const setPosition = statement(db, 'UPDATE placements SET position = ? WHERE id = ?')
+  const blockOf = statement(db, 'SELECT block_id FROM placements WHERE id = ?', { pluck: true })
   const sortLevel = (parentId: string, depth: number, deep: boolean): void => {
     const rows = calendarRows(db, parentId)
     const slots = rows.flatMap((r, i) => (calendarOrder(depth, r.content) === null ? [] : [i]))

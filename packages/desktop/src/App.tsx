@@ -15,6 +15,9 @@ import { SidebarPinnedSection, SidebarRecentSection } from './components/Sidebar
 import { SectionDragContext } from './components/SidebarSection.js'
 import { SPRING } from './lib/motion.js'
 import { useSidebarSettings } from './hooks/useSidebarSettings.js'
+import { CalendarTodayButton } from './components/CalendarTodayButton.js'
+import { WritingModeActions } from './components/WritingModeActions.js'
+import { useChromeInert, useWritingModeState, WritingModeProvider } from './contexts/WritingModeContext.js'
 import { StartupScreens } from './components/StartupScreens.js'
 import { SettingsPane, type SettingsAt } from './components/settings/SettingsPane.js'
 import { warmAccentStrip } from './components/settings/AppearanceSection.js'
@@ -175,7 +178,7 @@ function MainTitlebar({
   const frosted = activeSection === 'graph' || activeSection === 'map' || scrolled
 
   return (
-    <div className="main-titlebar" data-chrome={frosted ? 'frosted' : 'clear'}>
+    <div className="main-titlebar" data-chrome={frosted ? 'frosted' : 'clear'} {...useChromeInert()}>
       {/* Traffic-light clearance is always rendered, but its width
           animates between 0 (sidebar visible) and 96px (sidebar hidden)
           so the button row slides smoothly instead of snapping. */}
@@ -224,64 +227,6 @@ function MainTitlebar({
   )
 }
 
-function CalendarTodayButton() {
-  const { view, navigateToBlock } = useNavigationContext()
-  // Hide the shortcut while we're already on today's day node — the
-  // button would be a no-op. `peekToday` is non-creating: if today's
-  // day block doesn't exist yet we just leave the button visible
-  // (clicking it will create the node, which is the desired behavior).
-  const [todayDayId, setTodayDayId] = useState<string | null>(null)
-  const { version } = useDataVersion()
-  // Read again on each navigation too: today's day comes to exist when the
-  // Calendar first opens it, which bumps no data version, and a read made
-  // before that kept the button on today's page.
-  useEffect(() => {
-    let cancelled = false as boolean
-    void (async () => {
-      const path = await localDataService.peekToday()
-      if (!cancelled) setTodayDayId(path?.dayId ?? null)
-    })()
-    return () => { cancelled = true }
-  }, [version, view])
-  // Two ways the user can be "on today":
-  //   1. Default calendar landing → view.type === 'section', section === 'calendar'.
-  //      The Outliner inside CalendarSection hoists to today's day node on mount.
-  //   2. Explicit nav to today (e.g. via the Today button itself, or a
-  //      breadcrumb) → view.type === 'block' with blockId matching today.
-  // Inner hoist navigations within the calendar Outliner route through
-  // navigateToBlock, so they transition into case (2) — the section-view
-  // check only matches the unperturbed default landing.
-  const isOnToday =
-    (view.type === 'section' && view.section === 'calendar')
-    || (
-      view.type === 'block'
-      && view.rootId === DAYS_BLOCK_ID
-      && todayDayId != null
-      && view.blockId === todayDayId
-    )
-
-  const onClick = useCallback(async (e: React.MouseEvent) => {
-    e.stopPropagation()
-    const path = await localDataService.getOrCreateToday()
-    navigateToBlock(path.dayId, [DAYS_BLOCK_ID, path.yearId, path.monthId], 0, 'day')
-  }, [navigateToBlock])
-
-  if (isOnToday) return null
-  return (
-    <Button
-      variant="ghost"
-      size="small"
-      iconOnly
-      className="sidebar-item-action"
-      onClick={(e) => { void onClick(e) }}
-      title="Go to Today"
-      aria-label="Go to Today"
-    >
-      <Icon name="calendar_today" size={16} />
-    </Button>
-  )
-}
-
 /** A section's button in the sidebar. */
 function SectionButton({ section }: { section: Section }) {
   const { activeSection, navigateToSection } = useNavigationContext()
@@ -319,7 +264,7 @@ function Sidebar({
   const features = useFeatures()
 
   return (
-    <aside className={`sidebar${open ? '' : ' sidebar--hidden'}`}>
+    <aside className={`sidebar${open ? '' : ' sidebar--hidden'}`} {...useChromeInert()}>
       {/* The veil over the native material, a layer of its own so a theme
           switch can ease it live under the window's pictures (D116). */}
       <div className="sidebar-backdrop" aria-hidden="true" />
@@ -1070,7 +1015,7 @@ function SidePane() {
   }, [])
   const { tabs, activeId } = useSidePane()
   return (
-    <aside className="side-pane" aria-label="Side pane" ref={paneRef}>
+    <aside className="side-pane" aria-label="Side pane" ref={paneRef} {...useChromeInert()}>
       <div className="side-pane-resize-handle" onMouseDown={startResize} aria-hidden="true" />
       <SidePaneBar />
       {/* Every tab stays mounted, the ones behind out of the window (decision 8). */}
@@ -1255,15 +1200,17 @@ export default function App() {
   // (#1380).
   return (
     <>
-      {workspaceStatus?.status === 'ready' && <AppShell workspacePath={workspaceStatus.dir ?? workspaceStatus.path} />}
+      {workspaceStatus?.status === 'ready' && <AppShell workspacePath={workspaceStatus.dir ?? workspaceStatus.path} movedFrom={workspaceStatus.movedFrom ?? null} />}
       <StartupScreens status={workspaceStatus} />
     </>
   )
 }
 
-function AppShell({ workspacePath }: { workspacePath: string | null }) {
-  const kept = useKeptTabs(workspacePath)
+function AppShell({ workspacePath, movedFrom }: { workspacePath: string | null; movedFrom: string | null }) {
+  const kept = useKeptTabs(workspacePath, movedFrom)
   const [sidebarOpen, setSidebarOpen] = useState(true)
+  // Writing mode (docs/plans/writing-mode.md): the window's, kept in its memory alone.
+  const writing = useWritingModeState()
   // The Settings pane, opened by Cmd+, (the platform's own shortcut) and
   // from the gear at the sidebar's foot. It floats over the live app with no scrim: what
   // it changes — the chrome tint, the accent — previews on the real window.
@@ -1431,6 +1378,7 @@ function AppShell({ workspacePath }: { workspacePath: string | null }) {
 
   return (
     <NavigationProvider initialTabs={kept.initialTabs} onTabsChange={kept.onTabsChange}>
+      <WritingModeProvider value={writing}>
       <SidePaneProvider keepAs={kept.keepAs}>
       <HistoryProvider>
       <PropertyDefinitionsProvider>
@@ -1440,11 +1388,13 @@ function AppShell({ workspacePath }: { workspacePath: string | null }) {
       <LinkIcons />
       <SiteIcons />
       <SettingsActions openAt={openSettingsAt} />
+      <WritingModeActions />
       <DayYears />
       <div
         ref={layoutRef}
+        data-writing-mode={writing.on ? 'on' : undefined}
         className={
-          `app-layout${sidebarOpen ? '' : ' app-layout--sidebar-hidden'}`
+          `app-layout${sidebarOpen && !writing.on ? '' : ' app-layout--sidebar-hidden'}`
           + (resizing ? ' app-layout--resizing' : '')
         }
         style={{ ['--sidebar-width' as string]: `${sidebarWidth}px` }}
@@ -1490,6 +1440,7 @@ function AppShell({ workspacePath }: { workspacePath: string | null }) {
       </PropertyDefinitionsProvider>
       </HistoryProvider>
       </SidePaneProvider>
+      </WritingModeProvider>
     </NavigationProvider>
   )
 }

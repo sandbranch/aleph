@@ -30,7 +30,8 @@ import { DAYS_BLOCK_ID,
   type PasteTarget,
   type PastedNode,
   type PastedRows,
-  type RowsClipboardPayload, present } from '@aleph/shared'
+  type RowsClipboardPayload, present,
+  now } from '@aleph/shared'
 import { useCollapseContext } from '../contexts/CollapseContext.js'
 import { useDataVersion } from '../contexts/DataVersion.js'
 import { useOutlinerContext } from '../contexts/OutlinerContext.js'
@@ -192,7 +193,7 @@ export function useRowsClipboard() {
   /** Plain rows made at the key (`rowsEdit`), from the clipboard or a Duplicate. */
   const makeAtKey = useCallback(
     async (label: string, slot: PasteSlot, nodes: PastedNode[], closed: (i: number) => boolean, primaryBlockId: string): Promise<PastedRows | null> => {
-      const at = Date.now()
+      const at = now()
       const hidden = hiddenIn(listKey(slot.parentId))
       const made = rowsEdit(hidden === undefined ? slot : { ...slot, hidden }, nodes, () => ({ blockId: newBlockId(at), placementId: crypto.randomUUID() }), at)
       if (made === null) return null
@@ -207,7 +208,7 @@ export function useRowsClipboard() {
   /** A Duplicate of rows a plain copy leaves, copied whole at the key (`copyEdit`). */
   const copyAtKey = useCallback(
     async (slot: PasteSlot, rows: BlockWithPlacement[], closed: (i: number) => boolean, primaryBlockId: string): Promise<PastedRows | null> => {
-      const at = Date.now()
+      const at = now()
       const hidden = hiddenIn(listKey(slot.parentId))
       const made = copyEdit(hidden === undefined ? slot : { ...slot, hidden }, rows, (id) => heldList(id), () => ({ blockId: newBlockId(at), placementId: crypto.randomUUID() }), at, headingAsLoaded)
       return made === null ? null : landAtKey('duplicate-rows', slot, made, closed, primaryBlockId)

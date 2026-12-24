@@ -91,7 +91,7 @@ export function existingBlocks(ctx: Ctx, ids: readonly string[]): string[] {
 export function getBlock(ctx: Ctx, id: string): Block {
   const row = rawAll(
     ctx.db,
-    `SELECT id, content, type, created_at, updated_at, kind, note, task_state, code_header, aliases, clip_place, clip_document, closed_at, ${builtSql('id')} FROM blocks WHERE id = ?`,
+    `SELECT id, content, type, created_at, updated_at, kind, note, task_state, code_header, aliases, clip_place, clip_document, closed_at, ${builtSql('id')}, icon, cover FROM blocks WHERE id = ?`,
     id,
   )[0]
   if (row === undefined) {
@@ -115,7 +115,7 @@ export function getBlock(ctx: Ctx, id: string): Block {
   const aliases = readNames(row[9] as string | null)
   if (aliases.length > 0) block.aliases = aliases
   // Its icon and cover (docs/plans/page-icons-and-covers.md).
-  Object.assign(block, nodeLookOf(ctx.db, id))
+  Object.assign(block, nodeLookOf(ctx.db, id, { icon: row[14] as string | null, cover: row[15] as string | null }))
   // How the list under it shows (V1, docs/plans/views.md).
   const view = getBlockView(ctx.db, id)
   if (view !== null) block.view = view

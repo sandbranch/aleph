@@ -1,9 +1,5 @@
-// The two-space delimiter, and what belongs to the content.
-//
-// Seen on 2026-09-22: `*** Ada Moreno   :person:`
-// came back from a load as `Ada Moreno`, so the first save after tagging a
-// block whose content ended in a space rewrote the user's heading. SQLite
-// held "Ada Moreno " and the file no longer did.
+// The tags at a heading's end, and what is left of its text. The spaces left
+// at the text's end go in `readHeadingLine`, once the keyword is read (#1739).
 
 import { describe, expect, it } from 'vitest'
 import { parseHeadingTags } from './heading-tags.js'

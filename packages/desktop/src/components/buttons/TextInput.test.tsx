@@ -8,7 +8,7 @@ import { createRef } from 'react'
 import { describe, expect, it } from 'vitest'
 import { useState } from 'react'
 import { fireEvent, render, screen } from '@testing-library/react'
-import { TextInput } from './TextInput.js'
+import { TextArea, TextInput } from './TextInput.js'
 import { present } from '@aleph/shared'
 
 describe('TextInput', () => {
@@ -159,5 +159,16 @@ describe('TextInput', () => {
       render(<TextInput search value="porto" onChange={() => {}} aria-label="Find" />)
       expect(screen.queryByRole('button')).toBeNull()
     })
+  })
+})
+
+describe('TextArea', () => {
+  it('is the boxed field in several lines: a textarea with the field’s classes and its lines, the ref on it', () => {
+    const ref = createRef<HTMLTextAreaElement>()
+    const { container } = render(<TextArea ref={ref} lines={4} className="caller" aria-label="Words" value="" onChange={() => {}} />)
+    const area = present(container.querySelector('textarea'))
+    expect(area.className).toBe('input input--lines caller')
+    expect(area.rows).toBe(4)
+    expect(ref.current).toBe(area)
   })
 })

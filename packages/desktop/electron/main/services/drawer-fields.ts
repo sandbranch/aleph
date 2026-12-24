@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto'
 import { buildPropertySlugIndex, parsePropertyValues, resolveDrawerKey } from '@aleph/org'
 import { stripOrgLinks } from './org-links.js'
 import { fieldRowId } from './tag-fields.js'
+import { statement } from '../db/statements.js'
 
 /** What resolves a drawer key to a field, read from the definitions and bindings. */
 export interface FieldLookups {
@@ -42,31 +43,29 @@ function fieldLookups(
  */
 export function readFieldLookups(db: Database): FieldLookups {
   const propDefIds = new Set(
-    (db.prepare('SELECT id FROM property_definitions WHERE id NOT IN (SELECT block_id FROM trash)').all() as Array<{ id: string }>).map((r) => r.id),
+    (statement(db, 'SELECT id FROM property_definitions WHERE id NOT IN (SELECT block_id FROM trash)').all() as Array<{ id: string }>).map((r) => r.id),
   )
   const propDefNames = new Map<string, string>(
     (
-      db
-        .prepare(
-          'SELECT pd.id AS id, b.content AS content FROM property_definitions pd CROSS JOIN blocks b ON b.id = pd.id ' +
-            'WHERE pd.id NOT IN (SELECT block_id FROM trash)',
-        )
-        .all() as Array<{ id: string; content: string }>
+      statement(
+        db,
+        'SELECT pd.id AS id, b.content AS content FROM property_definitions pd CROSS JOIN blocks b ON b.id = pd.id ' +
+          'WHERE pd.id NOT IN (SELECT block_id FROM trash)',
+      ).all() as Array<{ id: string; content: string }>
     ).map((r) => [r.id, r.content]),
   )
   const trashedDefNames = new Map<string, string>(
     (
-      db
-        .prepare(
-          'SELECT pd.id AS id, b.content AS content FROM property_definitions pd CROSS JOIN blocks b ON b.id = pd.id WHERE pd.id IN (SELECT block_id FROM trash)',
-        )
-        .all() as Array<{ id: string; content: string }>
+      statement(
+        db,
+        'SELECT pd.id AS id, b.content AS content FROM property_definitions pd CROSS JOIN blocks b ON b.id = pd.id WHERE pd.id IN (SELECT block_id FROM trash)',
+      ).all() as Array<{ id: string; content: string }>
     ).map((r) => [r.id, r.content]),
   )
   return fieldLookups(
     propDefIds,
     propDefNames,
-    db.prepare('SELECT tag, property_id FROM tag_properties').all() as Array<{ tag: string; property_id: string }>,
+    statement(db, 'SELECT tag, property_id FROM tag_properties').all() as Array<{ tag: string; property_id: string }>,
     trashedDefNames,
   )
 }

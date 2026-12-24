@@ -44,6 +44,8 @@ export interface KeyEdit {
   edit: OutlineEdit
   lists: Map<string, readonly BlockWithPlacement[]>
   rows?: Map<string, BlockWithPlacement>
+  /** The lists under a row it takes away, by key, as the window holds them: what its undo shows again with the row (`removeEdit`). */
+  under?: Map<string, readonly BlockWithPlacement[]>
 }
 
 /**
@@ -722,25 +724,6 @@ export function swapEdit(
   return position === null ? null : { edit: { ops: [moveOp(row, { parentId: row.placement.parentId, position })] }, lists: new Map() }
 }
 
-/**
- * Backspace on an empty row, at the key: the row goes to the trash, as the
- * main process's delete trashes a node with nothing else holding it, and for
- * good when it is empty (`takeAwayEmpty`). Null
- * when something else does (another place, a tag, a value, a mention): the
- * delete keeps the node then, and files it. Null too when the row's view
- * hides its done tasks: the window can't see whether it holds any.
- */
-export function removeEdit(row: BlockWithPlacement, unwrap?: UnwrapAhead): KeyEdit | null {
-  const held = (row.tags?.length ?? 0) > 0 || (row.propValueRefCount ?? 0) > 0 || row.placementCount !== 1 || row.referenceCount > 1
-  if (held || row.block.view?.hideDone === true) return null
-  const made: KeyEdit = {
-    edit: { ops: [{ kind: 'trash', blockId: row.block.id, placementId: row.placement.id, parentId: row.placement.parentId }] },
-    lists: new Map(),
-  }
-  // A wrapper it leaves empty becomes a clone of its node, read ahead.
-  return unwrap === undefined ? made : withUnwrap(made, unwrap)
-}
-
 /** A merge (`OutlineItem`'s `handleMergeWithPrev` and `handleMergeWithNext`), as `mergeEdit` takes it. */
 export interface Merge {
   /** The row that stays, taking the other's text, note and rows. */
@@ -1033,7 +1016,7 @@ export interface UnwrapAhead {
 }
 
 /** `made` with a wrapper the edit leaves empty turned back into a clone of its node, read ahead. */
-function withUnwrap(made: KeyEdit, ahead: UnwrapAhead): KeyEdit {
+export function withUnwrap(made: KeyEdit, ahead: UnwrapAhead): KeyEdit {
   return {
     ...made,
     edit: { ops: [...made.edit.ops, ahead.op] },

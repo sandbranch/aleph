@@ -9,10 +9,10 @@
 // beside it would make another tag, field or option; a day's title is its
 // date. History keeps the text that lost for those.
 
-import { LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, TAGS_BLOCK_ID, generateKeyBetween } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, TAGS_BLOCK_ID, generateKeyBetween, now } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { createBlock } from './block-edits.js'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { positionAfterLast, positionBeforeFirst } from './positions.js'
 import { isPropertyDefinition } from './properties-anchor.js'
 import { calendarDepth } from './rows-clipboard.js'
@@ -65,6 +65,6 @@ export function keepTextCopy(ctx: Ctx, blockId: string, text: string, note: stri
  * typed in when that text came, and the typing stands (EA13b, §5).
  */
 export function keepOtherDeviceText(ctx: Ctx, blockId: string, text: string): string | null {
-  const from = ctx.devices?.textFrom(blockId) ?? { by: 'another device', at: nowMs() }
+  const from = ctx.devices?.textFrom(blockId) ?? { by: 'another device', at: now() }
   return keepTextCopy(ctx, blockId, text, copyNote(from.by, from.at, ctx.devices?.name ?? 'this device'))
 }

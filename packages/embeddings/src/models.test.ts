@@ -24,6 +24,6 @@ describe('the models', () => {
 
   it('ship granite97m, its id and size the ones the semantic index stores', () => {
     expect(APP_MODEL).toBe(MODELS.granite97m)
-    expect([APP_MODEL.id, APP_MODEL.dimensions, APP_MODEL.pooling]).toEqual(['granite-embedding-97m-multilingual-r2@int8', 384, 'cls'])
+    expect([APP_MODEL.id, APP_MODEL.dimensions, APP_MODEL.pooling]).toEqual(['granite-embedding-97m-multilingual-r2@w8e4', 384, 'cls'])
   })
 })

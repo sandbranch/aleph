@@ -47,9 +47,10 @@ import { STEP_COSTS, fileCost, landNow, primesFirst, tooLargeForAStep, type Step
 import { readIndexZone, readOrgFileRecords } from '../org-file-state.js'
 import { definitionKeys } from './serialize-data.js'
 import { renderFolder } from './sync.js'
-import { deferredLabelsFrom } from '../services/labels.js'
+import { deferredLabels, deferredLabelsFrom } from '../services/labels.js'
 import { clearBehind, recordWrittenNames, writtenName } from '../services/labels-behind.js'
 import { statement } from '../db/statements.js'
+import { ownFieldsBelowArm, rowsBelowArm } from '../services/node-places.js'
 import { quoteIdent } from '../db/sql.js'
 import { installTextByNames, uninstallTextByNames } from './built-text-names.js'
 
@@ -97,6 +98,8 @@ const WATCHED: ReadonlyArray<readonly [table: string, ids: (row: 'new' | 'old') 
     r => [
       [`(SELECT block_id FROM main.block_properties WHERE id = ${r}.property_id)`, CHANGES],
       [`${r}.ref_block_id`, CHANGES],
+      // A node with no row of its own stands in its fields: they are its places, and its heading's (#1930).
+      [`(SELECT ${r}.ref_block_id WHERE NOT EXISTS (SELECT 1 FROM main.placements WHERE block_id = ${r}.ref_block_id AND parent_id IS NOT NULL))`, MOVED],
     ],
   ],
   ['block_links', r => [[`${r}.target`, LINKED]]],
@@ -280,6 +283,8 @@ export interface SaveAsk {
   keys: Array<[string, string]> | null
   /** Files the save takes whatever the writes reached. */
   forced: string[]
+  /** Each block a typing defers the labels of, with the text they still read: the job's render defers them too (#1789). */
+  deferred: Array<[string, string]>
 }
 
 /**
@@ -796,10 +801,10 @@ export class OrgWriter {
    * The next render takes `paths` too, and the trash file whole: the files a
    * computer held back while another wrote them (EA13b,
    * docs/plans/ea13-devices-in-sync.md, §6), written once it holds the role.
+   * Without `trash`, the files alone.
    */
-  touch(paths: Iterable<string>): void {
-    this.forced ??= { paths: new Set(), trash: true }
-    for (const path of paths) this.forced.paths.add(path)
+  touch(paths: Iterable<string>, trash = true): void {
+    this.forced = { paths: new Set([...(this.forced?.paths ?? []), ...paths]), trash: trash || this.forced?.trash === true }
   }
 
   /**
@@ -894,7 +899,7 @@ export class OrgWriter {
     if (
       this.coldReason === null &&
       recorded.changed.length > FULL_RENDER_FLOOR &&
-      recorded.changed.length > (db.prepare('SELECT COUNT(*) FROM blocks').pluck().get() as number) * FULL_RENDER_SHARE
+      recorded.changed.length > (statement(db, 'SELECT COUNT(*) FROM blocks', { pluck: true }).get() as number) * FULL_RENDER_SHARE
     ) {
       this.coldReason = `${recorded.changed.length} blocks changed`
     }
@@ -912,7 +917,7 @@ export class OrgWriter {
         this.relabel = relabel
         this.named = named
         this.unsaved = unsaved
-        this.giveBack({ recorded, keys: null, forced: [] })
+        this.giveBack({ recorded, keys: null, forced: [], deferred: [] })
         return null
       }
       this.keys = reached.keys
@@ -1106,6 +1111,7 @@ export class OrgWriter {
       recorded: forced?.trash === true ? { ...recorded, globals: true } : recorded,
       keys: this.keys === null ? null : [...this.keys],
       forced: [...(forced?.paths ?? [])],
+      deferred: deferredLabels(this.db),
     }
   }
 
@@ -1142,15 +1148,15 @@ export class OrgWriter {
   /** Read what the triggers recorded, and leave it. */
   private peek(): Recorded {
     const db = this.db
-    const ids = (table: string) => db.prepare(`SELECT id FROM ${quoteIdent(table)}`).pluck().all() as string[]
+    const ids = (table: string) => statement(db, `SELECT id FROM ${quoteIdent(table)}`, { pluck: true }).all() as string[]
     return {
       changed: ids(CHANGES),
       parents: ids(PARENTS),
-      globals: db.prepare(`SELECT EXISTS (SELECT 1 FROM ${GLOBALS})`).pluck().get() === 1,
+      globals: statement(db, `SELECT EXISTS (SELECT 1 FROM ${GLOBALS})`, { pluck: true }).get() === 1,
       moved: ids(MOVED),
       trashed: ids(TRASHED),
       linked: ids(LINKED),
-      redated: db.prepare(`SELECT id, was FROM ${REDATED}`).all() as Array<{ id: string; was: number }>,
+      redated: statement(db, `SELECT id, was FROM ${REDATED}`).all() as Array<{ id: string; was: number }>,
     }
   }
 
@@ -1308,12 +1314,12 @@ export function touchedFiles(db: Database, recorded: Recorded, keysBefore: Map<s
     }
   }
 
-  // What lies under a block whose places changed: its reach may have
-  // changed, and one placed elsewhere too may have its home there now.
+  // What lies under a block whose places changed, a value with no row of its own under its holders (#1930):
+  // its reach may have changed, and one placed elsewhere too may have its home there now.
   const unreached = new Set([...recorded.moved, ...recorded.trashed])
   if (unreached.size > 0) {
-    for (const r of statement(db, 'WITH RECURSIVE under(id) AS (SELECT p.block_id FROM placements p WHERE p.parent_id IN (SELECT value FROM json_each(?)) ' +
-          'UNION SELECT p.block_id FROM placements p JOIN under ON p.parent_id = under.id) ' +
+    for (const r of statement(db, `WITH RECURSIVE seed(id) AS (SELECT value FROM json_each(?)), under(id) AS (${rowsBelowArm('seed')} UNION ${ownFieldsBelowArm('seed')} ` +
+          `UNION ${rowsBelowArm('under')} UNION ${ownFieldsBelowArm('under')}) ` +
           'SELECT id, (SELECT COUNT(*) FROM placements q WHERE q.block_id = under.id AND q.parent_id IS NOT NULL) AS places FROM under')
       .all(json(unreached)) as Array<{ id: string; places: number }>) {
       unreached.add(r.id)
@@ -1386,7 +1392,7 @@ export function touchedFiles(db: Database, recorded: Recorded, keysBefore: Map<s
   }
   // A page that left the Library, or whose time moved, leaves its month.
   if (lists.has(LIBRARY_BLOCK_ID)) {
-    const created = db.prepare('SELECT id, created_at FROM blocks WHERE id IN (SELECT value FROM json_each(?))').all(json(recorded.changed)) as Array<{
+    const created = statement(db, 'SELECT id, created_at FROM blocks WHERE id IN (SELECT value FROM json_each(?))').all(json(recorded.changed)) as Array<{
       id: string
       created_at: number
     }>
@@ -1395,8 +1401,8 @@ export function touchedFiles(db: Database, recorded: Recorded, keysBefore: Map<s
   for (const r of recorded.redated) paths.add(libraryFile(r.was, readIndexZone(db)))
   // A date that moved leaves the file it started, and a year its months'.
   if (recorded.moved.length > 0) {
-    const text = db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
-    const children = db.prepare('SELECT block_id FROM placements WHERE parent_id = ?').pluck()
+    const text = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true })
+    const children = statement(db, 'SELECT block_id FROM placements WHERE parent_id = ?', { pluck: true })
     for (const id of recorded.moved) {
       const content = (text.get(id) as string | undefined) ?? ''
       const month = readMonthHeading(content)

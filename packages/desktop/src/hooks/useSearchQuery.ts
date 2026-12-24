@@ -2,12 +2,20 @@ import { useEffect, useState } from 'react'
 import type { SearchQuery } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { useTopicVersion } from '../contexts/DataVersion.js'
+import { historyScope } from '../lib/history-scope.js'
+import { sharedRead, type SharedReads } from '../lib/shared-read.js'
 
 // A node's query read ahead of its page (`usePrefetchPage`), so the page
 // opens with its results in the render that shows its title. Read while the
 // node's search topic hasn't moved, and briefly.
 const PRIME_TTL_MS = 2000
 const primed = new Map<string, { query: SearchQuery; version: number; at: number }>()
+
+// The reads still waiting for their answers. A node on screen twice, a pin
+// in the sidebar that is also a row of the page, reads its query once: the
+// second row's read joins the first's at the same version of the node's
+// search topic and of its history in view (backlog #1637).
+const reading: SharedReads<SearchQuery | null> = new Map()
 
 /** `query`, read for `blockId` at its search topic's `version`, for the next render that asks. */
 export function primeSearchQuery(blockId: string, query: SearchQuery, version: number): void {
@@ -39,7 +47,7 @@ export function useSearchQuery(blockId: string) {
     }
     let cancelled = false
     setState((s) => ({ ...s, loading: true }))
-    localDataService.getSearchQuery(blockId).then(
+    sharedRead(reading, `${blockId}\n${version}\n${historyScope() ?? ''}`, () => localDataService.getSearchQuery(blockId)).then(
       (q) => {
         if (cancelled) return
         setState({ id: blockId, query: q ?? { filter: null }, loading: false })

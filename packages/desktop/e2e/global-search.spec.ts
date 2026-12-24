@@ -340,3 +340,40 @@ test('↑ in the empty field brings back the recent searches, ↓ the newer ones
     await own.close()
   }
 })
+
+test('the line that says search by meaning is getting ready moves no result as it comes', async () => {
+  const { page } = ws
+  // The index is ready in seconds here, so the main process answers for it: nothing
+  // until `readyLine` lets it, then an index that has a way to go.
+  await ws.app.evaluate(({ ipcMain }) => {
+    const handlers: unknown = Reflect.get(ipcMain, '_invokeHandlers')
+    const real: unknown = handlers instanceof Map ? handlers.get('aleph:invoke') : undefined
+    if (typeof real !== 'function') throw new Error('no invoke handler')
+    const held = new Promise<void>((resolve) => { Reflect.set(globalThis, 'readyLine', resolve) })
+    ipcMain.removeHandler('aleph:invoke')
+    ipcMain.handle('aleph:invoke', async (e, channel: string, args: unknown) => {
+      if (channel !== 'semantic_status') return Reflect.apply(real, undefined, [e, channel, args]) as unknown
+      await held
+      return { value: { model: 'a model', indexed: 3, total: 25, indexing: true }, upTo: null }
+    })
+  })
+  await openSearch(page, TWO_LETTERS)
+  await answered(page)
+  const line = page.locator('.global-search-status')
+  const tops = () => page.locator('.global-search-item').evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top))
+  // The list stands: the same places on two reads, once the panel has come in.
+  await expect.poll(async () => {
+    const a = await tops()
+    await page.waitForTimeout(200)
+    return JSON.stringify(a) === JSON.stringify(await tops())
+  }).toBe(true)
+  const before = await tops()
+  await expect(page.getByText('Search by meaning is getting ready')).toHaveCount(0)
+  await ws.app.evaluate(() => {
+    const release: unknown = Reflect.get(globalThis, 'readyLine')
+    if (typeof release === 'function') Reflect.apply(release, undefined, [])
+  })
+  await expect(page.getByText('Search by meaning is getting ready: 3 of 25 nodes…')).toBeVisible()
+  expect(await tops()).toEqual(before)
+  await expect(line).toBeInViewport({ ratio: 1 })
+})

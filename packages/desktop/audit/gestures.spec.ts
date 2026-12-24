@@ -13,10 +13,12 @@ import { join } from 'node:path'
 import { randomUUID } from 'node:crypto'
 import { test } from '@playwright/test'
 import type { Locator, Page } from 'playwright'
-import { present } from '@aleph/shared'
+import { generateNKeysBetween, present } from '@aleph/shared'
 import { gotoSection } from '../e2e/workspace.js'
+import { keyAfterLast } from '../test-support/in-app.js'
 import { invokeIn, openSession, saveRun, type Session } from './harness.js'
-import { pageSteps } from './page-steps.js'
+import { pageSteps, type StepFilter } from './page-steps.js'
+import { endEdit, takeAwayMade, undoOne } from './take-back.js'
 import { findTargets } from './targets.js'
 
 const label = process.env['AUDIT_LABEL'] ?? 'run'
@@ -31,9 +33,12 @@ const PEER = process.env['AUDIT_PEER'] !== '0'
 
 /**
  * `AUDIT_ONLY=<step names, comma apart>` runs those steps alone, for a probe of
- * one gesture; set-up that is no step of its own still runs.
+ * one gesture; set-up that is no step of its own still runs. A name that holds
+ * a comma itself ("Move to…, typing") is picked when it stands whole between
+ * two of the list's commas, or at one of its ends (backlog #1505).
  */
-const ONLY = process.env['AUDIT_ONLY'] === undefined ? null : new Set(process.env['AUDIT_ONLY'].split(','))
+const ONLY_LIST = process.env['AUDIT_ONLY']
+const ONLY: StepFilter | null = ONLY_LIST === undefined ? null : { has: (name) => `,${ONLY_LIST},`.includes(`,${name},`) }
 
 /**
  * The caret at the end of a row in the main outline: the `index`th of the
@@ -250,11 +255,15 @@ test('the gestures', async () => {
     }
     await step('drag a row', () => dragLastRow(0))
     // Option held at the drop (backlog #142): the node placed again under the row above, its row left.
+    // Undone after, unmeasured: the day's last row would be that second place, and the paste below
+    // would land under it, in the Library file of the node above (backlog #1911).
+    const beforeClone = ONLY === null || ONLY.has('Option-drag a row') ? s.text() : null
     await step('Option-drag a row', async () => {
       await s.page.keyboard.down('Alt')
       await dragLastRow(40)
       await s.page.keyboard.up('Alt')
     })
+    if (beforeClone !== null) await undoOne(s, beforeClone, "Option-drag's second place")
     await step('delete a row', () => s.page.keyboard.press('Meta+Shift+Backspace'), { prepare: () => clickRow(s.page, -1) })
     await step('restore it', async () => {
       await s.page.locator('.trash-entry').first().getByRole('button', { name: 'Restore' }).click()
@@ -280,7 +289,12 @@ test('the gestures', async () => {
         await s.page.keyboard.press('Meta+ArrowRight')
       },
     })
-    // A large write of your own: its saves and the document's log after it (E25).
+    // The rename's edit ended, unmeasured: its catch-up landed in the paste below (backlog #1911).
+    if (ONLY === null || ONLY.has('type a word in a node many values name')) await endEdit(s)
+    // A large write of your own: its saves and the document's log after it (E25). Its rows and
+    // FX2's stay on the day for FX2's steps, then go (`takeAwayMade`, backlog #1911).
+    const fx2 = ['paste a thousand rows', 'type = on an empty line', 'type a formula', 'leave a formula', 'a number a formula reads, typed', 'a formula over a thousand rows', 'a number a formula over a thousand rows reads, typed', 'type a name and = on an empty line']
+    const beforePaste = ONLY === null || fx2.some(name => ONLY.has(name)) ? s.text() : null
     await step('paste a thousand rows', async () => {
       const rows = Array.from({ length: 1000 }, (_, i) => `pasted row ${i + 1}`).join('\n')
       await s.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), rows)
@@ -291,8 +305,7 @@ test('the gestures', async () => {
     // Formula rows (FX2, docs/plans/fx2-formula-rows.md, 2.12), on the day:
     // three numbers and a SUM over the rows above them, then one over a
     // thousand. Esc leaves a row with no caret anywhere, so the number a
-    // formula reads is reached by a click in the set-up. AUDIT_ONLY can't name
-    // the two steps with a comma in their names.
+    // formula reads is reached by a click in the set-up.
     const paste = async (text: string) => {
       await s.app.evaluate(({ clipboard }, t) => clipboard.writeText(t), text)
       await s.page.keyboard.press('Meta+v')
@@ -384,10 +397,12 @@ test('the gestures', async () => {
       }
       await s.quiet()
     }
+    if (beforePaste !== null) await takeAwayMade(s, beforePaste, "The thousand rows pasted and FX2's rows")
 
     // Picking and pointing (FX3, docs/plans/fx3-picking-and-pointing.md,
-    // step 9), on the day, below FX2's last formula so its ABOVE reads none
-    // of these rows: a list of three numbers, then a formula that picks it
+    // step 9), on the day, which FX2's rows have left (a formula still on
+    // screen is clicked first, so its ABOVE would read none of these rows):
+    // a list of three numbers, then a formula that picks it
     // and points at one of them. The pointer rests on the row until its frame
     // shows, as a hand passes over a row before pressing it; the one
     // `formula_fits` its arrival asks is pointing's own work, so it is
@@ -477,9 +492,9 @@ test('the gestures', async () => {
       const typed = `=[@[[id:${price}][Audit price]]]*[@[[id:${qty}][Audit qty]]]`
       await call('apply_outline_edit', { edit: { ops: [{ kind: 'text', blockId: formula.block.id, content: typed, before: '=', at: Date.now() }] } })
       for (const propertyId of [price, qty, note, total]) await call('add_tag_property', { tag: t.tag.name, propertyId })
-      const row = async (content: string, position: string) =>
-        (await call<{ block: { id: string } }>('create_block', { content, blockType: null, parentId: t.day.id, position })).block.id
-      const invoice = await row('Audit invoice', 'zzzy')
+      const row = async (content: string) =>
+        (await call<{ block: { id: string } }>('create_block', { content, blockType: null, parentId: t.day.id, position: await keyAfterLast(s.page, t.day.id) })).block.id
+      const invoice = await row('Audit invoice')
       await call('add_tag', { blockId: invoice, tag: t.tag.name })
       const fields = await call<Array<{ id: string; propertyId: string | null }>>('get_block_properties', { blockId: invoice })
       for (const [propertyId, value] of [[price, '12'], [qty, '3']] as const) {
@@ -487,7 +502,7 @@ test('the gestures', async () => {
         if (field === undefined) throw new Error('the row has no such property')
         await call('add_property_value', { field: { id: field.id, blockId: invoice, propertyId }, value, refBlockId: null })
       }
-      const sum = await row('', 'zzzz')
+      const sum = await row('')
       const over = `=SUM([[id:${t.tag.id}][${t.tag.name}]][[[id:${total}][Audit total]]])`
       await call('apply_outline_edit', { edit: { ops: [{ kind: 'text', blockId: sum, content: over, before: '', at: Date.now(), rowKind: { before: null, after: 'formula' } }] } })
       return { invoice, sum, price, qty, note, total }
@@ -562,7 +577,7 @@ test('the gestures', async () => {
         // The day first, so the sum is worked out and kept before the number it reads changes.
         await s.page.keyboard.press('Escape')
         await openUrl(s, `aleph://id/${t.day.id}`)
-        // The sum is the day's last row, below FX2's two thousand pasted rows in a whole run.
+        // The sum is the day's last row, scrolled to on a long day.
         const sum = s.page.locator(`.app-main .outline-item-row[data-row-block-id="${fx().sum}"] .formula-rest`).first()
         await pause(s.page, 1500)
         await atEnd(sum, 'the sum over the tag')
@@ -603,14 +618,15 @@ test('the gestures', async () => {
     const setUpFx5 = async (): Promise<Fx5> => {
       const make = async (content: string, parentId: string, position: string) =>
         (await call<{ block: { id: string } }>('create_block', { content, blockType: null, parentId, position })).block.id
-      const page = await make('Audit sentences', t.day.id, 'zzzx')
+      const page = await make('Audit sentences', t.day.id, await keyAfterLast(s.page, t.day.id))
       const lines: string[] = []
       const numbers: string[] = []
+      const keys = generateNKeysBetween(null, null, 400)
       for (let i = 0; i < 200; i++) {
         const value = String(10 + i)
-        const number = await make(value, page, `a${String(2 * i).padStart(4, '0')}`)
+        const number = await make(value, page, present(keys[2 * i]))
         numbers.push(number)
-        lines.push(await make(`Audit line ${String(i + 1)} {=[[id:${number}][${value}]]*2}`, page, `a${String(2 * i + 1).padStart(4, '0')}`))
+        lines.push(await make(`Audit line ${String(i + 1)} {=[[id:${number}][${value}]]*2}`, page, present(keys[2 * i + 1])))
       }
       return { page, first: present(lines[0]), number: present(numbers[0]) }
     }
@@ -744,7 +760,6 @@ test('the gestures', async () => {
       const row = s.page.locator('.outline-item-row[data-placement-id]', { has: s.page.locator(':focus') }).first()
       for (let i = 0; i < 3 && (await row.locator(':scope > .task-checkbox[aria-checked="false"]').count()) === 0; i++) await s.page.keyboard.press('Meta+Enter')
     }
-    // The name has no comma: the budget tool splits AUDIT_ONLY on commas (backlog #1590).
     await step('Tick done on a selection', async () => {
       await s.page.locator('[data-action="selection.tick-done"]').click()
       // Both rows ticked: the two tasks the set-up made read done.
@@ -916,13 +931,14 @@ test('the gestures', async () => {
     // counts, and a note written beside it, which moves a pin's count.
     await step('the Map', () => gotoSection(s.page, 'Map'))
     await step('a note beside the Map', async () => {
-      await s.page.evaluate(async () => {
+      const position = await keyAfterLast(s.page, '00000000-0000-0000-0000-000000000008')
+      await s.page.evaluate(async (at) => {
         const aleph = (window as unknown as { aleph: { invoke: (c: string, a: unknown) => Promise<unknown> } }).aleph
         const pins = (await aleph.invoke('map_pins', {})) as Array<{ id: string; name: string }>
         const place = pins[0]
         if (place === undefined) throw new Error('no places in this workspace')
-        await aleph.invoke('create_block', { content: `Written beside the map, at [[id:${place.id}][${place.name}]]`, blockType: null, parentId: '00000000-0000-0000-0000-000000000008', position: 'zzzz' })
-      })
+        await aleph.invoke('create_block', { content: `Written beside the map, at [[id:${place.id}][${place.name}]]`, blockType: null, parentId: '00000000-0000-0000-0000-000000000008', position: at })
+      }, position)
     })
     await step('the Graph', () => gotoSection(s.page, 'Graph'), { max: 600_000 })
     // A node near the middle of the screen, read from the scene as drawn (`__graphNow`).

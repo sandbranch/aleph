@@ -7,12 +7,17 @@
 
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ChangeSet, TrashedAssets, UnreadFile, UpdateState } from '@aleph/shared'
+// The clock alone, by its own entry: the package's whole entry would bring
+// its dependencies into a preload that a sandbox lets require none.
+import { offsetFromArgv } from '@aleph/shared/clock'
 
 const api = {
   /** The efficiency audit's switch, `ALEPH_AUDIT=1`: the window counts its renders too (`src/lib/audit.ts`). */
   audit: process.env['ALEPH_AUDIT'] === '1',
   /** The e2e harness's `ALEPH_VERIFY_CHANGES=1`: the window checks what it shows after each landing (EA6, `src/lib/shown-check.ts`). */
   verifyChanges: process.env['ALEPH_VERIFY_CHANGES'] === '1',
+  /** The app clock's offset in milliseconds, which the main process passes in the window's argv (`--aleph-clock-offset`); 0 with none. */
+  clockOffset: offsetFromArgv(process.argv),
 
   /**
    * Call a data-layer channel. `channel` is validated against the handler
@@ -206,6 +211,19 @@ const api = {
     return () => ipcRenderer.removeListener('aleph:paste-as-clones', listener)
   },
 
+  /** Hear the View menu's Writing Mode. Returns the unsubscribe. */
+  onWritingMode(callback: () => void): () => void {
+    const listener = () => { callback() }
+    ipcRenderer.on('aleph:writing-mode', listener)
+    return () => ipcRenderer.removeListener('aleph:writing-mode', listener)
+  },
+
+  /** Tell the main process whether this window is in writing mode, for the menu's tick. */
+  writingModeState: (on: boolean): void => { ipcRenderer.send('aleph:writing-mode-state', on) },
+
+  /** Show or hide the window's three buttons (the Mac's): writing mode hides them until the pointer reaches the top edge. */
+  windowButtons: (visible: boolean): void => { ipcRenderer.send('aleph:window-buttons', visible) },
+
   /**
    * Run the window's own paste, as the Edit menu's Paste does: the renderer
    * gets a paste event with the clipboard's flavours. Paste as Clones marks
@@ -285,6 +303,8 @@ const api = {
   getWorkspaceSettings: (): Promise<unknown> => ipcRenderer.invoke('aleph:get_workspace_settings'),
   setWorkspaceSettings: (patch: Record<string, unknown>): Promise<unknown> =>
     ipcRenderer.invoke('aleph:set_workspace_settings', patch),
+  /** Renames the open workspace, and its folder with it (#1694). */
+  renameWorkspace: (name: string | null): Promise<unknown> => ipcRenderer.invoke('aleph:rename_workspace', name),
   /** A change to them in any window. Returns the unsubscribe. */
   onWorkspaceSettingsChanged(callback: (settings: unknown) => void): () => void {
     const listener = (_e: unknown, settings: unknown) => { callback(settings) }
@@ -346,6 +366,10 @@ const api = {
   getConnections: (): Promise<unknown> => ipcRenderer.invoke('aleph:get_connections'),
   setConnections: (patch: { mcp?: boolean; api?: boolean }): Promise<unknown> => ipcRenderer.invoke('aleph:set_connections', patch),
   newConnectionToken: (): Promise<unknown> => ipcRenderer.invoke('aleph:new_connection_token'),
+  /** Claude Desktop's settings file (docs/plans/claude-desktop-setup.md). */
+  setUpClaudeDesktop: (): Promise<unknown> => ipcRenderer.invoke('aleph:set_up_claude_desktop'),
+  removeFromClaudeDesktop: (): Promise<unknown> => ipcRenderer.invoke('aleph:remove_from_claude_desktop'),
+  showClaudeDesktopFile: (): Promise<unknown> => ipcRenderer.invoke('aleph:show_claude_desktop_file'),
   /** A connection's write, as a step for the window's undo. */
   onConnectionStep(callback: (step: unknown) => void): () => void {
     const listener = (_e: unknown, step: unknown) => { callback(step) }
@@ -366,6 +390,30 @@ const api = {
   },
 
   /**
+   * The identity service (docs/plans/n1-identity.md, 4.5). Its channels stay
+   * outside the registry (D22), so what is typed never reaches a log: each
+   * answers a result with a reason, and `identity:changed` carries nothing.
+   */
+  identityState: (): Promise<unknown> => ipcRenderer.invoke('identity:state'),
+  identityUnlock: (passphrase: string): Promise<unknown> => ipcRenderer.invoke('identity:unlock', passphrase),
+  identityCreate: (passphrase: string | null): Promise<unknown> => ipcRenderer.invoke('identity:create', passphrase),
+  identitySheet: (): Promise<unknown> => ipcRenderer.invoke('identity:sheet'),
+  identityChallenge: (): Promise<unknown> => ipcRenderer.invoke('identity:challenge'),
+  identityConfirmSheet: (answers: string[]): Promise<unknown> => ipcRenderer.invoke('identity:confirm-sheet', answers),
+  identityRecover: (text: string, passphrase: string | null, other: boolean): Promise<unknown> => ipcRenderer.invoke('identity:recover', text, passphrase, other),
+  identityAsk: (): Promise<unknown> => ipcRenderer.invoke('identity:ask'),
+  identityCancelAsk: (): Promise<unknown> => ipcRenderer.invoke('identity:cancel-ask'),
+  identityApprove: (words: string[]): Promise<unknown> => ipcRenderer.invoke('identity:approve', words),
+  identityRemove: (device: string): Promise<unknown> => ipcRenderer.invoke('identity:remove', device),
+  identityRejoin: (): Promise<unknown> => ipcRenderer.invoke('identity:rejoin'),
+  identityForgetKey: (): Promise<unknown> => ipcRenderer.invoke('identity:forget-key'),
+  onIdentityChanged(callback: () => void): () => void {
+    const listener = () => { callback() }
+    ipcRenderer.on('identity:changed', listener)
+    return () => ipcRenderer.removeListener('identity:changed', listener)
+  },
+
+  /**
    * Web embeds (MD3): a site's answer and whether to ask about a link, kept
    * in the workspace's settings, each answering with them; a link's preview.
    */
@@ -373,6 +421,9 @@ const api = {
     ipcRenderer.invoke('aleph:set_preview_site', site, answer),
   linkPreview: (url: string): Promise<unknown> => ipcRenderer.invoke('aleph:link_preview', url),
   forgetLinkPreview: (url: string): Promise<unknown> => ipcRenderer.invoke('aleph:forget_link_preview', url),
+  // The phone's copy of a card's picture (backlog #1788): made on the window's worker, written by the main process.
+  linkPictureWanted: (url: string): Promise<boolean> => ipcRenderer.invoke('aleph:link_picture_wanted', url),
+  writeLinkPicture: (url: string, bytes: ArrayBuffer): Promise<boolean> => ipcRenderer.invoke('aleph:write_link_picture', url, bytes),
   setPreviewsOn: (on: boolean): Promise<unknown> => ipcRenderer.invoke('aleph:set_previews_on', on),
 }
 

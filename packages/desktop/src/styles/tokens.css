@@ -301,6 +301,34 @@
   --tag-pink: light-dark(#ee538b, #d12771); /* Carbon 09, Magenta 50 / 60 */
   --tag-yellow: light-dark(#b28600, #d2a106); /* Carbon 10, Yellow 50 / 40 */
   --tag-aqua: light-dark(#009d9a, #08bdba); /* Carbon 11, Teal 50 / 40 */
+
+  /* The chip's name in its own ink (backlog #1807). A swatch above is the
+     colour of a glyph, a bullet and a wash, where 3:1 holds; the name on the
+     chip is text and takes 4.5:1 on every ground a chip sits on: the surface,
+     the ground, a field's sunken ground, a hovered or active row, a selected
+     row, and the chip's own wash over each. Each is the swatch's hue and
+     chroma at the lightness that holds, the swatch itself where it already
+     does; `tokens.test.ts`' sibling `ink-contrast.test.ts` computes it. A
+     tag with no colour takes `--tag-ink-default`, the accent a step lighter
+     in the dark theme. Read through `--tag-ink`, which a chip sets beside
+     `--tag-tint`. */
+  --tag-neutral-ink: light-dark(#4f5066, #a9abc3);
+  --tag-purple-ink: light-dark(#6624c0, #c586ff);
+  --tag-cyan-ink: light-dark(#005aac, #38b5ff);
+  --tag-teal-ink: light-dark(#005a5a, #4fb1ac);
+  --tag-magenta-ink: light-dark(#9b1250, #ff82ba);
+  --tag-red-ink: light-dark(#ba0022, #ff7d80);
+  --tag-maroon-ink: light-dark(#530005, #e88882);
+  --tag-green-ink: light-dark(#006720, #73e090);
+  --tag-blue-ink: light-dark(#002998, #63a9ff);
+  --tag-pink-ink: light-dark(#b10a5a, #ff6eab);
+  --tag-yellow-ink: light-dark(#7c5200, #d6a513);
+  --tag-aqua-ink: light-dark(#006664, #17c1be);
+  --tag-ink-default: light-dark(var(--accent), oklch(0.76 calc(var(--accent-c) * 0.749) calc(var(--accent-h) + 6)));
+  /* A colour of your own draws its chip's name at these lightnesses
+     (`tagInkVar`), its hue and strength kept. */
+  --tag-own-ink-l-light: 0.39;
+  --tag-own-ink-l-dark: 0.81;
   --tint-soft: 32%;
   --tint-press: 22%;
   --tag-wash-mix: 10%;
@@ -388,6 +416,10 @@
      the surface in light, more ink in dark; the accent edge carries the focus. */
   --field-fill: light-dark(color-mix(in srgb, var(--ink) 5%, transparent), color-mix(in srgb, var(--ink) 8%, transparent));
   --field-fill-focus: light-dark(var(--surface), color-mix(in srgb, var(--ink) 12%, transparent));
+  /* The same on a field that is its own pane of glass (the Map's): the light
+     glass rests lighter than the surface, so its focus goes nearer white and
+     still lifts at every depth. */
+  --field-fill-focus-floating: light-dark(color-mix(in oklab, var(--surface) 40%, white), var(--field-fill-focus));
 
   /* Focus. One ring, everywhere, so keyboard position is never ambiguous. */
   --focus-ring: 0 0 0 2px var(--ground), 0 0 0 4px var(--accent-edge);
@@ -566,6 +598,11 @@
      (your word of 2026-11-13: "300 ms or more"): on `ease-out` most of the
      change landed in its first frame, which read as a snap. */
   --motion-theme: 400ms;
+  /* Writing mode's dimming (docs/plans/writing-mode.md, part 3): the ink every
+     row but the caret's keeps, and the title. Read from pixels in both themes
+     (`writing-mode.spec.ts`): a dimmed row stays further than 0.07 OKLab from
+     the page. */
+  --writing-dim: 0.35;
   --ease-out: cubic-bezier(0.16, 0.84, 0.28, 1);
   --ease-in-out: cubic-bezier(0.4, 0, 0.2, 1);
 
@@ -731,6 +768,53 @@
     --shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3), 0 0 0 1px rgb(255 255 255 / 0.05);
     --shadow-md: 0 4px 12px -2px rgb(0 0 0 / 0.45), 0 0 0 1px rgb(255 255 255 / 0.06);
     --shadow-lg: 0 16px 40px -8px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+}
+
+/* Increase Contrast (macOS: System Settings › Accessibility › Display;
+   `prefers-contrast: more`, backlog #1807): each ink takes a darker step in
+   the light theme and a lighter one in the dark, found as the nearest
+   lightness that holds the ratio on every ground (the ink 12:1, the muted
+   ink 7:1, the faint ink 4.5:1, the ghost ink 3:1), so decoration stays
+   quieter than the text it sits by. The chips' names take 7:1. The
+   lightness numbers follow, so a tagged bullet and a plain one stay level
+   (`ink-contrast.test.ts`). */
+@media (prefers-contrast: more) {
+  :root {
+    --ink: light-dark(oklch(0.15 0.016 var(--chrome-h)), oklch(0.97 0.0121 var(--chrome-h)));
+    --ink-muted: light-dark(oklch(0.3852 0.0309 var(--chrome-h)), oklch(0.8136 0.029 var(--chrome-h)));
+    --ink-faint: light-dark(oklch(calc(0.495 - var(--light-drop)) 0.0312 var(--chrome-h)), oklch(0.6718 0.0296 var(--chrome-h)));
+    --ink-ghost: light-dark(oklch(calc(0.59 - var(--light-drop)) 0.0227 var(--chrome-h)), oklch(0.57 0.028 var(--chrome-h)));
+    --ink-muted-l: 0.3852;
+    --ink-faint-l: calc(0.495 - var(--light-drop));
+    --ink-ghost-l: calc(0.59 - var(--light-drop));
+    --tag-neutral-ink: light-dark(#38394e, #d6d8f0);
+    --tag-purple-ink: light-dark(#4a0095, #f0b4ff);
+    --tag-cyan-ink: light-dark(#003a8a, #6ce2ff);
+    --tag-teal-ink: light-dark(#004243, #78d9d3);
+    --tag-magenta-ink: light-dark(#7a0036, #ffbef6);
+    --tag-red-ink: light-dark(#860000, #ffbdbb);
+    --tag-maroon-ink: light-dark(#530005, #ffb6af);
+    --tag-green-ink: light-dark(#004800, #82ef9e);
+    --tag-blue-ink: light-dark(#002998, #8ed7ff);
+    --tag-pink-ink: light-dark(#830036, #ffafe9);
+    --tag-yellow-ink: light-dark(#5e3500, #ffcd50);
+    --tag-aqua-ink: light-dark(#004746, #56e8e4);
+    --tag-ink-default: light-dark(oklch(0.36 var(--accent-c) var(--accent-h)), oklch(0.9 calc(var(--accent-c) * 0.749) calc(var(--accent-h) + 6)));
+    --tag-own-ink-l-light: 0.3;
+    --tag-own-ink-l-dark: 0.96;
+  }
+  :root[data-theme='dark'] {
+    --ink-muted-l: 0.8136;
+    --ink-faint-l: 0.6718;
+    --ink-ghost-l: 0.57;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme='light']) {
+      --ink-muted-l: 0.8136;
+      --ink-faint-l: 0.6718;
+      --ink-ghost-l: 0.57;
+    }
   }
 }
 

@@ -1,5 +1,5 @@
 import type { PreviewSettings } from '@aleph/shared'
-import { setPreviewSite, setPreviewsOn } from './ipc.js'
+import { forgetLinkPreview, setPreviewSite, setPreviewsOn } from './ipc.js'
 import { changeWorkspaceSettings, useWorkspaceSetting, workspaceSettings } from './workspace-settings.js'
 
 // Settings › Previews (MD3, docs/plans/media-figures.md;
@@ -32,6 +32,14 @@ export async function answerPreviewSite(site: string, answer: boolean | null): P
 export function notePreviewSite(site: string): void {
   if (Object.hasOwn(workspaceSettings().previews.sites, site)) return
   void answerPreviewSite(site, true)
+}
+
+/**
+ * A link's card taken off its row: the page read for it is forgotten, so the
+ * phone's next snapshot draws no card for it either (backlog #1772).
+ */
+export function forgetCardPage(href: string): void {
+  void forgetLinkPreview(href)
 }
 
 /** Settings › Previews' switch: previews added automatically, or by hand alone. */

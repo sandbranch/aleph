@@ -1,8 +1,8 @@
 import { historyScope } from './history-scope.js'
-import { DEFAULT_WORKSPACE_SETTINGS, FEATURES_DEFAULT, MAP_SETTINGS_DEFAULT, type AddedPlace, type Features, type MapKept, type MapSettings, type WorkspaceSettings, type WorldPlace, present } from '@aleph/shared'
+import { DEFAULT_WORKSPACE_SETTINGS, FEATURES_DEFAULT, MAP_SETTINGS_DEFAULT, type AddedPlace, type Features, type MapKept, type MapSettings, type WorkspaceRenameResult, type WorkspaceSettings, type WorldPlace, present } from '@aleph/shared'
 import type { LongWriteProgress, OriginChange } from '@aleph/shared'
 import { bridgeOrNone } from './bridge-or-none.js'
-import type { ConnectionStep, ConnectionsState, KeepEstimate, KeepParts, KeepProgress, KeptPage, KeptPageRef, OwnTagRole, WorkspaceOp } from '@aleph/shared'
+import type { ConnectionStep, KeepEstimate, KeepParts, KeepProgress, KeptPage, KeptPageRef, OwnTagRole, WorkspaceOp } from '@aleph/shared'
 import type { ChangeSet, ChildPlace, ChildrenWindowRead, MadeUnder, ConvertedToClone, EntriesWindowRead, ListWindow, ClearedTemplateMark, RemovedValue, RemovedRow, ReboundValue, RebindText, MoveFill, OutlineEdit, OutlineEditAnswer, Clipping, InverseRelation, MapPin, KeepTrailRequest, KeptTrail, RelatedBlocks, ReplacedTag, RestoredBlock, ReplaceTrailPathRequest, ReplacedTrailPath, TrailAnswer, TrailRecord, WorkspaceReload, DayRows } from '@aleph/shared'
 import type {
   BlockView,
@@ -159,16 +159,14 @@ function one<T>(channel: string, args?: Record<string, unknown>): Promise<T> {
   })
 }
 
-// The reads a row makes as it mounts cross to the main process in one round
-// trip per tick (2026-10-16): seven calls a row, and a day of the continuous
-// calendar mounting a hundred rows sent seven hundred messages, whose
-// answers each rendered on their own. Batched, they run in the order made
-// and come back together. Only these: each is a read of the index, answered
-// at once, so none holds the others back, as a search on the semantic
-// worker would. A call alone in its tick goes as it always did. An open
-// row's own reads joined them in EA6 (your answer of 2026-10-24): its tags,
-// whether it can be ticked, its inverse relations, its tags' fields and
-// whether it is in the trash, which Cmd+Opt+→ sent one message each.
+// The reads a row makes as it mounts cross to the main process in one round trip per tick (2026-10-16): seven calls
+// a row, and a day of the continuous calendar mounting a hundred rows sent seven hundred messages, whose answers each
+// rendered on their own. Batched, they run in the order made and come back together. Only these: each is a read of
+// the index, answered at once, so none holds the others back, as a search on the semantic worker would. A call alone
+// in its tick goes as it always did. An open row's own reads joined them in EA6 (your answer of 2026-10-24): its tags,
+// whether it can be ticked, its inverse relations, its tags' fields and whether it is in the trash, which Cmd+Opt+→
+// sent one message each. Whether a row is a calendar block, and a search node's query, joined them in backlog #1835:
+// alone they took 37 of the 88 trips a launch onto the Notebook made.
 const BATCHED = new Set([
   'get_block',
   'get_block_properties',
@@ -192,6 +190,8 @@ const BATCHED = new Set([
   'made_under',
   'child_places',
   'preview_outline_edit',
+  'is_calendar_block',
+  'get_search_query',
 ])
 interface Queued {
   channel: string
@@ -661,19 +661,6 @@ export function onKeepPageProgress(callback: (progress: KeepProgress) => void): 
   return typeof bridgeOrNone()?.onKeepPageProgress === 'function' ? window.aleph.onKeepPageProgress(callback) : () => {}
 }
 
-/** Settings › Connections, this Mac's (docs/plans/mcp-and-api.md); null outside the app. */
-export async function getConnections(): Promise<ConnectionsState | null> {
-  return typeof bridgeOrNone()?.getConnections === 'function' ? window.aleph.getConnections() : null
-}
-
-export async function setConnections(patch: { mcp?: boolean; api?: boolean }): Promise<ConnectionsState | null> {
-  return typeof bridgeOrNone()?.setConnections === 'function' ? window.aleph.setConnections(patch) : null
-}
-
-export async function newConnectionToken(): Promise<ConnectionsState | null> {
-  return typeof bridgeOrNone()?.newConnectionToken === 'function' ? window.aleph.newConnectionToken() : null
-}
-
 /** A connection's write, for the window's undo. */
 export function onConnectionStep(callback: (step: ConnectionStep) => void): () => void {
   return typeof bridgeOrNone()?.onConnectionStep === 'function' ? window.aleph.onConnectionStep(callback) : () => {}
@@ -720,6 +707,12 @@ export async function getWorkspaceSettings(): Promise<WorkspaceSettings | null> 
 export async function setWorkspaceSettings(patch: Partial<WorkspaceSettings>): Promise<WorkspaceSettings | null> {
   if (typeof bridgeOrNone()?.setWorkspaceSettings !== 'function') return null
   return window.aleph.setWorkspaceSettings(patch)
+}
+
+/** The workspace renamed `name`, its folder with it where it can (#1694); null with no bridge. */
+export async function renameWorkspace(name: string | null): Promise<WorkspaceRenameResult | null> {
+  if (typeof bridgeOrNone()?.renameWorkspace !== 'function') return null
+  return (await window.aleph.renameWorkspace?.(name)) ?? null
 }
 
 /** A change to them in any window. Returns the unsubscribe; a no-op with no bridge. */
@@ -813,7 +806,7 @@ export async function createBlock(
   blockType: string | null,
   parentId: string | null,
   position: string,
-  opts: { origin?: string } = {},
+  opts: { origin?: string; after?: string; before?: string } = {},
 ): Promise<BlockWithPlacement> {
   return invoke<BlockWithPlacement>('create_block', {
     content,
@@ -821,6 +814,8 @@ export async function createBlock(
     parentId,
     position,
     ...(opts.origin !== undefined ? { origin: opts.origin } : {}),
+    ...(opts.after !== undefined ? { after: opts.after } : {}),
+    ...(opts.before !== undefined ? { before: opts.before } : {}),
   })
 }
 
@@ -1010,8 +1005,8 @@ export async function restoreRemovedRow(row: RemovedRow): Promise<void> {
 }
 
 /** Delete a Library row, leaving plain text where it was used. */
-export async function dissolveLibraryNode(blockId: string, everywhere = false): Promise<DissolvedLibraryNode> {
-  return invoke<DissolvedLibraryNode>('dissolve_library_node', { blockId, everywhere })
+export async function dissolveLibraryNode(blockId: string): Promise<DissolvedLibraryNode> {
+  return invoke<DissolvedLibraryNode>('dissolve_library_node', { blockId })
 }
 
 export async function undissolveLibraryNode(receipt: DissolvedLibraryNode): Promise<void> {
@@ -1728,9 +1723,9 @@ export async function clearGraphPositions(): Promise<void> {
   return invoke<undefined>('clear_graph_positions')
 }
 
-// Search-node commands
-export async function setBlockKind(blockId: string, kind: BlockKind | null): Promise<void> {
-  return invoke<undefined>('set_block_kind', { blockId, kind })
+// A block's kind (a search node, code, a formula). `keepLabels`: undo's change, which puts the labels back itself (`restoreLabels`).
+export async function setBlockKind(blockId: string, kind: BlockKind | null, opts: { keepLabels?: boolean } = {}): Promise<void> {
+  return invoke<undefined>('set_block_kind', { blockId, kind, ...(opts.keepLabels === true ? { labels: 'keep' } : {}) })
 }
 
 // A code block's header (C3): its language, then what else Emacs gave it.

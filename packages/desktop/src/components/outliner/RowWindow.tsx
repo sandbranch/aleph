@@ -2,6 +2,7 @@ import { defaultRangeExtractor, useVirtualizer, type Range, type VirtualItem } f
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from 'react'
 import { ROW_WANTED_EVENT, useOutlinerContext } from '../../contexts/OutlinerContext.js'
 import { outlineScroller } from '../../lib/edge-scroll.js'
+import { followOutlineScroll } from '../../lib/outline-scroll.js'
 import { OVERSCAN_ROWS, ROW_ESTIMATE_PX, spanByDistance, windowIndexes } from '../../lib/row-window.js'
 import { RowsModel } from '../../lib/visible-rows.js'
 import { present } from '@aleph/shared'
@@ -94,6 +95,12 @@ type RowWindowProps = WindowEntries & {
    * as `keep` wants, and stands at that height while skipped.
    */
   skipOffscreen?: boolean | undefined
+  /**
+   * True while the caller holds the view on an entry's own box, frame after
+   * frame: an entry growing above the view is then the caller's to follow. Both
+   * following it moved the view twice over for a frame (backlog #36).
+   */
+  holdsView?: (() => boolean) | undefined
   /** The first and last entries in flow, as the scroll changes them. */
   onShown?: ((first: number, last: number) => void) | undefined
   handle?: Ref<RowWindowHandle> | undefined
@@ -103,7 +110,7 @@ type RowWindowProps = WindowEntries & {
 const WANTED_FOR_MS = 2000
 
 export function RowWindow(props: RowWindowProps) {
-  const { render, estimate = ROW_ESTIMATE_PX, overscan = OVERSCAN_ROWS, keep = 0, overscanPx, keepPx = 0, initialMeasurements, skipOffscreen = false, onShown, handle } = props
+  const { render, estimate = ROW_ESTIMATE_PX, overscan = OVERSCAN_ROWS, keep = 0, overscanPx, keepPx = 0, initialMeasurements, skipOffscreen = false, holdsView, onShown, handle } = props
   const { containerRef, rows, pins } = useOutlinerContext()
   const listRef = useRef<HTMLDivElement>(null)
   // The list's offset from the scroller's top: the virtualizer's origin.
@@ -189,6 +196,7 @@ export function RowWindow(props: RowWindowProps) {
   // adjustments not yet applied, less its condition on the direction.
   sizeRef.current = (index) => virtualizer.measurementsCache[index]?.size ?? estimateOf(index)
   virtualizer.shouldAdjustScrollPositionOnItemSizeChange = (item, _delta, instance) => {
+    if (holdsView?.() === true) return false
     const own = instance as unknown as { getScrollOffset: () => number; scrollAdjustments: number }
     const offset = own.getScrollOffset() + own.scrollAdjustments
     return instance.itemSizeCache.has(item.key) ? item.end <= offset : item.start < offset
@@ -205,6 +213,20 @@ export function RowWindow(props: RowWindowProps) {
     snapshot: () => virtualizer.takeSnapshot(),
     sizeOf: (index) => virtualizer.measurementsCache[index]?.size ?? estimateOf(index),
   }), [virtualizer, estimateOf])
+
+  // A move made in code (`scrollOutlineTo`, writing mode's typewriter scroll)
+  // joins the adjustments not yet applied, so a correction in the same frame
+  // starts from where the scroller stands and keeps the move. A reveal still
+  // aiming at its row stops: the move is the newer wish. The next scroll
+  // event sets the offset and the range as for any scroll.
+  useEffect(() => {
+    const scroller = getScrollElement()
+    if (scroller === null) return
+    return followOutlineScroll(scroller, (top) => {
+      virtualizer.cancelScroll()
+      virtualizer.scrollAdjustments = top - (virtualizer.scrollOffset ?? top)
+    })
+  }, [getScrollElement, virtualizer])
 
   // The offset, measured as the list mounts and whenever the scroller's
   // content changes height: the title's tags, an opened properties table

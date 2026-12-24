@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef } fr
 import type { ReactNode } from 'react'
 import { reportActivity } from '../services/activity.js'
 import { useRememberedState } from '../hooks/useRememberedState.js'
+import { now } from '@aleph/shared/clock'
 
 // Portal view: an in-place editable peek into a block referenced by a link
 // pill. Keyed by *host placement id* (not block id) so the same canonical
@@ -84,7 +85,7 @@ export function PortalProvider({ children, rememberAs = null }: { children: Reac
   const reportedRef = useRef<ReadonlyMap<string, string>>(new Map())
   useEffect(() => {
     const before = reportedRef.current
-    const at = Date.now()
+    const at = now()
     for (const [host, block] of before) {
       if (portals.get(host) !== block) reportActivity({ kind: 'peek', at, block, host, open: false })
     }
@@ -94,7 +95,7 @@ export function PortalProvider({ children, rememberAs = null }: { children: Reac
     reportedRef.current = portals
   }, [portals])
   useEffect(() => () => {
-    const at = Date.now()
+    const at = now()
     for (const [host, block] of reportedRef.current) reportActivity({ kind: 'peek', at, block, host, open: false })
     reportedRef.current = new Map()
   }, [])

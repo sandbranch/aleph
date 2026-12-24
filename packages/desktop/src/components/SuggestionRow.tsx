@@ -4,7 +4,8 @@ import { matchRanges } from '@aleph/shared'
 import { matchLineStart } from '../lib/match-line.js'
 import { pathCrumbs } from '../lib/paths.js'
 import { useShownText } from '../hooks/useShownText.js'
-import { NodeIcon } from './NodeIcon.js'
+import { nodeIconMark } from './NodeIcon.js'
+import { useNodeIcon } from '../contexts/NodeIconsContext.js'
 import { TagChip } from './TagChip.js'
 
 type ShownText = ReturnType<typeof useShownText>
@@ -86,12 +87,13 @@ function marked(title: string, query: string, near: readonly string[]): ReactNod
  */
 export const SuggestionRow = memo(function SuggestionRow({ title: named, id, content, aside, tags = [], ancestors = [], heldIn, highlight, near = [], value, detail, valueName }: SuggestionRowProps) {
   const shown = useShownText()
+  const icon = useNodeIcon(id)
   const title = id === undefined ? named : shown(id, named, content)
   const breadcrumb = detail ?? buildBreadcrumb(ancestors, heldIn, shown)
   const hasMeta = tags.length > 0 || breadcrumb.length > 0
   const titleLine = (
     <span className="suggestion-row-title">
-      <NodeIcon id={id} />
+      {nodeIconMark(icon)}
       {title ? (highlight ? marked(title, highlight, near) : title) : <em>Untitled</em>}
       {aside !== undefined && <span className="suggestion-row-aside">{aside}</span>}
     </span>

@@ -327,6 +327,17 @@ test('the Map\'s search is a pane of glass: large, floating, a lighter fill and 
           search: true,
           floating: true,
         })
+        // At the deepest chrome the glass stands further above the surface, and
+        // focus lifts the fill there too (2026-12-23).
+        await page.evaluate(() => { document.documentElement.style.setProperty('--chrome-depth', '1') })
+        await checkField(page, {
+          name: 'map-deep',
+          box: page.locator('.map-search-field'),
+          input: page.locator('.map-search-input'),
+          size: 'large',
+          search: true,
+          floating: true,
+        })
       },
       { ALEPH_MAP_URL: web.url },
     )

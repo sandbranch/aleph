@@ -9,17 +9,15 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { textInk, elementInk } from './ink.js'
-import { gotoSection, launchWith, type Workspace, workspaceText, quitApp } from './workspace.js'
+import { gotoSection, launchOn, type Workspace, workspaceText, quitApp } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { present } from '@aleph/shared'
 import { drawer } from '../test-support/org-headings.js'
 import { trashBlock } from './trash.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EC7).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const NOTE = 'af000000-0000-4000-a000-000000000001'
 
@@ -48,7 +46,7 @@ async function trashTheNote(ws: Workspace): Promise<void> {
 }
 
 test('a trashed row is listed where it was, and Restore puts it back', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await trashTheNote(ws)
@@ -85,7 +83,7 @@ test('a trashed row is listed where it was, and Restore puts it back', async () 
 })
 
 test('after a relaunch the trash lists it from the index, its rows with it; Delete for good and Empty', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     await trashTheNote(ws)
     await expect.poll(() => readTrash(ws)).toContain(NOTE)
@@ -120,7 +118,7 @@ test('after a relaunch the trash lists it from the index, its rows with it; Dele
 // V2 and EA4: the folder carries the trash in `.aleph/trash.org`, so a new
 // Mac or a moved folder, with no index, lists the row and restores it.
 test('with the app’s data gone, the folder’s trash file lists the row, and Restore puts it back', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   try {
     await trashTheNote(ws)
     const page = await ws.reopen()
@@ -155,7 +153,7 @@ ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer('00000000-0000-0000-0000-000000000008')}*** ${text}
 ${drawer('af000000-0000-4000-a000-000000000011')}${deep}${'*'.repeat(11)} ${text}
 ${drawer(LONG)}`
-  const ws = await launchWith(source)
+  const ws = await launch(source)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -213,7 +211,7 @@ ${drawer('00000000-0000-0000-0000-000000000008')}*** Bring the umbrella
 ${drawer(NOTE)}*** Projects
 ${drawer('af000000-0000-4000-a000-000000000030')}**** Write the plan
 ${drawer(DEEP)}`
-  const ws = await launchWith(source)
+  const ws = await launch(source)
   try {
     let page = ws.page
     await gotoSection(page, 'Notebook')
@@ -222,7 +220,7 @@ ${drawer(DEEP)}`
     // Two days back, in the folder's trash file, which a fresh index reads;
     // written with the app shut, which writes the file as it quits.
     await quitApp(ws.app)
-    const before = new Date(Date.now() - 2 * 86_400_000)
+    const before = new Date(new Date(NOW).getTime() - 2 * 86_400_000)
     const days = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
     const pad = (n: number) => String(n).padStart(2, '0')
     const stamp = `[${before.getFullYear()}-${pad(before.getMonth() + 1)}-${pad(before.getDate())} ${String(days[before.getDay()])} 10:00]`
@@ -265,7 +263,7 @@ ${drawer(DEEP)}`
 // take-away.ts): the row you made, and the row you made under it, leave
 // nothing in the Trash, and Redo makes them again as they were.
 test('a row you made, undone, leaves nothing in the Trash, and Redo makes it again', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -305,6 +303,100 @@ test('a row you made, undone, leaves nothing in the Trash, and Redo makes it aga
     await expect.poll(() => readOrg(ws)).toMatch(/\*\*\* A row I made\n:PROPERTIES:[^*]*\*\*\*\* and one under it\n/)
     await expect(page.locator('.block-editor-input', { hasText: /^A row I made$/ })).toHaveCount(1)
     expect(readTrash(ws) ?? '').not.toContain('A row I made')
+  } finally {
+    await ws.close()
+  }
+})
+
+// A pin is no place (backlog #1811). A pinned row under a deleted row stays
+// live, kept by its pin; once Unpin takes the pin off, it goes to the Trash
+// with the row it hung under, as a load of the files reads it. A node under
+// it that a live page holds too is down to that one place, and leaves the
+// Library, in the window and after a rebuild alike.
+const OLD = 'af000000-0000-4000-a000-000000000011'
+const DRAFT = 'af000000-0000-4000-a000-000000000012'
+const IDEA = 'af000000-0000-4000-a000-000000000013'
+const PINNED_UNDER_A_DELETED_ROW = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** Old project
+${drawer(OLD)}**** Draft notes
+${drawer(DRAFT)}***** Loose idea
+${drawer(IDEA)}*** Ideas
+${drawer('af000000-0000-4000-a000-000000000014')}**** [[id:${IDEA}][Loose idea]]
+** Library
+${drawer('00000000-0000-0000-0000-000000000002')}** Favorites
+${drawer('00000000-0000-0000-0000-000000000006')}*** [[id:${DRAFT}][Draft notes]]
+`
+
+/** The texts of the Library's own rows. */
+const libraryRows = (page: import('@playwright/test').Page) =>
+  page.evaluate(() =>
+    [...document.querySelectorAll('.outline-item-row[data-parent-block-id="00000000-0000-0000-0000-000000000002"]')].map((row) =>
+      (row.querySelector('.block-editor-input, .pill-widget')?.textContent ?? '').replace(/\u200B/g, '').trim(),
+    ),
+  )
+
+test('a pinned row under a deleted row goes to the Trash with it once unpinned, and what it held leaves the Library, after a rebuild too', async () => {
+  const ws = await launch(PINNED_UNDER_A_DELETED_ROW)
+  try {
+    let page = ws.page
+    await gotoSection(page, 'Library')
+    await expect.poll(() => libraryRows(page)).toEqual(['Loose idea'])
+    await trashBlock(page, OLD)
+    await expect.poll(() => readOrg(ws)).not.toContain(OLD)
+    // Kept by its pin, Draft notes still holds Loose idea: two places.
+    await expect.poll(() => libraryRows(page)).toEqual(['Loose idea'])
+
+    const pinRow = page.locator('.sidebar-pin > .outline-item > .outline-item-row', { has: page.locator('.sidebar-row-name', { hasText: /^Draft notes$/ }) })
+    await pinRow.click({ button: 'right' })
+    await page.locator('.block-context-menu-item', { hasText: 'Unpin from sidebar' }).click()
+    await expect(pinRow).toHaveCount(0)
+    await expect.poll(() => libraryRows(page)).toEqual([])
+    await gotoSection(page, 'Trash')
+    await expect(page.locator('.trash-entry .block-editor-input').first()).toHaveText('Old project')
+
+    // A reopen builds the index from the folder.
+    page = await ws.reopen()
+    await gotoSection(page, 'Library')
+    await expect.poll(() => libraryRows(page)).toEqual([])
+    await gotoSection(page, 'Trash')
+    await expect(page.locator('.trash-entry .block-editor-input').first()).toHaveText('Old project')
+  } finally {
+    await ws.close()
+  }
+})
+
+// A pill row (a node placed by reference) under a row, with both deleted,
+// kept the reference in the trash file only in the index: after a rebuild
+// from the folder, Restore brought it back as a plain place (backlog #1815).
+const HOLDER = 'af000000-0000-4000-a000-000000000021'
+const PILLED = 'af000000-0000-4000-a000-000000000022'
+const A_PILL_ROW = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** A reading list
+${drawer(HOLDER)}**** [[ref:${PILLED}][A book to find]]
+**** after it
+${drawer('af000000-0000-4000-a000-000000000023')}*** A book to find
+${drawer(PILLED)}`
+
+test('a pill row under a deleted row, deleted too, comes back a pill row after a rebuild and Restore', async () => {
+  const ws = await launch(A_PILL_ROW)
+  try {
+    let page = ws.page
+    await trashBlock(page, PILLED)
+    await trashBlock(page, HOLDER)
+    await expect.poll(() => readOrg(ws)).not.toContain(HOLDER)
+    await expect.poll(() => readTrash(ws) ?? '').toContain(`[[ref:${PILLED}]`)
+    // A reopen builds the index from the folder, the trash file with it.
+    page = await ws.reopen()
+    await gotoSection(page, 'Trash')
+    for (const title of ['A reading list', 'A book to find']) {
+      const entry = page.locator('.trash-entry').filter({ has: page.locator('.block-editor-input', { hasText: new RegExp(`^${title}$`) }) }).first()
+      await entry.hover()
+      await entry.getByRole('button', { name: 'Restore' }).click()
+      await expect(entry).toHaveCount(0)
+    }
+    await expect.poll(() => readOrg(ws)).toContain(`**** [[ref:${PILLED}][A book to find]]\n`)
   } finally {
     await ws.close()
   }

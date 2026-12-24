@@ -9,7 +9,7 @@
 // carries the page on screen, the node of the last view.
 
 import type { Database } from 'better-sqlite3'
-import { ACTIVITY_RETENTION_DAYS, type ActivityEventKind } from '@aleph/shared'
+import { ACTIVITY_RETENTION_DAYS, type ActivityEventKind, now as clockNow } from '@aleph/shared'
 import { openActivityDb } from '../db/activity/index.js'
 import type { PreferenceStore } from '../preferences.js'
 import { CHANNELS, type Placed } from './activity-channels.js'
@@ -42,7 +42,7 @@ export function openActivityLog(dir: string, opts: ActivityLogOptions): Activity
 
 /** The log over an open, migrated activity database: the file, or one in memory under test. */
 export function createActivityLog(db: Database, opts: ActivityLogOptions): ActivityLog {
-  const now = opts.now ?? Date.now
+  const now = opts.now ?? clockNow
   const insert = db.prepare('INSERT INTO activity_events (at, kind, block, page, detail) VALUES (?, ?, ?, ?, ?)')
   const extend = db.prepare('UPDATE activity_events SET detail = ? WHERE id = ?')
 
@@ -199,6 +199,10 @@ export function createActivityLog(db: Database, opts: ActivityLogOptions): Activ
       const at = now()
       if (what === 'lock' || what === 'suspend') endIdle(at)
       write(at, 'system', null, { what })
+    },
+
+    pageGone(gone) {
+      write(now(), 'gone', null, { ...gone })
     },
 
     isRecording: () => opts.preferences.get().recordActivity,

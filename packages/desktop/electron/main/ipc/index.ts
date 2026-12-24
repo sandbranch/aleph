@@ -43,8 +43,9 @@ import { DEFAULT_WORKSPACE_SETTINGS,
   type TagBackItem,
   type PreviewSettings,
   type RenamedAsset,
-  type WorkspaceSettings, IMAGE_EXTENSIONS, present } from '@aleph/shared'
+  type WorkspaceSettings, type WorkspaceRenameResult, IMAGE_EXTENSIONS, present } from '@aleph/shared'
 import { forgetLinkPreview, linkPreview } from '../link-preview.js'
+import { forgetKeptLinkPreview, keepLinkPictureBytes, keepLinkPreview, linkPictureWanted } from '../link-previews-kept.js'
 import { asWindow, changeSeq, currentWindow, sendChangeSet } from './graph-changed.js'
 import { LONG_ROWS, inLine } from '../services/write-line.js'
 import { outlineEditSteps } from '../services/outline-edit.js'
@@ -85,6 +86,8 @@ export interface IpcDeps {
   /** Null until a workspace is open — the setup screen runs without one. */
   getCtx: () => Ctx | null
   appDataDir: string
+  /** The data folders of the channels whose workspaces this run never opens (../channel.ts). */
+  refusedData: readonly string[]
   getWorkspaceStatus: () => WorkspaceStatus
   /** The person's skip of the opening card's wait for the workspace's base (#1378). */
   skipBaseWait: () => void
@@ -99,6 +102,8 @@ export interface IpcDeps {
   getOrgPath: () => string
   /** Open another workspace folder in place of the current one. */
   switchWorkspace: (dir: string) => void
+  /** Rename the open workspace, and its folder with it (#1694, `workspace-rename.ts`). */
+  renameWorkspace: (name: string | null) => WorkspaceRenameResult
   /** This Mac's preferences: Record activity, and the global actions' keys (K2). */
   preferences?: PreferenceStore
   /** File › New Window's, for the palette (W1). */
@@ -410,7 +415,7 @@ export function registerIpc(deps: IpcDeps): void {
   handleFromApp('aleph:take_unread_files', () => deps.takeUnread?.() ?? [])
   // A folder with no settings yet starts from the open workspace's (V2).
   handleFromApp('aleph:open_workspace_dir', (_e, dir: string) =>
-    { openWorkspaceDir(deps.appDataDir, dir, deps.switchWorkspace, openDir()) },
+    { openWorkspaceDir(deps.appDataDir, dir, deps.switchWorkspace, openDir(), deps.refusedData) },
   )
   handleFromApp('aleph:create_workspace', (_e, dir: string) =>
     { createWorkspace(deps.appDataDir, dir, deps.switchWorkspace, openDir()) },
@@ -451,6 +456,15 @@ export function registerIpc(deps: IpcDeps): void {
       const next = writeWorkspaceSettings(dir, sections)
       tellWindows(next)
       return next
+    }),
+  )
+  // Renaming the workspace renames its folder (#1694): in the session's line, after a large write ends.
+  handleFromApp('aleph:rename_workspace', (_e, name: string | null) =>
+    inTurn(() => {
+      const result = deps.renameWorkspace(typeof name === 'string' ? name : null)
+      const dir = openDir()
+      if (dir !== null) tellWindows(readWorkspaceSettings(dir))
+      return result
     }),
   )
   handleFromApp('aleph:forget_recent_workspace', (_e, path: string) =>
@@ -801,6 +815,13 @@ export function registerIpc(deps: IpcDeps): void {
   handleFromApp('aleph:get_connections', () => deps.connections?.state() ?? null)
   handleFromApp('aleph:set_connections', (_e, patch: { mcp?: boolean; api?: boolean }) => deps.connections?.set(patch) ?? null)
   handleFromApp('aleph:new_connection_token', () => deps.connections?.newToken() ?? null)
+  // Claude Desktop's settings file (docs/plans/claude-desktop-setup.md): Set up, Remove, and Show in Finder when it can't be read.
+  handleFromApp('aleph:set_up_claude_desktop', () => deps.connections?.setUpClaudeDesktop() ?? null)
+  handleFromApp('aleph:remove_from_claude_desktop', () => deps.connections?.removeFromClaudeDesktop() ?? null)
+  handleFromApp('aleph:show_claude_desktop_file', () => {
+    const file = deps.connections?.claudeDesktopFile() ?? null
+    if (file !== null) shell.showItemInFolder(file)
+  })
   handleFromApp('aleph:set_keymap', (event, keymap: unknown) => {
     const clean = splitKeymap(readKeymap(keymap)).global
     deps.preferences?.set({ keymap: clean })
@@ -831,8 +852,21 @@ export function registerIpc(deps: IpcDeps): void {
       return next
     }),
   )
-  handleFromApp('aleph:link_preview', (_e, url: string) => linkPreview(String(url)))
-  handleFromApp('aleph:forget_link_preview', (_e, url: string) => { forgetLinkPreview(String(url)) })
+  // A card shown keeps its page for the phone's snapshot, and its picture in the workspace's folder; one taken off or read afresh forgets both (backlog #1772, #1788).
+  handleFromApp('aleph:link_preview', (_e, url: string) => linkPreview(String(url)).then((p) => keepLinkPreview(deps.appDataDir, p, deps.getWorkspaceDir())))
+  handleFromApp('aleph:forget_link_preview', (_e, url: string) => {
+    const address = String(url)
+    forgetLinkPreview(address)
+    forgetKeptLinkPreview(deps.appDataDir, address, deps.getWorkspaceDir())
+  })
+  // The phone's copy of a card's picture (backlog #1788): the window asks whether the folder lacks it, makes it on a
+  // worker of its own, and hands its bytes here, where they are only written; this process decodes nothing.
+  handleFromApp('aleph:link_picture_wanted', (_e, url: unknown) => typeof url === 'string' && linkPictureWanted(deps.appDataDir, deps.getWorkspaceDir(), url))
+  handleFromApp('aleph:write_link_picture', (_e, url: unknown, bytes: unknown) => {
+    const given = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : bytes instanceof Uint8Array ? bytes : null
+    if (typeof url !== 'string' || given === null) return false
+    return keepLinkPictureBytes(deps.appDataDir, deps.getWorkspaceDir(), url, given)
+  })
   // A site's icon, before each of its links' pills, where it shows (`siteIconShows`, docs/plans/web-link-pill.md).
   handleFromApp('aleph:site_icon', (_e, site: string) => siteIcon(deps.appDataDir, previews(), String(site)))
   // Settings › Previews' switch (docs/plans/web-link-pill.md): a link gets its preview automatically, from every site not switched off.

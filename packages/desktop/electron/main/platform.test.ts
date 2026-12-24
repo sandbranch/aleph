@@ -3,10 +3,11 @@
 // keeps its traffic lights. Found by the Ports run of 2026-12-01: the Windows
 // build had no minimize, maximize or close at all.
 
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { WINDOW_CONTROLS_HEIGHT, windowControls } from './platform.js'
+import { WINDOW_CONTROLS_HEIGHT, claudeDesktopFolder, windowControls, windowsClaudeFolder } from './platform.js'
 
 describe('windowControls', () => {
   it('asks for none on the Mac, whose traffic lights stay', () => {
@@ -270,5 +271,40 @@ describe('files whose bytes a sync service keeps online only (#1399)', () => {
     const other = await loadOn('linux')
     other.downloadByReading('/w/a.org')
     expect(other.spawn).not.toHaveBeenCalled()
+  })
+})
+
+// Where Aleph looks for Claude Desktop's settings (docs/plans/claude-desktop-setup.md):
+// the Mac's Application Support, Windows' folders once checked on a Windows
+// machine (part 3), nothing on Linux, and a stand-in under test on any of them.
+describe('Claude Desktop’s settings folder', () => {
+  it('is in Application Support on the Mac, and looked for nowhere else until checked there', () => {
+    expect(claudeDesktopFolder('darwin', {}, '/Users/ana')).toBe('/Users/ana/Library/Application Support/Claude')
+    expect(claudeDesktopFolder('win32', { APPDATA: 'C:/Users/ana/AppData/Roaming' }, 'C:/Users/ana')).toBeNull()
+    expect(claudeDesktopFolder('linux', {}, '/home/ana')).toBeNull()
+  })
+
+  it('is the stand-in a test names, on every system', () => {
+    for (const platform of ['darwin', 'win32', 'linux'] as const) {
+      expect(claudeDesktopFolder(platform, { ALEPH_CLAUDE_DESKTOP_DIR: '/tmp/stand-in' }, '/Users/ana')).toBe('/tmp/stand-in')
+    }
+  })
+
+  it('on Windows is the Store build’s own copy when it exists, and the roaming folder otherwise', () => {
+    const root = mkdtempSync(join(tmpdir(), 'aleph-windows-claude-'))
+    try {
+      const env = { APPDATA: join(root, 'Roaming'), LOCALAPPDATA: join(root, 'Local') }
+      expect(windowsClaudeFolder(env)).toBe(join(root, 'Roaming', 'Claude'))
+      // Another app's package, and Claude's with no copy of its own, leave the roaming folder.
+      mkdirSync(join(root, 'Local', 'Packages', 'Claude_pzs8sxrjxfjjc'), { recursive: true })
+      mkdirSync(join(root, 'Local', 'Packages', 'Microsoft.Paint_8wekyb3d8bbwe', 'LocalCache', 'Roaming', 'Claude'), { recursive: true })
+      expect(windowsClaudeFolder(env)).toBe(join(root, 'Roaming', 'Claude'))
+      const store = join(root, 'Local', 'Packages', 'Claude_pzs8sxrjxfjjc', 'LocalCache', 'Roaming', 'Claude')
+      mkdirSync(store, { recursive: true })
+      expect(windowsClaudeFolder(env)).toBe(store)
+      expect(windowsClaudeFolder({})).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

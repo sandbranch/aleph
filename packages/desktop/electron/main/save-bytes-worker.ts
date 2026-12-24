@@ -15,6 +15,8 @@
 // 500,000 blocks after a tag came off 22,951 rows, on the main process
 // before.
 
+// The app's clock, set before any module below reads the time (./clock-start.ts).
+import './clock-start.js'
 import { createHash } from 'node:crypto'
 import { parentPort } from 'node:worker_threads'
 import Database from 'better-sqlite3'

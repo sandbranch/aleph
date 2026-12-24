@@ -9,6 +9,8 @@ import { useRowsClipboard } from './useRowsClipboard.js'
 import { useRowUnder } from './useRowUnder.js'
 import { useTagWave } from './useTagWave.js'
 import { useTaskActions } from './useTaskActions.js'
+import { useWebLinkMenu } from './useWebLinkMenu.js'
+import type { WebLinkPill } from './useWebLinkPill.js'
 
 interface TitleRowMenuArgs {
   ref: RefObject<HTMLDivElement>
@@ -19,6 +21,9 @@ interface TitleRowMenuArgs {
   /** The block's decoration offers a checkbox (`Decoration.task`). */
   takesTask: boolean
   onDeleted: () => void
+  /** The title's web links (`useWebLinkPill`), and its address when it is one link alone. */
+  webPill: WebLinkPill
+  soleLink: string | null
   /** Cmd+Enter on the title, set once the row under the parent is known. */
   taskCmdEnterRef: MutableRefObject<() => void>
   /** A task's prefix typed first makes the title a task (`typedTaskPrefix`); null while it can't. */
@@ -45,12 +50,42 @@ function useTitleTask({ blockId, block, takesTask, row, parentId, taskCmdEnterRe
   return { taskable, taskState, taskActions, taskCount }
 }
 
+// The title's tag input. Closed by a key or a pick, it gives the caret back to
+// the title, at its end, as a row's gives it back to the row (2026-10-11).
+function useTitleTagInput(ref: RefObject<HTMLDivElement>) {
+  const [tagInputOpen, setTagInputOpen] = useState(false)
+  const closeTagInput = useCallback(() => {
+    setTagInputOpen(false)
+  }, [])
+  const giveCaretBackFromTagInput = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = ref.current
+      if (!el) return
+      el.focus()
+      setCursorAtEnd(el)
+    })
+  }, [ref])
+  return { tagInputOpen, setTagInputOpen, closeTagInput, giveCaretBackFromTagInput }
+}
+
 /**
  * What the hoisted title's menu acts on (docs/plans/split-outliner.md, seam
  * 5): the row the title stands for, the menu and its anchor, the tag input,
  * Duplicate, Delete and the checkbox.
  */
-export function useTitleRowMenu({ ref, blockId, block, ancestorIds, forwardedRef, takesTask, onDeleted, taskCmdEnterRef, taskPrefixRef }: TitleRowMenuArgs) {
+export function useTitleRowMenu({
+  ref,
+  blockId,
+  block,
+  ancestorIds,
+  forwardedRef,
+  takesTask,
+  onDeleted,
+  webPill,
+  soleLink,
+  taskCmdEnterRef,
+  taskPrefixRef,
+}: TitleRowMenuArgs) {
   // The right-click menu: the row's menu, through the same component. The
   // title stands for the block's row in the parent view — the placement
   // under the breadcrumb parent, which is the canonical one for a clone — so
@@ -74,27 +109,16 @@ export function useTitleRowMenu({ ref, blockId, block, ancestorIds, forwardedRef
   )
   const [menuPos, setMenuPos] = useState<{ x: number; y: number } | null>(null)
   const [menuPill, setMenuPill] = useState<HTMLElement | null>(null)
-  const [tagInputOpen, setTagInputOpen] = useState(false)
   const closeMenu = useCallback(() => {
     setMenuPos(null)
   }, [])
-  const closeTagInput = useCallback(() => {
-    setTagInputOpen(false)
-  }, [])
-  // Closed by a key or a pick, the tag input gives the caret back to the
-  // title, at its end, as a row's gives it back to the row (2026-10-11).
-  const giveCaretBackFromTagInput = useCallback(() => {
-    requestAnimationFrame(() => {
-      const el = ref.current
-      if (!el) return
-      el.focus()
-      setCursorAtEnd(el)
-    })
-  }, [ref])
+  const tagInput = useTitleTagInput(ref)
   const { deleteRendering, confirmDialog: tagDeleteDialog } = useDeleteRendering(onDeleted)
 
   const task = useTitleTask({ blockId, block, takesTask, row, parentId, taskCmdEnterRef, taskPrefixRef })
 
+  // The link's own group, as in a row (#1795), less what a title has no place for: a card, a page in place.
+  const { readLink, linkItems } = useWebLinkMenu({ divRef: ref, soleLink, keepLink: webPill.keepLink, editLink: webPill.setWebLabelAnchor })
   const handleContextMenu = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
       if (!hasMenu) return
@@ -103,9 +127,12 @@ export function useTitleRowMenu({ ref, blockId, block, ancestorIds, forwardedRef
       e.preventDefault()
       const pill = e.target instanceof Element ? e.target.closest<HTMLElement>('.inline-link[data-link-id]') : null
       setMenuPill(pill && ref.current?.contains(pill) ? pill : null)
-      setMenuPos({ x: e.clientX, y: e.clientY })
+      const at = { x: e.clientX, y: e.clientY }
+      readLink(e.target, () => {
+        setMenuPos(at)
+      })
     },
-    [hasMenu, ref],
+    [hasMenu, ref, readLink],
   )
 
   const handleDelete = useCallback(async () => {
@@ -132,11 +159,9 @@ export function useTitleRowMenu({ ref, blockId, block, ancestorIds, forwardedRef
     setWrapper,
     menuPos,
     menuPill,
-    tagInputOpen,
-    setTagInputOpen,
+    linkItems,
     closeMenu,
-    closeTagInput,
-    giveCaretBackFromTagInput,
+    ...tagInput,
     tagDeleteDialog,
     ...task,
     handleContextMenu,

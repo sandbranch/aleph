@@ -186,7 +186,9 @@ function fillCarriers(db: Database): void {
  * The names of the tags joined to `tagBlocks` by Extends, either way and at
  * any depth, themselves included, trashed or live: `tag_extends` keeps the
  * links of a tag in the Trash. Only their counts can move when their
- * lineage does.
+ * lineage does. The few tags found are looked up in `blocks` by id: a plain
+ * JOIN let SQLite scan `blocks` whole and look each row up among them
+ * (macedotavares/aleph-backlog#1868), which CROSS JOIN's order forbids.
  */
 function lineageNames(db: Database, tagBlocks: ReadonlySet<string>): Set<string> {
   return new Set(
@@ -199,7 +201,7 @@ function lineageNames(db: Database, tagBlocks: ReadonlySet<string>): Set<string>
          UNION
          SELECT e.tag_id FROM tag_extends e JOIN joined j ON e.parent_id = j.id
        )
-       SELECT b.content FROM joined j JOIN blocks b ON b.id = j.id WHERE b.content != ''`,
+       SELECT b.content FROM joined j CROSS JOIN blocks b ON b.id = j.id WHERE b.content != ''`,
       { pluck: true },
     ).all(list(tagBlocks)) as string[],
   )

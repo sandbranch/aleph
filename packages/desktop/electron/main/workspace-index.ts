@@ -27,18 +27,28 @@ import { canonicalPath } from './recents.js'
 import { HISTORY_REPO } from './history/workspace-history.js'
 
 const WORKSPACES_DIR = 'workspaces'
+const WORKSPACE_NOTE = 'workspace.json'
 
 export function workspaceKey(workspaceDir: string): string {
   return createHash('sha256').update(canonicalPath(workspaceDir)).digest('hex').slice(0, 16)
 }
 
+/** Where the workspace's index folder is, by its key; nothing is made. */
+export function workspaceIndexPath(appDataDir: string, workspaceDir: string): string {
+  return join(appDataDir, WORKSPACES_DIR, workspaceKey(workspaceDir))
+}
+
 /** The workspace's index folder, made if it is new. */
 export function workspaceIndexDir(appDataDir: string, workspaceDir: string): string {
-  const dir = join(appDataDir, WORKSPACES_DIR, workspaceKey(workspaceDir))
+  const dir = workspaceIndexPath(appDataDir, workspaceDir)
   mkdirSync(dir, { recursive: true })
-  const note = join(dir, 'workspace.json')
-  if (!existsSync(note)) writeFileSync(note, `${JSON.stringify({ dir: canonicalPath(workspaceDir) }, null, 2)}\n`, 'utf8')
+  if (!existsSync(join(dir, WORKSPACE_NOTE))) noteWorkspace(dir, workspaceDir)
   return dir
+}
+
+/** The note in the index folder `dir` naming the workspace folder it serves, `workspaceDir`, to trace a key. */
+export function noteWorkspace(dir: string, workspaceDir: string): void {
+  writeFileSync(join(dir, WORKSPACE_NOTE), `${JSON.stringify({ dir: canonicalPath(workspaceDir) }, null, 2)}\n`, 'utf8')
 }
 
 /**
@@ -61,7 +71,7 @@ export function pruneWorkspaceIndexes(appDataDir: string, keep: readonly string[
         continue
       }
       for (const entry of readdirSync(folder)) {
-        if (entry === HISTORY_REPO || entry === 'workspace.json') continue
+        if (entry === HISTORY_REPO || entry === WORKSPACE_NOTE) continue
         rmSync(join(folder, entry), { recursive: true, force: true })
       }
     } catch (err) {

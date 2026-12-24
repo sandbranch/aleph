@@ -236,7 +236,9 @@ describe('wip-reminder', () => {
     mkdirSync(path.join(above, 'aleph', '.git'), { recursive: true })
     expect(findRoot(above)).toBe(path.join(above, 'aleph'))
     expect(findRoot(path.join(above, 'aleph', 'docs', 'x.md'))).toBe(path.join(above, 'aleph'))
-    expect(findRoot(mkdtempSync(path.join(tmpdir(), 'aleph-none-')))).toBeNull()
+    const none = mkdtempSync(path.join(tmpdir(), 'aleph-none-'))
+    dirs.push(none)
+    expect(findRoot(none)).toBeNull()
   })
 })
 

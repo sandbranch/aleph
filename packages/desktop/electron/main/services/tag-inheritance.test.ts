@@ -244,13 +244,16 @@ describe('the tag that brings a field', () => {
     })
   })
 
-  it('is the first tag the block got, for a field two of its tags bring', async () => {
+  it('is the first of the block\'s tags by name, for a field two of its tags bring, as the file writes them', async () => {
     await withCtx(async (ctx) => {
-      expect(fromTags(ctx, AREAWORK)).toEqual({ [PRIORITY]: 'task', [DUE]: 'task', [OWNER]: 'area' })
+      const first = fromTags(ctx, AREAWORK)
+      expect(first).toEqual({ [PRIORITY]: 'task', [DUE]: 'area', [OWNER]: 'area' })
+      // The time a tag was added doesn't matter: task, put back last, still comes after area.
       removeTag(ctx, AREAWORK, 'task')
-      expect(fromTags(ctx, AREAWORK)).toEqual({ [DUE]: 'area', [OWNER]: 'area' })
       addTag(ctx, AREAWORK, 'task')
-      expect(fromTags(ctx, AREAWORK)).toEqual({ [OWNER]: 'area', [DUE]: 'area', [PRIORITY]: 'task' })
+      expect(fromTags(ctx, AREAWORK)).toEqual(first)
+      // A rebuild from the files gives every tag one time and the same answer.
+      await withCtx(async (again) => { expect(fromTags(again, AREAWORK)).toEqual(first) }, serializeWorkspace(ctx.db))
     })
   })
 })

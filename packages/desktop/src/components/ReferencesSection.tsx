@@ -4,12 +4,13 @@ import { createContext, useCallback, useContext, useMemo } from 'react'
 import { useRememberedState } from '../hooks/useRememberedState.js'
 import { motion } from 'motion/react'
 import type { ClonedInEntry, EntriesList, ReferenceEntry } from '@aleph/shared'
-import { TAGS_BLOCK_ID, present } from '@aleph/shared'
+import { formatPropertyName, TAGS_BLOCK_ID, present } from '@aleph/shared'
 import { useBlock } from '../hooks/useBlock.js'
 import { useBlocksByTag } from '../hooks/useBlocksByTag.js'
 import { useBlockReferences } from '../hooks/useBlockReferences.js'
 import { useListWindow } from '../hooks/useListWindow.js'
-import { linkTargetsOf, useDataVersion, useRowTravel, useShowBlocks } from '../contexts/DataVersion.js'
+import { linkTargetsOf, useDataVersion, useShowBlocks } from '../contexts/DataVersion.js'
+import { useRowTravel } from '../contexts/RowTravel.js'
 import { GRAPH_SETTLED_TOPIC } from '../services/data-version-bridge.js'
 import { READ_PAST_VIEW } from '../lib/row-window.js'
 import { RowWindow } from './outliner/RowWindow.js'
@@ -21,7 +22,6 @@ import { ClonedBlockEntry } from './ClonedBlockEntry.js'
 import { DisclosureToggle } from './DisclosureToggle.js'
 import { CollapsibleBody } from './CollapsibleBody.js'
 import { localDataService } from '../services/local-data-service.js'
-import { formatPropertyName } from '../lib/property-display.js'
 import { SPRING } from '../lib/motion.js'
 import { Button } from './buttons/Button.js'
 import { showToast } from '../lib/toast.js'
@@ -120,7 +120,7 @@ export function ReferencesSection({ blockId, currentParentId, onHoist, onNavigat
   const showUnlinked = (unlinkedMentions?.entries.length ?? 0) > 0
 
   if (
-    !hasMentions && !hasClones && !hasProperties && !hasUsedByTags && !hasExtendedBy &&
+    !hasMentions && !hasClones && !hasProperties && !hasUsedByTags && !hasHeldBy && !hasExtendedBy &&
     !hasClippings && !hasClippedFrom && !hasOtherClippings && !showUnlinked && !hasTagged
   ) {
     return null

@@ -21,9 +21,34 @@
 
 import type { Database } from 'better-sqlite3'
 import { statement } from '../db/statements.js'
-import { liveAmong } from './library-filing.js'
+import { liveAmong, reconcileSubtree } from './library-filing.js'
+import type { Ctx } from './context.js'
 import { present } from '@aleph/shared'
+import { unlinkedColumn, valueFromColumn, type GraftedTrash } from '@aleph/org'
 import { quoteIdent } from '../db/sql.js'
+
+/** An entry's records as a graft of the trash file reads them (docs/plans/restore-puts-links-back.md). */
+export type TrashRecords = Pick<GraftedTrash, 'unlinked' | 'from'>
+
+/**
+ * A seed of entries' trash rows from the trash file: each its time and its
+ * records, the columns built by the helpers a session's writers use, so the
+ * two match byte for byte. `replace`, for a reload, seeds over the index's.
+ */
+export function trashSeed(db: Database, records: TrashRecords, replace = false): (id: string, at: number) => void {
+  const seed = statement(db, `INSERT ${replace ? 'OR REPLACE ' : ''}INTO trash (block_id, trashed_at, unlinked, value_from) VALUES (?, ?, ?, ?)`)
+  return (id, at) => {
+    seed.run(id, at, unlinkedColumn(records.unlinked.get(id) ?? null), valueFromColumn(records.from.get(id) ?? null))
+  }
+}
+
+/** Whether two reads of the trash file give `id` different records. */
+export function recordsDiffer(a: TrashRecords, b: TrashRecords, id: string): boolean {
+  return (
+    unlinkedColumn(a.unlinked.get(id) ?? null) !== unlinkedColumn(b.unlinked.get(id) ?? null) ||
+    valueFromColumn(a.from.get(id) ?? null) !== valueFromColumn(b.from.get(id) ?? null)
+  )
+}
 
 /** Each connection's watch, told when a settle has run, so the session's doesn't run it again. */
 const watches = new WeakMap<Database, TrashHeldWatch>()
@@ -102,6 +127,29 @@ export function settleTrashHeld(db: Database): void {
   // What it wrote holds the entries as they stand: the session's settle
   // before the save has nothing left to do, until a write marks it again.
   watches.get(db)?.settled()
+}
+
+/** Whether the trash holds it with an entry above it (`root_id`), where an entry is the block trashed itself. */
+export function isHeldInTrash(db: Database, blockId: string): boolean {
+  return statement(db, 'SELECT 1 FROM trash WHERE block_id = ? AND root_id IS NOT NULL').get(blockId) !== undefined
+}
+
+/**
+ * After a pin taken off `blockId` or put back, or another place given to a
+ * node the trash holds: a pin is no place, so a node whose rows hang only
+ * under deleted rows goes with them once its pin goes, and comes back out
+ * once it is pinned again. When that changed, every node under it is filed
+ * again, as `trashBlock` and `restoreBlock` file a deleted row's (backlog
+ * #1811), so the index holds what a load of the files reads. A node with
+ * no row under a deleted row, and none held, asks nothing more.
+ */
+export function settleHeldNode(ctx: Ctx, blockId: string, wasHeld: boolean): void {
+  const nearTrash =
+    wasHeld ||
+    statement(ctx.db, 'SELECT 1 FROM placements WHERE block_id = ? AND parent_id IN (SELECT block_id FROM trash) LIMIT 1').get(blockId) !== undefined
+  if (!nearTrash) return
+  settleTrashHeld(ctx.db)
+  if (isHeldInTrash(ctx.db, blockId) !== wasHeld) reconcileSubtree(ctx, blockId)
 }
 
 /** The function the triggers call. */

@@ -3,9 +3,11 @@
 // and a relaunch reads it back.
 
 import { expect, test } from '@playwright/test'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
-import { propertyTexts } from '../test-support/org-text.js'
+import { propertyTexts, valueLinks } from '../test-support/org-text.js'
 import { madeAt } from '../test-support/org-headings.js'
 
 const STAMP = '[2026-10-09 Fri 09:00]'
@@ -195,6 +197,89 @@ test('the row under a value opens under the holder, then the value', async () =>
     await hit.click()
     await expect(page.locator('.hoist-title')).toHaveText(['religion'])
     await expect(page.locator('.breadcrumb-bar .crumb')).toHaveText(['Notebook', 'Sapiens', 'How we got here'])
+  } finally {
+    await ws.close()
+  }
+})
+
+// A value whose rows are all deleted, written over by a typed link (backlog
+// #70, the answer of 2026-12-23): leaving the cell sends the old value to the
+// Trash with its row, as a pick does, listed as the cell held it when it was
+// entered, and Cmd+Z puts it back in its field. Before, the old value was
+// held by nothing, the files wrote it nowhere, and Cmd+Z left the link. The
+// typing and the rebind are one step (backlog #1928): before, a second Cmd+Z
+// took back the typing alone, after the value was back already.
+const FILM = id(20)
+const DIRECTOR = id(21)
+const MET = id(22)
+const ROSA = id(23)
+const ONE_ROW =
+  heading(1, 'Root', '00000000-0000-0000-0000-000000000001') +
+  heading(2, 'Home', '00000000-0000-0000-0000-000000000008') +
+  heading(3, 'Harbour Lights', FILM, `:resumo: [[id:${DIRECTOR}][Ines Varga]]\n`) +
+  heading(4, 'Ines Varga', DIRECTOR, ':KIND: value\n') +
+  heading(5, 'met at the festival', MET) +
+  heading(3, 'Rosa Lind', ROSA) +
+  heading(2, 'Properties', '00000000-0000-0000-0000-000000000005') +
+  heading(3, 'resumo', RESUMO, ':TYPE: free\n:MULTI: false\n')
+
+const trashFile = (ws: Workspace) => {
+  try {
+    return readFileSync(join(ws.dir, '.aleph', 'trash.org'), 'utf8')
+  } catch {
+    return ''
+  }
+}
+
+test('a value whose rows are all deleted goes to the Trash with them when a link typed over it leaves the cell, and one Cmd+Z puts it back', async () => {
+  const ws = await launchWith(ONE_ROW)
+  try {
+    const { page } = ws
+    await gotoSection(page, 'Notebook')
+    await page.locator(`.outline-item-row[data-row-block-id="${FILM}"] .outline-item-bullet`).first().click()
+    const value = page.locator(`.property-field-values .outline-item-row[data-row-block-id="${DIRECTOR}"]`).first()
+    await expect(value).toBeVisible()
+    await value.locator('.outline-item-bullet').first().click()
+    const met = page.locator('.property-field-values .block-editor-input', { hasText: /^met at the festival$/ })
+    await expect(met).toBeVisible()
+    await met.click()
+    await page.keyboard.press('ControlOrMeta+Shift+Backspace')
+    await expect.poll(() => trashFile(ws)).toContain(MET)
+
+    // The value's text replaced by a link to Rosa Lind, then the cell left.
+    const cell = value.locator('.block-editor-input').first()
+    await cell.click()
+    await page.keyboard.press(lineEndKey)
+    for (const key of Array.from('Ines Varga', () => 'Backspace')) await page.keyboard.press(key)
+    await expect(cell).toHaveText('')
+    await page.keyboard.type('@Rosa')
+    const item = page.locator('.mention-autocomplete-item', { hasText: 'Rosa Lind' }).first()
+    await expect(item).toBeVisible()
+    await item.dispatchEvent('mousedown')
+    await page.locator('.hoist-title, .section-title').first().click()
+    await expect.poll(() => valueLinks(org(ws), FILM)).toBe(`:resumo: [[id:${ROSA}][Rosa Lind]]\n`)
+
+    // The Trash lists the old value as the cell held it, its row under it.
+    await expect.poll(() => trashFile(ws)).toContain(DIRECTOR)
+    await gotoSection(page, 'Trash')
+    const entries = page.locator('.trash-entry')
+    await expect(entries).toHaveCount(1)
+    const title = entries.locator('.block-editor-input').first()
+    await expect(title).toHaveText('Ines Varga')
+    await entries.locator('.outline-item-bullet').first().click()
+    await expect(entries.locator('.outline-item-children .block-editor-input')).toHaveText(['met at the festival'])
+
+    // Cmd+Z puts the value back in its field; its row stays in the Trash, an entry of its own.
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(page.locator('.trash-entry .block-editor-input', { hasText: /^Ines Varga$/ })).toHaveCount(0)
+    await expect(entries).toHaveCount(1)
+    await expect(title).toHaveText('met at the festival')
+    await expect.poll(() => valueLinks(org(ws), FILM)).toMatch(new RegExp(`^:resumo: \\[\\[id:${DIRECTOR}\\]`, 'u'))
+
+    // The typing went with it, so the next Cmd+Z takes back the step before, the row's delete.
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(entries).toHaveCount(0)
+    await expect.poll(() => valueLinks(org(ws), FILM)).toBe(`:resumo: [[id:${DIRECTOR}][Ines Varga]]\n`)
   } finally {
     await ws.close()
   }

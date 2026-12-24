@@ -134,7 +134,7 @@ describe("a node's kept holders", () => {
       it(`equal a whole read after every write of a ${STEPS}-step walk (seed ${seed.toString(16)}${late ? ', each sort answered late' : ''})`, async () => {
         const { ctx, whole, holders, step } = session(late)
         const random = seeded(seed + (late ? 1 : 0))
-        const { ops, at, pick } = walkOps(ctx, random)
+        const { ops, at, pick } = walkOps(ctx, random, { restores: false })
         ops.push(
           // A word typed in a node values name, its labels deferred to the
           // edit's end, and the edit ended (EA15b part 2).
@@ -225,6 +225,20 @@ describe('a kept list follows', () => {
       // A millisecond later at least, so the edit is the newest.
       await new Promise((resolve) => setTimeout(resolve, 5))
       updateBlock(r.ctx, WRITE, 'TODO Write the thing again', null)
+      r.step()
+      expect(r.holders.keptOf(TODO)).toEqual(readHolders(r.whole, TODO))
+      expect(present(present(r.holders.keptOf(TODO))[0]).holder).toBe(WRITE)
+    })
+
+    it(`a holder whose edited time alone moved comes first in its list${when}`, async () => {
+      // Backlog #1910: the write names the holder in `edited` and not in `blocks`; the order still follows the time.
+      const r = await after(late, TODO, (ctx) => {
+        const row = createBlock(ctx, 'Another task', null, HOME, positionAfterLast(db, HOME)).block.id
+        addPropertyValue(ctx, { id: fieldRowId(row, STATUS), blockId: row, propertyId: STATUS }, 'Todo', TODO)
+      })
+      const first = present(present(r.kept)[0]).holder
+      expect(first).not.toBe(WRITE)
+      db.prepare('UPDATE blocks SET updated_at = ? WHERE id = ?').run(Date.now() + 60_000, WRITE)
       r.step()
       expect(r.holders.keptOf(TODO)).toEqual(readHolders(r.whole, TODO))
       expect(present(present(r.holders.keptOf(TODO))[0]).holder).toBe(WRITE)

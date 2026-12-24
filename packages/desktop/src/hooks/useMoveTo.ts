@@ -1,5 +1,5 @@
 import { useCallback } from 'react'
-import { generateKeyBetween, type Placement } from '@aleph/shared'
+import { generateKeyBetween, type Placement, nowDate } from '@aleph/shared'
 import { useDataVersion } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
 import { recordMovePlacement } from '../services/history/index.js'
@@ -57,6 +57,6 @@ export function useBringBackOn(): (blockId: string, year: number, month: number,
 
 /** The days Bring back on… offers: today and every day after it, on this computer's clock. */
 export function fromToday(year: number, month: number, day: number): boolean {
-  const now = new Date()
+  const now = nowDate()
   return new Date(year, month - 1, day) >= new Date(now.getFullYear(), now.getMonth(), now.getDate())
 }

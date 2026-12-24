@@ -15,7 +15,8 @@ import { loadFiles } from './load-files.js'
 import { renderWorkspace } from './sync.js'
 import { renderTrash } from './trash-render.js'
 import { corpusText } from './test-support.js'
-import { addPropertyValue, getBlockProperties, hideBlockField } from '../services/block-properties.js'
+import { addPropertyValue, getBlockProperties } from '../services/block-properties.js'
+import { hideBlockField } from '../services/value-removal.js'
 import { addTagProperty } from '../services/tag-schema.js'
 import { addTag } from '../services/tag-edits.js'
 import { getBlockView, setBlockView } from '../services/views.js'
@@ -253,6 +254,87 @@ describe('a line naming a value’s node, typed under a row', () => {
     expect(bareValue.index).toEqual(labelledValue.index)
     expect(bareValue.index.values).toBe(2)
     expect(minted(bareValue.rendered)).toBe(minted(labelledValue.rendered))
+  })
+
+  const HOME = '00000000-0000-0000-0000-000000000008'
+  /** The anchor (a heading with two stars: Home, the Library) the heading holding `:ID: <at>` stands under. */
+  const anchorOf = (text: string, at: string): string | undefined => {
+    const lines = text.split('\n')
+    return lines
+      .slice(0, lines.indexOf(`:ID: ${at}`))
+      .reverse()
+      .find(l => l.startsWith('** '))
+      ?.slice(3)
+  }
+  /** A link line of `stars` stars naming `target` with `label`, alone on its line. */
+  const linkLine = (stars: number, target: string, label: string) => new RegExp(`^\\*{${stars}} \\[\\[id:${target}\\]\\[${label}\\]\\]$`, 'mu')
+  const rowsAt = (db: Database, parent: string) => db.prepare('SELECT block_id FROM placements WHERE parent_id = ? ORDER BY position').pluck().all(parent) as string[]
+  const placesAt = (db: Database, node: string) => db.prepare('SELECT parent_id FROM placements WHERE block_id = ? ORDER BY parent_id').pluck().all(node) as string[]
+  const blocksIn = (db: Database) => db.prepare('SELECT COUNT(*) FROM blocks').pluck().get() as number
+  /** The film with `line` after the typed value's row, the kitchen scene: one of the value's rows, or a second value. */
+  const afterTheScene = (line: string) => film('').replace(h(7, 'the kitchen scene', UNDER), h(7, 'the kitchen scene', UNDER) + line)
+
+  it('a reference line with no label naming a value’s node loads as the labelled one, a reference place of the node (backlog #92)', () => {
+    const bare = loaded(film(`**** [[ref:${TYPED}]]\n`))
+    const labelled = loaded(film(`**** [[ref:${TYPED}][A slow first act]]\n`))
+    expect(bare.index).toEqual(labelled.index)
+    expect(bare.index.underList).toEqual([[TYPED, 'A slow first act']])
+    expect(minted(bare.rendered)).toBe(minted(labelled.rendered))
+    const reference = withIndex(film(`**** [[ref:${TYPED}]]\n`), db => db.prepare('SELECT is_reference FROM placements WHERE block_id = ? AND parent_id = ?').pluck().get(TYPED, LIST))
+    expect(reference).toBe(1)
+  })
+
+  it('the save writes the value’s node once, in the Library with its row, and its link line under the row and in its holder’s outline (backlog #92)', () => {
+    expect(anchorOf(film(''), TYPED)).toBe('Home')
+    const { rendered } = loaded(film(`**** [[id:${TYPED}]]\n`))
+    expect([...rendered.matchAll(new RegExp(`^:ID: ${TYPED}$`, 'gmu'))]).toHaveLength(1)
+    expect(anchorOf(rendered, TYPED)).toBe('Library')
+    expect(anchorOf(rendered, UNDER)).toBe('Library')
+    expect(rendered).toMatch(linkLine(4, TYPED, 'A slow first act'))
+    expect(rendered).toMatch(linkLine(6, TYPED, 'A slow first act'))
+  })
+
+  it('a line among a value’s rows places its node under the value, with no label as with one (backlog #92)', () => {
+    const read = (text: string) => withIndex(text, db => ({ under: rowsAt(db, TYPED), list: placesAt(db, LIST), blocks: blocksIn(db), rendered: renderWorkspace(db).text }))
+    const bare = read(afterTheScene(`******* [[id:${LIST}]]\n`))
+    const labelled = read(afterTheScene(`******* [[id:${LIST}][A list]]\n`))
+    expect(bare.under).toEqual([UNDER, LIST])
+    expect(bare.list).toContain(TYPED)
+    expect(bare.list).toContain(HOME)
+    expect(bare.blocks).toBe(read(film('')).blocks)
+    expect({ ...bare, rendered: minted(bare.rendered) }).toEqual({ ...labelled, rendered: minted(labelled.rendered) })
+    expect(bare.rendered).toMatch(linkLine(7, LIST, 'A list'))
+    const again = read(bare.rendered)
+    expect({ ...again, blocks: 0 }).toEqual({ ...bare, blocks: 0 })
+  })
+
+  it('a value line with a row under it, which only a hand edit writes, loads as a node of its own holding the line, its row under it (backlog #92)', () => {
+    const read = (source: string) =>
+      withIndex(source, db => {
+        const values = db
+          .prepare('SELECT v.ref_block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE bp.block_id = ? AND bp.property_id = ? ORDER BY v.position')
+          .pluck()
+          .all(FILM, SUMMARY) as string[]
+        const held = present(values[1])
+        return {
+          values: values.length,
+          first: values[0],
+          held,
+          text: db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(held),
+          rows: db.prepare('SELECT b.content FROM placements p JOIN blocks b ON b.id = p.block_id WHERE p.parent_id = ? ORDER BY p.position').pluck().all(held),
+          list: placesAt(db, LIST),
+          rendered: renderWorkspace(db).text,
+        }
+      })
+    const first = read(afterTheScene(`****** [[id:${LIST}][A list]]\n******* a row under the line\n`))
+    expect(first.values).toBe(2)
+    expect(first.first).toBe(TYPED)
+    expect(first.held).not.toBe(LIST)
+    expect(first.text).toBe(`[[id:${LIST}][A list]]`)
+    expect(first.rows).toEqual(['a row under the line'])
+    expect(first.list).toEqual([HOME])
+    expect(first.rendered).toContain(`:ID: ${first.held}\n`)
+    expect(read(first.rendered)).toEqual(first)
   })
 })
 

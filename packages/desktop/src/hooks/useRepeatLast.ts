@@ -71,7 +71,7 @@ export function useRepeatLast(containerRef: React.RefObject<HTMLDivElement>): vo
   })
 }
 
-async function repeatLast(model: RowsModel, selected: ReadonlySet<string>, clear: () => void, bump: () => void): Promise<void> {
+async function repeatLast(model: RowsModel, selected: ReadonlySet<string>, clear: (end: 'acted') => void, bump: () => void): Promise<void> {
   const action = lastAction()
   const caret = model.rowAt(document.activeElement)
   const many = selected.size >= 2
@@ -88,7 +88,7 @@ async function repeatLast(model: RowsModel, selected: ReadonlySet<string>, clear
   if (changed === null) forgetLastAction()
   else if (changed > 0) {
     bump()
-    if (many && action.kind === 'move-to') clear()
+    if (many && action.kind === 'move-to') clear('acted')
   }
   if (changed === null || changed === 0) bell()
 }

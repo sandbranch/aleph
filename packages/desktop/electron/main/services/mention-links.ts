@@ -3,9 +3,9 @@
 // (docs/plans/split-blocks.md, seam 4).
 
 import { pluckGet, rawAll } from './sql-rows.js'
-import { newBlockId, formatOrgLink, blankLinkSpans, searchWords, wordsAt, type BlockWithPlacement, type Block, present } from '@aleph/shared'
+import { newBlockId, formatOrgLink, blankLinkSpans, searchWords, wordsAt, type BlockWithPlacement, type Block, present, now as clockNow } from '@aleph/shared'
 import { nodeNames } from './node-names.js'
-import { nowMs, AppError, blockOfColumns, type Ctx } from './context.js'
+import { AppError, blockOfColumns, type Ctx } from './context.js'
 import { resolveCanonicalTarget } from './canonical.js'
 import { fileInLibrary } from './library-filing.js'
 
@@ -16,7 +16,7 @@ import { fileInLibrary } from './library-filing.js'
  */
 export function createLinkTarget(ctx: Ctx, content: string): BlockWithPlacement {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const id = newBlockId(now)
   db.prepare('INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)').run(id, content, now, now)
   const placement = fileInLibrary(db, id)
@@ -42,7 +42,7 @@ export function createLinkTarget(ctx: Ctx, content: string): BlockWithPlacement 
  */
 export function linkUnlinkedMention(ctx: Ctx, sourceBlockId: string, targetBlockId: string): Block {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
 
   const content = pluckGet<string>(db, 'SELECT content FROM blocks WHERE id = ?', sourceBlockId)
   if (content === undefined) {

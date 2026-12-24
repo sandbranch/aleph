@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState } from 'react'
+import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { PortaledAutocomplete } from '../AutocompletePopups.js'
 import { useDismiss } from '../../hooks/useDismiss.js'
@@ -6,6 +6,7 @@ import { useFocusWhenPlaced } from '../../hooks/useFocusWhenPlaced.js'
 import { Icon } from '../Icon.js'
 import { TextInput } from '../buttons/TextInput.js'
 import { NEAR_LABEL, firstActive } from '../../lib/near-rows.js'
+import { pointerMoved } from '../../lib/pointer-moved.js'
 import { EmptyState } from '../EmptyState.js'
 
 export interface PickerItem {
@@ -93,7 +94,20 @@ export function PickerPopover({
 
   useDismiss(surfaceRef, onClose, { trigger })
 
-  useFocusWhenPlaced(inputRef)
+  // The popover is as tall as its rows, up to its cap (#1938), and holds the
+  // tallest it has been while it is open: typing narrows the list and must
+  // not move the field (#1619). The floor is the surface's `min-height`,
+  // measured against the height its rows alone give it.
+  const floorRef = useRef(0)
+  useLayoutEffect(() => {
+    const surface = surfaceRef.current
+    if (!surface || items === null) return
+    surface.style.minHeight = ''
+    floorRef.current = Math.max(floorRef.current, surface.offsetHeight)
+    surface.style.minHeight = `${floorRef.current}px`
+  }, [items])
+
+  const focusSearch = useFocusWhenPlaced(inputRef)
 
   // Keep the keyboard's row in view as it moves through a long list.
   useEffect(() => {
@@ -118,7 +132,12 @@ export function PickerPopover({
   }
 
   return (
-    <PortaledAutocomplete className="picker-popover" anchorEl={anchorEl} surfaceRef={surfaceRef}>
+    <PortaledAutocomplete
+      className={items === null ? 'picker-popover is-loading' : 'picker-popover'}
+      anchorEl={anchorEl}
+      surfaceRef={surfaceRef}
+      onPlaced={focusSearch}
+    >
       <div ref={bodyRef} className="picker-body">
         <TextInput
           ref={inputRef}
@@ -153,8 +172,11 @@ export function PickerPopover({
                   className={`picker-item${index === active ? ' is-active' : ''}${selected ? ' is-selected' : ''}${item.muted ? ' is-muted' : ''}`}
                   title={item.title}
                   aria-selected={selected}
-                  onMouseEnter={() => {
-                    setActive(index)
+                  // The pointer highlights a row by moving over it. A row drawn under
+                  // a resting pointer gets a mouseenter and a synthetic move, and
+                  // must not take the highlight from the top match (#1846).
+                  onMouseMove={(e) => {
+                    if (pointerMoved(e)) setActive(index)
                   }}
                   onMouseDown={(e) => {
                     // Keep focus in the search box, so a toggling picker can

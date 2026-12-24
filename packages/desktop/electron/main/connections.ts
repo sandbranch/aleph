@@ -9,6 +9,11 @@
 // The MCP's command passes each call to this process over a socket in app
 // data, one JSON line a call, with the token Settings shows; the API takes
 // the same token as a bearer. With no workspace open, a call says so.
+//
+// Claude Desktop is set up from here too (docs/plans/claude-desktop-setup.md):
+// Aleph writes its entry in Claude's settings file at your word, mends its own
+// entry at launch and after a new token, and tells "connected" from the last
+// call each app made since Aleph opened, kept in memory.
 
 import { createServer as createSocketServer, type Server } from 'node:net'
 import { createServer as createHttpServer, type Server as HttpServer } from 'node:http'
@@ -16,11 +21,25 @@ import { randomBytes } from 'node:crypto'
 import { existsSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { WebContents } from 'electron'
-import type { ConnectionsState } from '@aleph/shared'
+import type { ClaudeDesktop, ClaudeDesktopState, ConnectionsState } from '@aleph/shared'
 import type { Ctx } from './services/context.js'
 import type { PreferenceStore } from './preferences.js'
 import { GUIDE, TOOLS, runTool, type ToolAnswer } from './services/connection-tools.js'
+import {
+  CLAUDE_APP,
+  CONFIG_FILE,
+  entryName,
+  findEntry,
+  mcpEntry,
+  mendEntry,
+  removeEntry,
+  setUpEntry,
+  type Found,
+  type McpEntry,
+  type Written,
+} from './services/claude-desktop.js'
 import { present } from '@aleph/shared'
+import { now } from '@aleph/shared/clock'
 
 /** The socket the MCP's command speaks to, and the tools and the guide it gives while Aleph is closed. */
 export const SOCKET_FILE = 'connections.sock'
@@ -48,6 +67,10 @@ export interface ConnectionsDeps {
   /** The binary and the command's script, for the lines Settings shows. */
   exePath: string
   scriptPath: string
+  /** Claude Desktop's settings folder on this computer (`claudeDesktopFolder`, platform.ts); null or absent where Aleph doesn't look for it. */
+  claudeDesktopFolder?: string | null
+  /** The name Aleph runs under, which names a new entry in Claude Desktop's settings (`entryName`). */
+  appName?: string
 }
 
 export class Connections {
@@ -55,6 +78,10 @@ export class Connections {
   private http: HttpServer | null = null
   /** The API is on, and another app on this Mac holds its port. */
   private apiBlocked = false
+  /** The last call from each app since Aleph opened, by the name its command gives it. */
+  private readonly heard = new Map<string, number>()
+  /** When Aleph last wrote its entry in Claude Desktop's settings, since it opened. */
+  private claudeWrittenAt: number | null = null
 
   constructor(private readonly deps: ConnectionsDeps) {}
 
@@ -62,24 +89,106 @@ export class Connections {
     return join(this.deps.appDataDir, SOCKET_FILE)
   }
 
+  /** What an MCP app runs to reach this Aleph, with the token now. */
+  private ownEntry(): McpEntry {
+    return mcpEntry(this.deps.exePath, this.deps.scriptPath, this.socketPath, this.deps.preferences.get().connections.token ?? '')
+  }
+
   /** What Settings › Connections shows. */
   state(): ConnectionsState {
+    return this.stateWith(null)
+  }
+
+  /** What Settings › Connections shows, with how the write it answers failed. */
+  private stateWith(failed: ClaudeDesktop['failed']): ConnectionsState {
     const prefs = this.deps.preferences.get().connections
     const token = prefs.token ?? ''
-    const mcpConfig = JSON.stringify(
-      {
-        mcpServers: {
-          aleph: {
-            command: this.deps.exePath,
-            args: [this.deps.scriptPath],
-            env: { ELECTRON_RUN_AS_NODE: '1', ALEPH_SOCKET: this.socketPath, ALEPH_TOKEN: token },
-          },
-        },
-      },
-      null,
-      2,
-    )
-    return { mcp: prefs.mcp, api: prefs.api, apiBlocked: prefs.api && this.apiBlocked, token, apiUrl: `http://127.0.0.1:${apiPort()}`, mcpConfig }
+    const mcpConfig = JSON.stringify({ mcpServers: { aleph: this.ownEntry() } }, null, 2)
+    const claudeDesktop = this.claudeDesktop(failed)
+    return {
+      mcp: prefs.mcp,
+      api: prefs.api,
+      apiBlocked: prefs.api && this.apiBlocked,
+      token,
+      apiUrl: `http://127.0.0.1:${apiPort()}`,
+      mcpConfig,
+      claudeDesktop,
+    }
+  }
+
+  /** Claude Desktop's settings folder, when it is on this computer. */
+  private claudeFolder(): string | null {
+    const folder = this.deps.claudeDesktopFolder ?? null
+    return folder !== null && existsSync(folder) ? folder : null
+  }
+
+  /** Claude Desktop's settings file, for Show in Finder; null where Claude Desktop isn't on this computer. */
+  claudeDesktopFile(): string | null {
+    const folder = this.claudeFolder()
+    return folder === null ? null : join(folder, CONFIG_FILE)
+  }
+
+  /** The name Aleph last wrote its entry under in Claude Desktop's settings, kept until Remove. */
+  private remembered(): string | null {
+    return this.deps.preferences.get().connections.claudeDesktopEntry ?? null
+  }
+
+  private remember(key: string | null): void {
+    this.deps.preferences.set({ connections: { ...this.deps.preferences.get().connections, claudeDesktopEntry: key } })
+  }
+
+  private claudeDesktop(failed: ClaudeDesktop['failed']): ClaudeDesktop | null {
+    const folder = this.claudeFolder()
+    if (folder === null) return null
+    return { state: this.claudeState(findEntry(folder, this.ownEntry(), this.remembered())), failed }
+  }
+
+  private claudeState(found: Found): ClaudeDesktopState {
+    if (found.kind === 'unreadable') return { kind: 'unreadable', problem: found.problem }
+    if (found.kind === 'none') return this.remembered() === null ? { kind: 'not-set-up' } : { kind: 'taken-out' }
+    if (found.kind === 'stale') return { kind: 'out-of-date' }
+    const at = this.heard.get(CLAUDE_APP)
+    const written = this.claudeWrittenAt
+    if (at !== undefined && (written === null || at >= written)) return { kind: 'connected', at }
+    return written === null ? { kind: 'set-up' } : { kind: 'waiting' }
+  }
+
+  /** A write to Claude Desktop's settings, done: the name it wrote under kept, and the state it leaves. */
+  private claudeWrote(written: Written): ConnectionsState {
+    if (written.ok && written.key !== null) {
+      this.remember(written.key)
+      this.claudeWrittenAt = now()
+    }
+    return this.stateWith(written.ok || written.problem === 'not-json' || written.problem === 'not-settings' ? null : written.problem)
+  }
+
+  /** Adds this Aleph to Claude Desktop's settings, or updates its entry there (Set up, Update, Set up again). */
+  setUpClaudeDesktop(): ConnectionsState {
+    const folder = this.claudeFolder()
+    if (folder === null || this.deps.preferences.get().connections.token === null) return this.state()
+    return this.claudeWrote(setUpEntry(folder, this.ownEntry(), entryName(this.deps.appName ?? 'Aleph'), this.remembered()))
+  }
+
+  /** Takes this Aleph out of Claude Desktop's settings (Remove). */
+  removeFromClaudeDesktop(): ConnectionsState {
+    const folder = this.claudeFolder()
+    if (folder === null) return this.state()
+    const written = removeEntry(folder, this.ownEntry(), this.remembered())
+    if (!written.ok) return this.claudeWrote(written)
+    this.remember(null)
+    this.claudeWrittenAt = null
+    return this.state()
+  }
+
+  /**
+   * Rewrites this Aleph's own entry in Claude Desktop's settings when it is out
+   * of date (your answer of 2026-12-24): at launch, and after a new token. An
+   * entry that is missing stays missing: you, Claude or a policy took it out.
+   */
+  mendClaudeDesktop(): void {
+    const folder = this.claudeFolder()
+    if (folder === null || this.deps.preferences.get().connections.token === null) return
+    this.claudeWrote(mendEntry(folder, this.ownEntry(), this.remembered()))
   }
 
   /** Turns the connections on or off as asked, a token made at the first. */
@@ -92,10 +201,11 @@ export class Connections {
     return this.state()
   }
 
-  /** A new token: every app set up with the old one has to take the new. */
+  /** A new token: every app set up with the old one has to take the new, and Claude Desktop's entry takes it at once. */
   newToken(): ConnectionsState {
     const prefs = this.deps.preferences.get().connections
     this.deps.preferences.set({ connections: { ...prefs, token: randomBytes(24).toString('hex') } })
+    this.mendClaudeDesktop()
     return this.state()
   }
 
@@ -158,9 +268,11 @@ export class Connections {
       const msg = JSON.parse(line) as { id?: unknown; token?: unknown; app?: unknown; method?: unknown; tool?: unknown; args?: unknown }
       id = msg.id ?? null
       if (!this.allowed(msg.token)) return JSON.stringify({ id, error: "The token isn't Aleph's: copy it again from Settings › Connections." })
+      const app = typeof msg.app === 'string' && msg.app.trim() !== '' ? msg.app.trim() : 'An app'
+      // Claude asks for the guide and the tools as it starts: a call of any kind says it reached Aleph.
+      this.heard.set(app, now())
       if (msg.method === 'list') return JSON.stringify({ id, result: TOOLS })
       if (msg.method === 'guide') return JSON.stringify({ id, result: GUIDE })
-      const app = typeof msg.app === 'string' && msg.app.trim() !== '' ? msg.app.trim() : 'An app'
       const answer = await this.call(app, typeof msg.tool === 'string' ? msg.tool : '', (msg.args ?? {}) as Record<string, unknown>)
       return JSON.stringify({ id, result: answer.text })
     } catch (err) {

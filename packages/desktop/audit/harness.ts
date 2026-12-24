@@ -21,6 +21,7 @@ import { _electron as electron, type CDPSession, type ElectronApplication, type 
 import { present, type AuditMain, type AuditRenderer } from '@aleph/shared'
 import { quitApp } from '../test-support/quit-app.js'
 import { modelIn } from './model.js'
+import { BUNDLE_SCOPE, SERVICES_LINE, bundleWait, type BundleClock } from './bundle-clock.js'
 
 /**
  * The packaged app: `AUDIT_APP`, or the one `pnpm package` builds. A build
@@ -42,6 +43,14 @@ export const QUIET_MS = 1500
 export const SETTLE_MS = 25_000
 /** The scopes that mean a gesture saved: a write's save, or the phone's captures filed. */
 const SAVES = ['org-save', 'captures']
+
+/**
+ * The span a gesture's window is held clear of History's bundle for
+ * (`bundle-clock.ts`): its wait for quiet, two minutes at most, and its
+ * `after`. Longer waits (a tag deleted) would hold the run for minutes at
+ * each bundle; one that lands inside all the same is said in the run's output.
+ */
+const CLEAR_MS = 120_000 + SETTLE_MS + 15_000
 
 /** Memory at a gesture's end, MB. */
 export interface Memory {
@@ -173,15 +182,23 @@ const OPEN_MS = Number(process.env['AUDIT_OPEN_MINUTES'] ?? 10) * 60_000
 const INDEX_MS = Number(process.env['AUDIT_INDEX_MINUTES'] ?? 30) * 60_000
 
 /** `tag` names a second session's lines, and `env` adds to its environment (EA15). */
-async function launch(userData: string, log: string[], tag = '', env: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page }> {
+async function launch(userData: string, log: string[], tag = '', env: Record<string, string> = {}): Promise<{ app: ElectronApplication; page: Page; bundles: BundleClock }> {
   // A run that doesn't wait for the semantic index measures a build without its model (E108, `./model.ts`).
   const models = INDEX_MS === 0 && existsSync(APP) ? modelIn(APP) : null
   if (models !== null) throw new Error(`AUDIT_INDEX_MINUTES=0, and the build holds the model (${models}): move it out of the bundle, so search by meaning stays off`)
+  const bundles: BundleClock = { from: Date.now(), to: Number.NaN }
   const app = await electron.launch({
     executablePath: APP,
     // The mock keychain: an unsigned test build asks the login keychain for Chromium's "Safe Storage" key at every start.
     args: [`--user-data-dir=${userData}`, '--use-mock-keychain'],
-    env: { ...process.env, ALEPH_BACKGROUND: '1', ALEPH_AUDIT: '1', ...env } as Record<string, string>,
+    // A Claude folder that doesn't exist, as every e2e launch gets: an audit never reads the real Claude Desktop settings.
+    env: {
+      ...process.env,
+      ALEPH_BACKGROUND: '1',
+      ALEPH_AUDIT: '1',
+      ALEPH_CLAUDE_DESKTOP_DIR: join(tmpdir(), 'aleph-audit-no-claude-desktop'),
+      ...env,
+    } as Record<string, string>,
     timeout: OPEN_MS,
   })
   const now = () => `${new Date().toISOString().slice(11, 23)}${tag === '' ? '' : ` ${tag}`}`
@@ -190,6 +207,10 @@ async function launch(userData: string, log: string[], tag = '', env: Record<str
   const keep = (chunk: Buffer) => {
     for (const line of chunk.toString().split('\n')) {
       if (!LOGGED.test(line)) continue
+      if (SERVICES_LINE.test(line)) {
+        bundles.from = Date.now()
+        bundles.to = bundles.from
+      }
       log.push(`${now()} ${line}`)
       console.log(`${now()} ${line}`)
     }
@@ -201,7 +222,8 @@ async function launch(userData: string, log: string[], tag = '', env: Record<str
   page.on('crash', () => { console.log(`${now()} [probe] the window crashed`) })
   page.on('close', () => { console.log(`${now()} [probe] the window closed`) })
   await page.waitForSelector('.sidebar-item-label', { timeout: OPEN_MS })
-  return { app, page }
+  if (Number.isNaN(bundles.to)) bundles.to = Date.now()
+  return { app, page, bundles }
 }
 
 /**
@@ -372,6 +394,8 @@ interface Running {
   page: Page
   cdp: CDPSession
   userData: string
+  /** When its History timer started (`launch`). */
+  bundles: BundleClock
 }
 
 /** The waits and measures of one running app, which a relaunch replaces (`now`). */
@@ -424,7 +448,26 @@ function meters(now: () => Running, run: Run) {
   const settle = async (gesture: string, cpuBefore: Cpu): Promise<void> => {
     const start = Date.now()
     const { busy, timedOut } = await waitQuiet(SETTLE_MS, 300_000, start)
-    await record(gesture, { acted: 0, busy, timedOut, cpuBefore })
+    sayBundle(await record(gesture, { acted: 0, busy, timedOut, cpuBefore }))
+  }
+
+  /**
+   * Before a gesture's window opens: when History's next half-hourly bundle
+   * could fall inside the next `ahead` ms, wait until it has run and both
+   * processes are quiet again, so it lands in no gesture (backlog #1911).
+   */
+  const clearOfBundle = async (ahead: number, gesture: string): Promise<void> => {
+    const at = Date.now()
+    const until = bundleWait(now().bundles, at, ahead)
+    if (until === null) return
+    await new Promise(r => setTimeout(r, Math.max(0, until + 1000 - Date.now())))
+    await waitQuiet(QUIET_MS * 2, 300_000, Date.now())
+    console.log(`[probe] waited ${String(Math.round((Date.now() - at) / 1000))} s for History's half-hourly bundle before "${gesture}"`)
+  }
+
+  /** A line in the run's output when the bundle ran inside a gesture's window all the same. */
+  const sayBundle = (m: Measured): void => {
+    if (BUNDLE_SCOPE in m.main.scopes) console.log(`[probe] History's half-hourly bundle ran inside "${m.gesture}"`)
   }
 
   /** The semantic index's first build, which a workspace in use has behind it. */
@@ -465,7 +508,7 @@ function meters(now: () => Running, run: Run) {
     await settle(`${gesture}, after`, cpu)
   }
 
-  return { waitQuiet, record, settle, measureOpen }
+  return { waitQuiet, record, settle, measureOpen, clearOfBundle, sayBundle }
 }
 
 /**
@@ -521,6 +564,7 @@ export async function openSession(label: string, source = sourceFolder(), opts: 
     },
     run,
     async measure(gesture, act, opts = {}) {
+      await meter.clearOfBundle(CLEAR_MS, gesture)
       const { app, page, cdp } = running
       if (opts.profile === true) {
         await cdp.send('Profiler.enable')
@@ -534,6 +578,7 @@ export async function openSession(label: string, source = sourceFolder(), opts: 
       const acted = Date.now() - start
       const { busy, timedOut } = await meter.waitQuiet(opts.quiet ?? QUIET_MS, opts.max ?? 60_000, start)
       const m = await meter.record(gesture, { acted, busy, timedOut, cpuBefore: before })
+      meter.sayBundle(m)
       if (opts.profile === true) {
         const { profile } = (await cdp.send('Profiler.stop')) as unknown as { profile: CpuProfile }
         await cdp.send('Profiler.disable')
@@ -549,6 +594,7 @@ export async function openSession(label: string, source = sourceFolder(), opts: 
       running.app = next.app
       running.page = next.page
       running.cdp = await next.page.context().newCDPSession(next.page)
+      running.bundles = next.bundles
     },
     async quiet() {
       await meter.waitQuiet(SETTLE_MS, 300_000, Date.now())
@@ -560,6 +606,7 @@ export async function openSession(label: string, source = sourceFolder(), opts: 
       running.app = next.app
       running.page = next.page
       running.cdp = await next.page.context().newCDPSession(next.page)
+      running.bundles = next.bundles
       await meter.measureOpen('open, index kept', relaunched)
     },
     async joinPeer(opts: NonNullable<Parameters<Session['joinPeer']>[0]> = {}) {

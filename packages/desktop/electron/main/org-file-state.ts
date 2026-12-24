@@ -24,7 +24,7 @@ import { createHash, webcrypto } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ANCHOR_IDS } from '@aleph/org'
-import { hostTimeZone, present } from '@aleph/shared'
+import { hostTimeZone, present, now as clockNow } from '@aleph/shared'
 import { statement } from './db/statements.js'
 
 export interface OrgFileState {
@@ -140,8 +140,7 @@ export function folderHash(records: ReadonlyMap<string, { blob: string }>): stri
 }
 
 export function readOrgFileState(db: Database): OrgFileState | null {
-  const row = db
-    .prepare('SELECT sha256, size, written_at, dirty, build FROM org_file_state WHERE id = 1')
+  const row = statement(db, 'SELECT sha256, size, written_at, dirty, build FROM org_file_state WHERE id = 1')
     .get() as { sha256: string; size: number; written_at: number; dirty: number; build: string } | undefined
   if (row === undefined) return null
   return { sha256: row.sha256, size: row.size, writtenAt: row.written_at, dirty: row.dirty !== 0, loadVersion: row.build }
@@ -158,12 +157,12 @@ export function readIndexZone(db: Database): string {
 
 /** Record the zone a load read the files' times in. */
 export function recordIndexZone(db: Database, zone: string): void {
-  db.prepare('INSERT INTO index_zone (id, zone) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET zone = excluded.zone').run(zone)
+  statement(db, 'INSERT INTO index_zone (id, zone) VALUES (1, ?) ON CONFLICT(id) DO UPDATE SET zone = excluded.zone').run(zone)
 }
 
 /** Each file the last writes put in the folder, by its path inside it. */
 export function readOrgFileRecords(db: Database): Map<string, OrgFileRecord> {
-  const rows = db.prepare('SELECT path, blob, size, mtime_ms FROM org_files').all() as Array<{
+  const rows = statement(db, 'SELECT path, blob, size, mtime_ms FROM org_files').all() as Array<{
     path: string
     blob: string
     size: number
@@ -189,20 +188,22 @@ export function recordOrgFiles(
   gone: Iterable<string>,
   unwritten: Unwritten,
   loadVersion: string,
-  now: number = Date.now(),
+  now: number = clockNow(),
   clean = true,
 ): void {
   db.transaction(() => {
-    const record = db.prepare(
+    const record = statement(
+      db,
       'INSERT INTO org_files (path, blob, size, mtime_ms) VALUES (?, ?, ?, ?) ' +
         'ON CONFLICT(path) DO UPDATE SET blob = excluded.blob, size = excluded.size, mtime_ms = excluded.mtime_ms',
     )
     for (const [path, r] of wrote) record.run(path, r.blob, r.size, r.mtimeMs)
-    const forget = db.prepare('DELETE FROM org_files WHERE path = ?')
+    const forget = statement(db, 'DELETE FROM org_files WHERE path = ?')
     for (const path of gone) forget.run(path)
     const all = readOrgFileRecords(db)
     const size = [...all.values()].reduce((sum, r) => sum + r.size, 0)
-    db.prepare(
+    statement(
+      db,
       'INSERT INTO org_file_state (id, sha256, size, written_at, dirty, build) VALUES (1, ?, ?, ?, ?, ?) ' +
         'ON CONFLICT(id) DO UPDATE SET sha256 = excluded.sha256, size = excluded.size, ' +
         'written_at = excluded.written_at, dirty = excluded.dirty, build = excluded.build',
@@ -213,12 +214,12 @@ export function recordOrgFiles(
 
 /** What the files leave out, recorded (`org_unwritten`): whole, or for the blocks a save asked about again. */
 export function recordUnwritten(db: Database, unwritten: Unwritten): void {
-  const insert = db.prepare('INSERT OR IGNORE INTO org_unwritten (block_id) VALUES (?)')
+  const insert = statement(db, 'INSERT OR IGNORE INTO org_unwritten (block_id) VALUES (?)')
   if ('all' in unwritten) {
-    db.prepare('DELETE FROM org_unwritten').run()
+    statement(db, 'DELETE FROM org_unwritten').run()
     for (const id of unwritten.all) insert.run(id)
   } else {
-    db.prepare('DELETE FROM org_unwritten WHERE block_id IN (SELECT value FROM json_each(?))').run(JSON.stringify(unwritten.asked))
+    statement(db, 'DELETE FROM org_unwritten WHERE block_id IN (SELECT value FROM json_each(?))').run(JSON.stringify(unwritten.asked))
     for (const id of unwritten.left) insert.run(id)
   }
 }
@@ -237,12 +238,13 @@ export type Unwritten = { all: readonly string[] } | { asked: readonly string[];
  */
 export function recordFound(db: Database, found: ReadonlyMap<string, OrgFileRecord>, gone: Iterable<string>): void {
   db.transaction(() => {
-    const record = db.prepare(
+    const record = statement(
+      db,
       'INSERT INTO org_files (path, blob, size, mtime_ms) VALUES (?, ?, ?, ?) ' +
         'ON CONFLICT(path) DO UPDATE SET blob = excluded.blob, size = excluded.size, mtime_ms = excluded.mtime_ms',
     )
     for (const [path, r] of found) record.run(path, r.blob, r.size, r.mtimeMs)
-    const forget = db.prepare('DELETE FROM org_files WHERE path = ?')
+    const forget = statement(db, 'DELETE FROM org_files WHERE path = ?')
     for (const path of gone) forget.run(path)
   })()
 }
@@ -257,16 +259,16 @@ export function recordFound(db: Database, found: ReadonlyMap<string, OrgFileReco
  */
 export function recordAhead(db: Database, paths: Iterable<string>, unwritten: Unwritten, clean = true): void {
   db.transaction(() => {
-    const insert = db.prepare('INSERT OR IGNORE INTO org_files_ahead (path) VALUES (?)')
+    const insert = statement(db, 'INSERT OR IGNORE INTO org_files_ahead (path) VALUES (?)')
     for (const path of paths) insert.run(path)
-    if (clean) db.prepare('UPDATE org_file_state SET dirty = 0 WHERE id = 1').run()
+    if (clean) statement(db, 'UPDATE org_file_state SET dirty = 0 WHERE id = 1').run()
     recordUnwritten(db, unwritten)
   })()
 }
 
 /** Whether the index holds files back: edits the folder's files lack, which its document holds. */
 export function holdsBack(db: Database): boolean {
-  return db.prepare('SELECT 1 FROM org_files_ahead LIMIT 1').pluck().get() !== undefined
+  return statement(db, 'SELECT 1 FROM org_files_ahead LIMIT 1', { pluck: true }).get() !== undefined
 }
 
 /**
@@ -287,12 +289,12 @@ export function holdBack(db: Database, paths: Iterable<string>): string[] {
 /** The files held back, taken: the writer renders them at its next save. With `only`, those of them alone. */
 export function takeAhead(db: Database, only?: readonly string[]): string[] {
   return db.transaction(() => {
-    const paths = db.prepare('SELECT path FROM org_files_ahead ORDER BY path').pluck().all() as string[]
+    const paths = statement(db, 'SELECT path FROM org_files_ahead ORDER BY path', { pluck: true }).all() as string[]
     if (only === undefined) {
-      db.prepare('DELETE FROM org_files_ahead').run()
+      statement(db, 'DELETE FROM org_files_ahead').run()
       return paths
     }
-    const forget = db.prepare('DELETE FROM org_files_ahead WHERE path = ?')
+    const forget = statement(db, 'DELETE FROM org_files_ahead WHERE path = ?')
     const taken = paths.filter((path) => only.includes(path))
     for (const path of taken) forget.run(path)
     return taken
@@ -309,7 +311,7 @@ export function forgetOrgFiles(db: Database): void {
 
 /** The index has changed since the file was last written. */
 export function markIndexDirty(db: Database): void {
-  db.prepare('UPDATE org_file_state SET dirty = 1 WHERE id = 1').run()
+  statement(db, 'UPDATE org_file_state SET dirty = 1 WHERE id = 1').run()
 }
 
 /** The blocks the last write left out that still hold rows. */
@@ -344,26 +346,26 @@ export function isAnchor(id: string): boolean {
  * gives a block the file only links to.
  */
 export function holdsRows(db: Database): (id: string) => boolean {
-  const holds = db
-    .prepare(
-      'SELECT EXISTS (SELECT 1 FROM placements WHERE block_id = @id OR parent_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM block_tags WHERE block_id = @id AND implied = 0) ' +
-        'OR EXISTS (SELECT 1 FROM block_properties WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM block_hidden_fields WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM block_template_declines WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM block_search_queries WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM block_trails WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM block_views WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM property_definitions WHERE id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM tag_colors WHERE tag_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM tag_extends WHERE tag_id = @id OR parent_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM tag_tasks WHERE tag_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM tag_clippings WHERE tag_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM tag_text_formulas WHERE tag_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM built_rows WHERE block_id = @id) ' +
-        'OR EXISTS (SELECT 1 FROM tag_children WHERE tag_id = @id OR child_id = @id)',
-    )
-    .pluck()
+  const holds = statement(
+    db,
+    'SELECT EXISTS (SELECT 1 FROM placements WHERE block_id = @id OR parent_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM block_tags WHERE block_id = @id AND implied = 0) ' +
+      'OR EXISTS (SELECT 1 FROM block_properties WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM block_hidden_fields WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM block_template_declines WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM block_search_queries WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM block_trails WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM block_views WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM property_definitions WHERE id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM tag_colors WHERE tag_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM tag_extends WHERE tag_id = @id OR parent_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM tag_tasks WHERE tag_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM tag_clippings WHERE tag_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM tag_text_formulas WHERE tag_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM built_rows WHERE block_id = @id) ' +
+      'OR EXISTS (SELECT 1 FROM tag_children WHERE tag_id = @id OR child_id = @id)',
+    { pluck: true },
+  )
   return id => holds.get({ id }) === 1
 }
 

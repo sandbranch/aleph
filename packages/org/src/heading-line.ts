@@ -12,32 +12,35 @@ import { parseTaskKeyword, taskKeywordPrefix } from './task-keyword.js'
 
 /** The line after the stars, as the writer writes it, without its line break. */
 export function headingLine(text: string, task: TaskState | null | undefined, tags: readonly string[] | undefined): string {
-  // EXACTLY two spaces before the tags. The reader takes one too, as Org
-  // does, but consumes exactly two when it finds them, so content ending in
-  // a space comes back. The single space after the stars is unconditional:
-  // empty content emits a trailing space.
+  // EXACTLY two spaces before the tags; the reader takes any number, as Org
+  // does. The single space after the stars is unconditional: empty content
+  // emits a trailing space.
   const tagSuffix = tags !== undefined && tags.length > 0 ? `  :${tags.join(':')}:` : ''
   // A load drops the spaces that start a line's text, so the writer drops
   // them too: a row's text starting with a space (a split at a space leaves
   // one) is the same row in the file as it is after a load (#1690). After a
-  // task keyword they stay, as the reader keeps them there.
+  // task keyword they stay, as the reader keeps them there. The spaces that
+  // end it go too, wherever it stands: no text ends in one (#1739).
   const prefix = taskKeywordPrefix(task)
-  return ` ${prefix}${prefix === '' ? text.replace(/^\s+/u, '') : text}${tagSuffix}`
+  const ended = text.trimEnd()
+  return ` ${prefix}${prefix === '' ? ended.trimStart() : ended}${tagSuffix}`
 }
 
 /** The text, keyword and tags a load reads from the line after a heading's stars. */
 export function readHeadingLine(afterStars: string): { content: string; task: TaskState | null; tags: string[] } {
   // The tags come off before the space after the stars does: on a heading
   // with no text (`***   :tag:`, a tagged code block's), that space is the
-  // first of the two before the tags. The line is read whole, so a
-  // heading's last spaces are its text's, as the writer wrote them
-  // (2026-11-14): a row saved ending in a space loads so.
+  // first of the two before the tags.
   const { content: tagless, tags } = parseHeadingTags(afterStars)
-  // The task keyword comes first on the heading, before its text (O8).
+  // The task keyword comes first on the heading, before its text (O8). It is
+  // read before the text's end is trimmed: a keyword and its space alone are an empty task.
   const { task, content } = parseTaskKeyword(tagless.replace(/^\s+/u, ''))
-  // A heading that is one link and spaces loads as the link alone, as a
-  // save stores it (`updateBlock`). Any other heading keeps its last spaces.
-  return { content: content !== content.trim() && parseSolePlacementHeading(content) !== null ? content.trim() : content, task, tags }
+  // The text ends at its last character, as Org reads a title and as a save
+  // stores it (`updateBlock`): Emacs puts a heading's tags at a column with
+  // spaces whenever it touches the heading (#1739). A heading that is one
+  // link loses the spaces before it too, which a keyword leaves.
+  const text = content.trimEnd()
+  return { content: parseSolePlacementHeading(text) !== null ? text.trim() : text, task, tags }
 }
 
 /** A row's text, box and tags as a load of the line the writer writes for them reads them back. */

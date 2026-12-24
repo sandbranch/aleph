@@ -1,6 +1,6 @@
 import { motion } from 'motion/react'
 import { CollapseProvider } from '../contexts/CollapseContext.js'
-import { useRowTravel } from '../contexts/DataVersion.js'
+import { useRowTravel } from '../contexts/RowTravel.js'
 import { ExpansionDepthBoundary } from '../contexts/ExpansionDepthContext.js'
 import { useInverseRelations } from '../hooks/useInverseRelations.js'
 import { SPRING } from '../lib/motion.js'

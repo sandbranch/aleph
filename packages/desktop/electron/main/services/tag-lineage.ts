@@ -37,22 +37,35 @@ interface TagGraph {
  * A block's properties read asks for its tags' inherited fields, and a
  * screen of rows asks it once per row: rebuilding the graph each time cost a
  * read ten times its size (docs/plans/t7-tag-inheritance.md, Scale). The key
- * is `total_changes()`, the rows this connection has changed since it
- * opened. Every write the app makes goes through it, so any write, of a tag,
- * a binding or a link, misses the cache and nothing has to say what it
- * touched. Only the main connection reads the graph.
+ * is a pair. `total_changes()` counts the rows this connection has changed
+ * since it opened, and every write the main connection makes moves it.
+ * `PRAGMA data_version` moves when another connection commits to the file,
+ * which the first never sees. Any write, of a tag, a binding or a link, from
+ * any connection, misses the cache and nothing has to say what it touched.
+ *
+ * Two connections read the graph. The main connection reads it for the
+ * services and also writes it. The snapshot worker (`org-sync/snapshot-worker.ts`)
+ * reads it on its own long-lived read-only connection, through
+ * `org-sync/snapshot-fields.ts`, and its `total_changes()` never moves, so
+ * only `data_version` shows it the main connection's commits. The search
+ * worker's connection reads no lineage graph: its formula lists use the kept
+ * `tag_lineage` table in SQL alone.
  */
 interface Cached {
-  stamp: number
+  /** `total_changes()` and `data_version` when the graph was read. */
+  stamp: string
   graph: TagGraph
   inherited: Map<string, InheritedTagField[]>
   /** Tag -> `effectiveFieldIds`, which every block's fields read asks of each of its tags. */
   effective: Map<string, string[]>
 }
 const cache = new WeakMap<Database, Cached>()
+/** Both halves of the key in one prepared statement, read once a lineage lookup. */
+const STAMP = 'SELECT total_changes(), (SELECT data_version FROM pragma_data_version)'
 
 function cached(db: Database): Cached {
-  const stamp = statement(db, 'SELECT total_changes()', { pluck: true }).get() as number
+  const [changes, version] = statement(db, STAMP, { raw: true }).get() as [number, number]
+  const stamp = `${changes}:${version}`
   const hit = cache.get(db)
   if (hit?.stamp === stamp) return hit
   const fresh = { stamp, graph: buildGraph(db), inherited: new Map(), effective: new Map() }
@@ -62,7 +75,8 @@ function cached(db: Database): Cached {
 
 /**
  * A transaction rolled back: `total_changes()` keeps counting the rows it
- * changed, so a graph read inside it would still pass for current. The
+ * changed, so a graph read inside it would still pass for current, and
+ * `data_version` doesn't move for a connection's own writes. The
  * session lets it go when a large write is refused (EA15b part 3,
  * `write-line.ts`), and the next read builds it from the index.
  */
@@ -156,9 +170,7 @@ export function tagsAtOrBelow(db: Database, tag: string): string[] {
 export function blocksAtOrBelow(db: Database, tag: string): string[] {
   const tags = tagsAtOrBelow(db, tag)
   const holders = tags.map(() => '?').join(', ')
-  return db
-    .prepare(`SELECT DISTINCT block_id FROM block_tags WHERE tag IN (${holders}) AND implied = 0`)
-    .pluck()
+  return statement(db, `SELECT DISTINCT block_id FROM block_tags WHERE tag IN (${holders}) AND implied = 0`, { pluck: true })
     .all(...tags) as string[]
 }
 
@@ -352,12 +364,11 @@ export interface PendingExtends {
  * tags the passes before it made. A tag in the trash is no tag's parent or child: the writer leaves it out (EA4).
  */
 export function loadTagByName(db: Database, now: number): (name: string) => string {
-  const tags = db
-    .prepare("SELECT b.id AS id, b.content AS name FROM placements p JOIN blocks b ON b.id = p.block_id WHERE p.parent_id = ? AND b.content != '' AND b.id NOT IN (SELECT block_id FROM trash)")
+  const tags = statement(db, "SELECT b.id AS id, b.content AS name FROM placements p JOIN blocks b ON b.id = p.block_id WHERE p.parent_id = ? AND b.content != '' AND b.id NOT IN (SELECT block_id FROM trash)")
     .all(TAGS_BLOCK_ID) as Array<{ id: string; name: string }>
   const tagIdByName = new Map(tags.map(r => [r.name, r.id]))
-  const insertBlock = db.prepare('INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)')
-  const insertPlacement = db.prepare('INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)')
+  const insertBlock = statement(db, 'INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)')
+  const insertPlacement = statement(db, 'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)')
   return (name: string): string => {
     const found = tagIdByName.get(name)
     if (found !== undefined) return found
@@ -387,7 +398,7 @@ export function loadTagExtends(db: Database, pending: PendingExtends[], now: num
   const up = new Map<string, string[]>()
   const reaches = (from: string, to: string): boolean =>
     walk(from, t => up.get(t) ?? []).some(m => m.id === to)
-  const insert = db.prepare('INSERT OR IGNORE INTO tag_extends (tag_id, parent_id, position) VALUES (?, ?, ?)')
+  const insert = statement(db, 'INSERT OR IGNORE INTO tag_extends (tag_id, parent_id, position) VALUES (?, ?, ?)')
   for (const { tagId, names } of pending) {
     const kept: string[] = []
     for (const name of names) {

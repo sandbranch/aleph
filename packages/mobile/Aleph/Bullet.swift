@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// A row's bullet, the desktop's (`BulletShape.tsx`): a dot, a diamond for a
 /// clone, a reference or a sole link, a line glyph for a search node, a tag
@@ -68,7 +69,7 @@ struct Bullet: View {
                 }
             }
         }
-        .frame(width: 20, height: 20)
+        .frame(width: TypeScale.bulletFrame(disc: disc), height: TypeScale.bulletFrame(disc: disc))
     }
 
     private var solid: Color { tint ?? Ink.ghost }
@@ -107,4 +108,69 @@ struct TaskBox: View {
         }
         .frame(width: side, height: side)
     }
+}
+
+/// The sizes that hold a row's marks beside its text at any Dynamic Type size (backlog #1806).
+/// Each is set in points at the default size and scaled with the body text it sits beside
+/// (`@ScaledMetric(relativeTo: .body)`); the helpers here are the arithmetic.
+nonisolated enum TypeScale {
+    /// Apple's least tap area, in points.
+    static let tapSide: CGFloat = 44
+
+    /// The frame a bullet is drawn in: 20 pt at the default size, and 2 pt more than its halo's disc
+    /// once the disc outgrows that, so the halo stays inside its frame at every text size.
+    static func bulletFrame(disc: CGFloat) -> CGFloat { max(20, disc + 2) }
+
+    /// The bullet's column in a row: 24 pt at the default size, its frame and 4 pt beyond it later.
+    static func bulletColumn(disc: CGFloat) -> CGFloat { max(24, bulletFrame(disc: disc) + 4) }
+
+    /// How much a length grows at `size` past what it is at the outline's default, one step above
+    /// the system's (`OutlineType`, so `.xLarge` at the system's default), by the body text's curve.
+    /// It stays 1 up to the default, so what is drawn there does not move.
+    static func growth(at size: DynamicTypeSize, from reference: DynamicTypeSize = .xLarge) -> CGFloat {
+        let metrics = UIFontMetrics(forTextStyle: .body)
+        func scale(_ s: DynamicTypeSize) -> CGFloat {
+            metrics.scaledValue(for: 100, compatibleWith: UITraitCollection(preferredContentSizeCategory: category(of: s))) / 100
+        }
+        return max(1, scale(size) / scale(reference))
+    }
+
+    /// A field's name column: 96 pt at the default size, growing with the text.
+    static func nameColumn(at size: DynamicTypeSize) -> CGFloat { 96 * growth(at: size) }
+
+    static func category(of size: DynamicTypeSize) -> UIContentSizeCategory {
+        switch size {
+        case .xSmall: .extraSmall
+        case .small: .small
+        case .medium: .medium
+        case .large: .large
+        case .xLarge: .extraLarge
+        case .xxLarge: .extraExtraLarge
+        case .xxxLarge: .extraExtraExtraLarge
+        case .accessibility1: .accessibilityMedium
+        case .accessibility2: .accessibilityLarge
+        case .accessibility3: .accessibilityExtraLarge
+        case .accessibility4: .accessibilityExtraExtraLarge
+        case .accessibility5: .accessibilityExtraExtraExtraLarge
+        @unknown default: .large
+        }
+    }
+
+    /// The text's start under a bullet's column: the column and the 4 pt after it.
+    static func textStart(column: CGFloat) -> CGFloat { column + 4 }
+
+    /// Whether a field's name goes above its value: at the accessibility sizes, where a side-by-side
+    /// name column leaves the value too little of the line.
+    static func stacksFieldNames(_ size: DynamicTypeSize) -> Bool { size.isAccessibilitySize }
+
+    /// A view's tap area grown about its centre to at least `tapSide` on each side; a side already
+    /// that long stays as it is. What is drawn does not move.
+    static func tapArea(of rect: CGRect) -> CGRect {
+        rect.insetBy(dx: -max(0, (tapSide - rect.width) / 2), dy: -max(0, (tapSide - rect.height) / 2))
+    }
+}
+
+/// A content shape at least 44 by 44 pt about the view's frame.
+nonisolated struct TapArea: Shape {
+    func path(in rect: CGRect) -> Path { Path(TypeScale.tapArea(of: rect)) }
 }

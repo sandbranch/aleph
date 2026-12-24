@@ -25,7 +25,7 @@ import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID } from '@aleph/org'
+import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID, splitWrittenMark } from '@aleph/org'
 import { generateNKeysBetween, newBlockId, present, type OutlineOp } from '@aleph/shared'
 import { runCheckJob } from './check-job.js'
 import { createGit } from './history/git.js'
@@ -123,7 +123,7 @@ const app = (name = 'app') => join(root, name)
 const ctx = (s: WorkspaceSession) => present(s.getCtx())
 const marked = (s: WorkspaceSession) => present(readOrgFileState(ctx(s).db)).dirty
 const divergence = (name = 'app') => existsSync(join(workspaceIndexDir(app(name), folder()), 'org-write-divergence.log'))
-const home = () => readFileSync(join(folder(), 'home.org'), 'utf8')
+const home = () => splitWrittenMark(readFileSync(join(folder(), 'home.org'), 'utf8')).body
 const content = (s: WorkspaceSession, id: string) => ctx(s).db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string
 /** Every file as a render of the whole index writes it. */
 const fullRender = (s: WorkspaceSession) => Object.fromEntries(renderFolder(ctx(s).db).files)
@@ -142,7 +142,7 @@ function files(dir = folder(), under = ''): Record<string, string> {
     if (entry.name.startsWith('.')) continue
     const path = under === '' ? entry.name : `${under}/${entry.name}`
     if (entry.isDirectory()) Object.assign(out, files(join(dir, entry.name), path))
-    else if (entry.name.endsWith('.org')) out[path] = readFileSync(join(dir, entry.name), 'utf8')
+    else if (entry.name.endsWith('.org')) out[path] = splitWrittenMark(readFileSync(join(dir, entry.name), 'utf8')).body
   }
   return out
 }
@@ -433,7 +433,7 @@ describe('a large save renders in the jobs process', () => {
     rmSync(folder(), { recursive: true, force: true })
     mkdirSync(folder(), { recursive: true })
     writeFolderText(folder(), WITH_PAGE)
-    const january = () => readFileSync(join(folder(), JANUARY), 'utf8')
+    const january = () => splitWrittenMark(readFileSync(join(folder(), JANUARY), 'utf8')).body
     const jobs = hostHere()
     const s = startOn(jobs.host)
     await landed()
@@ -617,7 +617,7 @@ describe('a large save renders in the jobs process', () => {
     rmSync(folder(), { recursive: true, force: true })
     mkdirSync(folder(), { recursive: true })
     writeFolderText(folder(), named())
-    const read = (path: string) => readFileSync(join(folder(), path), 'utf8')
+    const read = (path: string) => splitWrittenMark(readFileSync(join(folder(), path), 'utf8')).body
     // A holder's line: a drawer's, or a Properties outline's (docs/plans/fields-as-rows.md).
     const labelsIn = (text: string) => holderLabels(text, 'fase', NODE)
     const holderFiles = [...MONTHS, 'home.org']
@@ -676,7 +676,7 @@ describe('a large save renders in the jobs process', () => {
     await settle(s)
     const log = vi.spyOn(console, 'log')
     const error = vi.spyOn(console, 'error')
-    const month = (m: number) => readFileSync(join(folder(), `library/2026-0${m}.org`), 'utf8')
+    const month = (m: number) => splitWrittenMark(readFileSync(join(folder(), `library/2026-0${m}.org`), 'utf8')).body
     // A page in each of five months: five blocks named, five files reached, rendered here.
     for (let m = 1; m <= 5; m++) updateBlock(ctx(s), page(m, 0), `Page ${m}.0, typed`, null)
     await vi.advanceTimersByTimeAsync(1_100)

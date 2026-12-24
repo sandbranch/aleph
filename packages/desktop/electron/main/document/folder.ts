@@ -20,7 +20,7 @@ import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readdirSync
 import { join } from 'node:path'
 import { CLOUD_ONLY_CODE, ONLINE_ONLY_CODE, wallTime } from '@aleph/shared'
 import { readText } from '../workspace-files.js'
-import { askAway, cloudPlaceholder, onlineOnlyFile } from '../workspace-folder.js'
+import { askAway, cloudPlaceholder, mustHoldHome, onlineOnlyFile } from '../workspace-folder.js'
 import { lineageOf, olderLineage, type Lineage } from './lineage.js'
 import type { Tenure } from './role.js'
 
@@ -242,6 +242,7 @@ export class DocumentFolder {
     } catch {
       // why: the read only skips a write that changes nothing; a file not written yet, or one that won't read, is written below, and that write throws on its own failure.
     }
+    mustHoldHome(this.folder)
     mkdirSync(this.deviceDir, { recursive: true })
     const staged = `${path}.writing`
     writeFileSync(staged, text)
@@ -259,9 +260,10 @@ export class DocumentFolder {
     return { day, path, size: st?.size ?? 0, mtime: Math.floor(st?.mtimeMs ?? 0) }
   }
 
-  /** The records appended to the log of the day `at` falls on; a new log names `seed`, its lineage's (#1391). */
+  /** The records appended to the log of the day `at` falls on; a new log names `seed`, its lineage's (#1391). Refused, as every write here, where the folder no longer holds `home.org` (#1694). */
   append(records: readonly DocumentRecord[], at: number, zone: string, seed: string | null): void {
     if (records.length === 0) return
+    mustHoldHome(this.folder)
     const { path } = this.logFile(at, zone)
     mkdirSync(join(path, '..'), { recursive: true })
     const head = existsSync(path) ? Buffer.alloc(0) : logHeader(0, seed)
@@ -330,6 +332,7 @@ export class DocumentFolder {
 
   /** A day's log written again, folded: one update a bucket, under the lineage `seed` names. */
   writeFolded(path: string, records: readonly DocumentRecord[], seed: string | null): void {
+    mustHoldHome(this.folder)
     const staged = `${path}.folding`
     writeFileSync(staged, Buffer.concat([logHeader(FOLDED, seed), encodeRecords(records)]))
     renameSync(staged, path)
@@ -466,6 +469,7 @@ export class DocumentFolder {
 
   /** A base being written: its packs go into a folder of their own until its manifest completes it. */
   beginBase(version: string): void {
+    mustHoldHome(this.folder)
     const dir = join(this.documentDir, `${version}.partial`)
     rmSync(dir, { recursive: true, force: true })
     mkdirSync(dir, { recursive: true })
@@ -490,6 +494,7 @@ export class DocumentFolder {
    * sync service keeps online only is kept too (#1392).
    */
   finishBase(manifest: BaseManifest): void {
+    mustHoldHome(this.folder)
     const partial = join(this.documentDir, `${manifest.version}.partial`)
     writeFileSync(join(partial, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`)
     renameSync(partial, join(this.documentDir, manifest.version))

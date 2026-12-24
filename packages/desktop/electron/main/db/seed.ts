@@ -10,7 +10,7 @@
 
 import type { Database } from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
-import { ANCHOR_LABELS } from '@aleph/shared'
+import { ANCHOR_LABELS, now as clockNow } from '@aleph/shared'
 import {
   ANCHOR_IDS,
   DAYS_BLOCK_ID,
@@ -21,6 +21,7 @@ import {
   ROOT_BLOCK_ID,
   TAGS_BLOCK_ID,
 } from '@aleph/org'
+import { statement } from './statements.js'
 
 export { LIBRARY_BLOCK_ID }
 
@@ -52,11 +53,9 @@ const CHILD_ANCHORS: ReadonlyArray<readonly [string, string, string]> = [
 
 export function seedIfNeeded(db: Database): void {
   // Anchors must never stay deleted.
-  db.prepare(
-    `DELETE FROM trash WHERE block_id IN (${ANCHOR_IDS.map(() => '?').join(', ')})`,
-  ).run(...ANCHOR_IDS)
+  statement(db, `DELETE FROM trash WHERE block_id IN (${ANCHOR_IDS.map(() => '?').join(', ')})`).run(...ANCHOR_IDS)
 
-  const existing = db.prepare('SELECT COUNT(*) AS n FROM blocks WHERE id = ?').get(ROOT_BLOCK_ID) as {
+  const existing = statement(db, 'SELECT COUNT(*) AS n FROM blocks WHERE id = ?').get(ROOT_BLOCK_ID) as {
     n: number
   }
 
@@ -65,10 +64,8 @@ export function seedIfNeeded(db: Database): void {
     return
   }
 
-  const now = Date.now()
-  const insert = db.prepare(
-    'INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)',
-  )
+  const now = clockNow()
+  const insert = statement(db, 'INSERT INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)')
   for (const id of ANCHOR_IDS) insert.run(id, ANCHOR_LABELS[id] ?? '', now, now)
 
   ensureSeedPlacements(db)
@@ -85,34 +82,20 @@ export function seedIfNeeded(db: Database): void {
  * delete-and-insert would have taken it with them.
  */
 function ensureSeedPlacements(db: Database): void {
-  const now = Date.now()
+  const now = clockNow()
 
   // Root must exist first — it is the foreign-key target for the rest.
-  db.prepare(
-    "INSERT OR IGNORE INTO blocks (id, content, type, created_at, updated_at) VALUES (?, 'Root', NULL, ?, ?)",
-  ).run(ROOT_BLOCK_ID, now, now)
+  statement(db, "INSERT OR IGNORE INTO blocks (id, content, type, created_at, updated_at) VALUES (?, 'Root', NULL, ?, ?)").run(ROOT_BLOCK_ID, now, now)
 
-  const insertBlock = db.prepare(
-    'INSERT OR IGNORE INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)',
-  )
-  const findPlacement = db.prepare(
-    'SELECT id FROM placements WHERE block_id = ? AND parent_id = ?',
-  )
-  const insertPlacement = db.prepare(
-    'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)',
-  )
+  const insertBlock = statement(db, 'INSERT OR IGNORE INTO blocks (id, content, type, created_at, updated_at) VALUES (?, ?, NULL, ?, ?)')
+  const findPlacement = statement(db, 'SELECT id FROM placements WHERE block_id = ? AND parent_id = ?')
+  const insertPlacement = statement(db, 'INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, ?, ?)')
   // One anchor, one placement. A second one would render the anchor twice and
   // make the serializer emit its whole subtree as a clone link.
-  const dropElsewhere = db.prepare(
-    'DELETE FROM placements WHERE block_id = ? AND (parent_id IS NULL OR parent_id != ?)',
-  )
-  const movePlacement = db.prepare(
-    'UPDATE placements SET parent_id = ?, position = ? WHERE id = ?',
-  )
-  const findAnywhere = db.prepare(
-    'SELECT id FROM placements WHERE block_id = ? ORDER BY created_at ASC LIMIT 1',
-  )
-  const setPosition = db.prepare('UPDATE placements SET position = ? WHERE id = ? AND position != ?')
+  const dropElsewhere = statement(db, 'DELETE FROM placements WHERE block_id = ? AND (parent_id IS NULL OR parent_id != ?)')
+  const movePlacement = statement(db, 'UPDATE placements SET parent_id = ?, position = ? WHERE id = ?')
+  const findAnywhere = statement(db, 'SELECT id FROM placements WHERE block_id = ? ORDER BY created_at ASC LIMIT 1')
+  const setPosition = statement(db, 'UPDATE placements SET position = ? WHERE id = ? AND position != ?')
 
   for (const [blockId, parentId, position] of CHILD_ANCHORS) {
     insertBlock.run(blockId, ANCHOR_LABELS[blockId] ?? '', now, now)

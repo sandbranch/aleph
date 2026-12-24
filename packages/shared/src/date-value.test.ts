@@ -7,6 +7,7 @@ import {
   dateValueDayList,
   dateValueDays,
   dateBlockLabel,
+  fieldValueLabel,
   dateValueLabel,
   formatDateValue,
   formatOrgDate,
@@ -225,5 +226,21 @@ describe('a repeater set in Aleph (DT4)', () => {
   it('goes into the stamp as Org writes it', () => {
     const v = present(parseDateValue('2026-10-15T09:00'))
     expect(formatOrgDate(v, setRepeater('', '+1w'))).toBe('<2026-10-15 Thu 09:00 +1w>')
+  })
+})
+
+describe('fieldValueLabel (#1793)', () => {
+  it('writes a date as its field\'s Show setting reads it', () => {
+    expect(fieldValueLabel('date', '2026-12-24')).toBe('Thursday, 24 December')
+    expect(fieldValueLabel('date', '2026-12-24T14:00', 'day')).toBe('Thursday, 24 December')
+    expect(fieldValueLabel('date', '2026-12-24T14:00', 'time')).toBe('14:00')
+  })
+  it('writes a yes/no as Yes or No, as the phone does', () => {
+    expect(fieldValueLabel('boolean', 'true')).toBe('Yes')
+    expect(fieldValueLabel('boolean', 'false')).toBe('No')
+  })
+  it('leaves any other value, and a date that does not parse, as stored', () => {
+    expect(fieldValueLabel('text', ' Lisboa ')).toBe('Lisboa')
+    expect(fieldValueLabel('date', 'someday')).toBe('someday')
   })
 })

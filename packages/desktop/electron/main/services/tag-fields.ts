@@ -57,7 +57,7 @@ export function boundFieldTags(db: Database, blockId: string): Map<string, strin
 }
 
 function tagsInOrder(db: Database, blockId: string): string[] {
-  return statement(db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY created_at ASC, rowid ASC', {
+  return statement(db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY tag ASC', {
     pluck: true,
   }).all(blockId) as string[]
 }
@@ -167,10 +167,8 @@ export function settleStoredSources(db: Database, among?: readonly string[]): vo
   const only = among === undefined ? '' : ' AND block_id IN (SELECT value FROM json_each(@among))'
   const params = among === undefined ? {} : { among: JSON.stringify(among) }
   const bound = among === undefined ? BOUND_ROWS_SQL : `${BOUND_ROWS_SQL} WHERE bp.block_id IN (SELECT value FROM json_each(@among))`
-  db.prepare(`UPDATE block_properties SET source = 'tag' WHERE source != 'tag'${only} AND id IN (${bound})`).run(params)
-  db.prepare(
-    `UPDATE block_properties SET source = 'adhoc' WHERE source != 'adhoc'${only} AND id NOT IN (${bound})`,
-  ).run(params)
+  statement(db, `UPDATE block_properties SET source = 'tag' WHERE source != 'tag'${only} AND id IN (${bound})`).run(params)
+  statement(db, `UPDATE block_properties SET source = 'adhoc' WHERE source != 'adhoc'${only} AND id NOT IN (${bound})`).run(params)
 }
 
 /**
@@ -230,7 +228,7 @@ const NO_VALUE = 'NOT EXISTS (SELECT 1 FROM block_property_values v WHERE v.prop
  * `fields-owed.test.ts` holds the log's settle to.
  */
 export function settleEveryField(db: Database): void {
-  db.prepare(`DELETE FROM block_properties WHERE ${NO_VALUE}`).run()
+  statement(db, `DELETE FROM block_properties WHERE ${NO_VALUE}`).run()
   settleStoredSources(db)
 }
 
@@ -245,10 +243,10 @@ export function settleEveryField(db: Database): void {
  * one of those tags' names, or a logged name.
  */
 function readInTagCarriers(db: Database): void {
-  if (db.prepare("SELECT EXISTS (SELECT 1 FROM fields_owed WHERE kind IN ('t', 'x'))").pluck().get() !== 1) return
-  const names = db
-    .prepare(
-      `WITH RECURSIVE below(id) AS (
+  if (statement(db, "SELECT EXISTS (SELECT 1 FROM fields_owed WHERE kind IN ('t', 'x'))", { pluck: true }).get() !== 1) return
+  const names = statement(
+    db,
+    `WITH RECURSIVE below(id) AS (
          SELECT id FROM fields_owed WHERE kind = 'x'
          UNION
          SELECT p.block_id FROM placements p JOIN blocks b ON b.id = p.block_id
@@ -258,10 +256,10 @@ function readInTagCarriers(db: Database): void {
        )
        SELECT content FROM blocks WHERE id IN (SELECT id FROM below)
        UNION SELECT id FROM fields_owed WHERE kind = 't'`,
-    )
-    .pluck()
-    .all() as string[]
-  db.prepare(
+    { pluck: true },
+  ).all() as string[]
+  statement(
+    db,
     "INSERT OR IGNORE INTO fields_owed (kind, id) SELECT DISTINCT 'b', block_id FROM block_tags WHERE tag IN (SELECT value FROM json_each(?))",
   ).run(JSON.stringify(names))
 }
@@ -320,9 +318,9 @@ export function settleOwedChunk(db: Database, max: number = OWED_CHUNK): boolean
  * (`../open-settle.ts`).
  */
 export function settleOwedFields(db: Database, chunk: number = OWED_CHUNK): void {
-  if (db.prepare('SELECT EXISTS (SELECT 1 FROM fields_owed)').pluck().get() !== 1) return
+  if (statement(db, 'SELECT EXISTS (SELECT 1 FROM fields_owed)', { pluck: true }).get() !== 1) return
   const settle = () => {
-    if (db.prepare("SELECT EXISTS (SELECT 1 FROM fields_owed WHERE kind = 'all')").pluck().get() === 1) settleEveryField(db)
+    if (statement(db, "SELECT EXISTS (SELECT 1 FROM fields_owed WHERE kind = 'all')", { pluck: true }).get() === 1) settleEveryField(db)
     else {
       expandOwedFields(db)
       while (settleOwedChunk(db, chunk)) {
@@ -330,7 +328,7 @@ export function settleOwedFields(db: Database, chunk: number = OWED_CHUNK): void
       }
     }
     // Last: the rows it wrote were logged again as it wrote them.
-    db.prepare('DELETE FROM fields_owed').run()
+    statement(db, 'DELETE FROM fields_owed').run()
   }
   if (db.inTransaction) settle()
   else db.transaction(settle)()
@@ -344,7 +342,7 @@ export function settleOwedFields(db: Database, chunk: number = OWED_CHUNK): void
 export function restFieldsOwedTriggers(db: Database): () => void {
   const back = restTriggers(db, 'fields_owed_*')
   return () => {
-    db.prepare('DELETE FROM fields_owed').run()
+    statement(db, 'DELETE FROM fields_owed').run()
     back()
   }
 }

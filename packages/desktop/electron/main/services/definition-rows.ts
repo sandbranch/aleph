@@ -4,15 +4,15 @@
 // definition's children.
 
 import type { BlockKind, BlockWithPlacement } from '@aleph/shared'
-import { newBlockId } from '@aleph/shared'
+import { newBlockId, now as clockNow } from '@aleph/shared'
 import { randomUUID } from 'node:crypto'
-import { nowMs, type Ctx } from './context.js'
+import { type Ctx } from './context.js'
 import { positionAfterLast } from './positions.js'
 
 /** A new block of `kind` holding `content`, placed last under the definition `defId`. */
 export function writeDefinitionRow(ctx: Ctx, defId: string, content: string, kind: BlockKind): BlockWithPlacement {
   const { db } = ctx
-  const now = nowMs()
+  const now = clockNow()
   const id = newBlockId(now)
   const placementId = randomUUID()
   const position = positionAfterLast(db, defId)

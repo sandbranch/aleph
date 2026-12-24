@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { numbersFor, workspaceName, type NumbersSettings } from '@aleph/shared'
+import { folderNameFor, numbersFor, workspaceName, type NumbersSettings } from '@aleph/shared'
 import { useWorkspaceDevices } from '../../hooks/useWorkspaceDevices.js'
 import { deviceLine } from '../../lib/device-line.js'
 import { YOUR_COMPUTER } from '../../lib/platform.js'
 import { useWorkspaceSettings } from '../../hooks/useWorkspaceSettings.js'
-import { getWorkspaceStatus } from '../../lib/ipc.js'
+import { getWorkspaceStatus, renameWorkspace } from '../../lib/ipc.js'
+import { renameNotice } from '../../lib/rename-words.js'
 import { heldEmojiSet, loadEmojiSet } from '../../lib/emoji-source.js'
 import { rememberEmoji, untoned, type EmojiSet } from '../../lib/emoji-panel.js'
 import { EmojiPanel } from './EmojiPanel.js'
@@ -19,9 +20,11 @@ import { usePutTipsBack } from '../../hooks/usePutTipsBack.js'
 
 // Settings › Workspace (docs/plans/workspace-settings.md): the workspace's
 // own name and emoji, kept in `.aleph/settings.json` in its folder and
-// carried with it. The name stands apart from the folder's, which stays as
-// it is, and shows in the switcher, the recent workspaces and the window's
-// title. The emoji comes from Aleph's own panel (docs/plans/emoji-panel.md).
+// carried with it. The name shows in the switcher, the recent workspaces and
+// the window's title, and a name typed here renames the workspace's folder to
+// match (#1694, docs/plans/rename-the-folder.md): the window starts over on
+// the same page, or a line under the row says why the folder kept its name.
+// The emoji comes from Aleph's own panel (docs/plans/emoji-panel.md).
 
 /**
  * The devices that share the workspace (EA13c, docs/plans/ea13-devices-in-sync.md,
@@ -113,6 +116,8 @@ export function WorkspaceSettingsSection({ onClose }: { onClose: () => void }) {
   // The panel's emoji, read as the page opens so a click finds them.
   const [emoji, setEmoji] = useState<EmojiSet | null>(heldEmojiSet)
   const [picking, setPicking] = useState(false)
+  // Why the last name typed left the folder as it was (`lib/rename-words.ts`); null once the name changes again.
+  const [notice, setNotice] = useState<{ words: string; taken: boolean } | null>(null)
 
   useEffect(() => {
     void getWorkspaceStatus().then((s) => {
@@ -133,10 +138,20 @@ export function WorkspaceSettingsSection({ onClose }: { onClose: () => void }) {
     }
   }, [])
 
-  const commitName = () => {
+  // A name typed renames the folder with it. Enter on a name whose folder another folder blocked asks again, once the other is moved away.
+  const commitName = (again = false) => {
     const name = draft.trim()
-    if (name === (settings.name ?? '')) return
-    void update({ name: name === '' ? null : name })
+    if (name === (settings.name ?? '') && !(again && notice?.taken === true)) return
+    const wanted = name === '' ? null : name
+    setNotice(null)
+    void renameWorkspace(wanted).then(async (result) => {
+      if (result === null) {
+        await update({ name: wanted })
+        return
+      }
+      const words = renameNotice(result, wanted === null ? null : folderNameFor(wanted), folder)
+      setNotice(words === null ? null : { words, taken: result.why === 'taken' })
+    })
   }
   return (
     <SettingsPage>
@@ -147,7 +162,17 @@ export function WorkspaceSettingsSection({ onClose }: { onClose: () => void }) {
         <SettingsRow
           label={SETTINGS.workspaceName.label}
           setting={SETTINGS.workspaceName.id}
-          description="The emoji and the name show in the workspace menu and the list of recent workspaces, and the name in the window’s title. The workspace’s folder keeps its own name."
+          description={
+            <>
+              The emoji and the name show in the workspace menu and the list of recent workspaces, and the name in the window’s title. A new name renames the
+              workspace’s folder to match, so a script, a backup or Emacs that points at the old path needs the new one.
+              {notice !== null && (
+                <span className="workspace-rename-notice" role="status">
+                  {notice.words}
+                </span>
+              )}
+            </>
+          }
         >
           <span className="settings-workspace-emoji-box">
             <Button
@@ -190,11 +215,13 @@ export function WorkspaceSettingsSection({ onClose }: { onClose: () => void }) {
             onChange={(e) => {
               setDraft(e.target.value)
             }}
-            onBlur={commitName}
+            onBlur={() => {
+              commitName()
+            }}
             onKeyDown={(e) => {
               if (e.key === 'Enter') {
                 e.preventDefault()
-                commitName()
+                commitName(true)
               } else if (e.key === 'Escape' && draft !== (settings.name ?? '')) {
                 e.preventDefault()
                 e.stopPropagation()

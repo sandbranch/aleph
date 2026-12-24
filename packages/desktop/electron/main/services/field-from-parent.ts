@@ -15,10 +15,9 @@
 // again. An undo's move back fills nothing.
 
 import { createHash } from 'node:crypto'
-import { newBlockId, picksNodes, readValuesMode, type MoveFill, type Placement, type PrimitiveType, present } from '@aleph/shared'
+import { newBlockId, picksNodes, readValuesMode, type MoveFill, type Placement, type PrimitiveType, present, now as clockNow } from '@aleph/shared'
 import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, OPTIONS_KIND } from '@aleph/org'
 import type { Ctx } from './context.js'
-import { nowMs } from './context.js'
 import { statement } from '../db/statements.js'
 import { addPropertyValue, removePropertyValue } from './block-properties.js'
 import { effectiveFieldIds } from './tag-lineage.js'
@@ -175,7 +174,7 @@ function fillFrom(ctx: Ctx, blockId: string, propertyId: string, parentId: strin
       WHERE bp.block_id = ? AND bp.property_id = ? ORDER BY v.position`,
   ).all(parentId, propertyId) as Array<{ value: string; ref: string | null }>
   if (values.length > 0) {
-    const now = nowMs()
+    const now = clockNow()
     return (multi ? values : values.slice(0, 1)).map(
       (v, i) => addPropertyValue(ctx, field, v.value, ownRef(ctx, v.ref, now, shares, ids?.(i, 'node')), ids?.(i, 'value')).id,
     )

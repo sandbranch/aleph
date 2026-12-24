@@ -229,11 +229,11 @@ export function installCamera(run: GraphRun): () => void {
   const initialTransform = keptCamera ? zoomIdentity.translate(keptCamera.x, keptCamera.y).scale(keptCamera.k) : computeFitTransformFor()
   canvasSel.call(zoomBehavior.transform, initialTransform)
 
-  // Expose an imperative refit so the panel's "Zoom to fit" can re-run the
-  // bbox computation against current node positions.
+  // The panel's "Zoom to fit": the camera glides to the fit as a local graph's
+  // does (`frameStep`); at once under reduced motion (U4 item H, D120).
   fitToViewportRef.current = () => {
-    run.framing = false
-    canvasSel.call(zoomBehavior.transform, computeFitTransformFor())
+    run.framing = true
+    run.requestFrame()
   }
 
   return () => {

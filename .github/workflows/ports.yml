@@ -49,6 +49,8 @@ jobs:
         run: pnpm typecheck
       - name: The model semantic search ships with
         run: node scripts/fetch-model.mjs
+      - name: The model tells notes apart on this CPU
+        run: pnpm exec tsx scripts/check-model.ts
       - name: The map's world
         run: pnpm exec tsx scripts/map-world.ts
       - name: Build

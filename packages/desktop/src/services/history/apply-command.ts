@@ -1,6 +1,6 @@
 import type { LocalDataService } from '../local-data-service.js'
 import type { Command } from './types.js'
-import { LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, displayTagName, present, type TextOp } from '@aleph/shared'
+import { LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, displayTagName, present, textOpLabels, type TextOp, now } from '@aleph/shared'
 import { mirrorBlockTexts, setBlockDomContent, setNoteDomContent } from './dom-writes.js'
 import { setNodeCover as writeNodeCover, setNodeIcon as writeNodeIcon } from '../../lib/looks-ipc.js'
 
@@ -34,24 +34,44 @@ async function undoUpdateWithLabels(svc: LocalDataService, cmd: UpdateCmd, label
   // The labels the rename changed go back as they were, and only
   // those (docs/plans/clones-pills-links.md).
   await svc.updateBlock(cmd.blockId, target, targetKind, { keepLabels: true, ...(origin !== undefined ? { origin } : {}) })
-  for (const receipt of [...labels].reverse()) await svc.restoreLabels(receipt)
+  await restoreStepLabels(svc, labels)
 }
 
 async function updateAgain(svc: LocalDataService, cmd: UpdateCmd, dir: Dir, write: UpdateWrite): Promise<void> {
   const { target, targetKind, origin } = write
   if (origin !== undefined) await svc.updateBlock(cmd.blockId, target, targetKind, { origin })
   else await svc.updateBlock(cmd.blockId, target, targetKind)
-  if (dir === 'redo') {
-    const receipt = await svc.takeRelabelReceipt(cmd.blockId)
-    cmd.labels = receipt ? [receipt] : []
-  }
+  if (dir === 'redo') await relearnLabels(svc, cmd)
 }
 
 /** A step's text and the kind that changed with it, as the one op that writes both back. */
 function kindAndText(cmd: UpdateCmd, dir: Dir): TextOp {
   const [before, after] = dir === 'undo' ? [cmd.after, cmd.before] : [cmd.before, cmd.after]
   const rowKind = dir === 'undo' ? { before: cmd.afterKind, after: cmd.beforeKind } : { before: cmd.beforeKind, after: cmd.afterKind }
-  return { kind: 'text', blockId: cmd.blockId, content: after, before, at: Date.now(), rowKind }
+  return { kind: 'text', blockId: cmd.blockId, content: after, before, at: now(), rowKind }
+}
+
+/** What a step's labels changed goes back: its write kept the labels, and these are put back, newest first. */
+async function restoreStepLabels(svc: LocalDataService, labels: NonNullable<UpdateCmd['labels']>): Promise<void> {
+  for (const receipt of [...labels].reverse()) await svc.restoreLabels(receipt)
+}
+
+/** What a redo's labels changed, learned again for the next undo. */
+async function relearnLabels(svc: LocalDataService, cmd: { blockId: string; labels?: UpdateCmd['labels'] }): Promise<void> {
+  const receipt = await svc.takeRelabelReceipt(cmd.blockId)
+  cmd.labels = receipt ? [receipt] : []
+}
+
+/**
+ * A kind that changed with the text (a formula made or unmade, FX2): both
+ * back as one write. Its undo puts back what the step's labels changed
+ * (backlog #1730), and its redo learns them again, from the edit's answer (#1837).
+ */
+async function kindAndTextAgain(svc: LocalDataService, cmd: UpdateCmd, dir: Dir): Promise<void> {
+  const labels = dir === 'undo' ? cmd.labels : undefined
+  const answer = await svc.applyOutlineEdit({ ops: [{ ...kindAndText(cmd, dir), ...(labels !== undefined ? { keepLabels: true as const } : {}) }] })
+  if (labels !== undefined) await restoreStepLabels(svc, labels)
+  if (dir === 'redo') cmd.labels = textOpLabels(answer.receipts[0])
 }
 
 /** A value as a call that may have no result reads it, where the types promise one. */
@@ -75,8 +95,7 @@ const HANDLERS: Handlers = {
     const target = dir === 'undo' ? cmd.before : cmd.after
     const targetKind = dir === 'undo' ? cmd.beforeKind : cmd.afterKind
     const origin = updateOrigin(cmd, dir)
-    // A kind that changed with the text (a formula made or unmade, FX2): both back as one write.
-    if (cmd.beforeKind !== cmd.afterKind) await svc.applyOutlineEdit({ ops: [kindAndText(cmd, dir)] })
+    if (cmd.beforeKind !== cmd.afterKind) await kindAndTextAgain(svc, cmd, dir)
     else if (dir === 'undo' && cmd.labels !== undefined) await undoUpdateWithLabels(svc, cmd, cmd.labels, { target, targetKind, origin })
     else await updateAgain(svc, cmd, dir, { target, targetKind, origin })
     // Mirror the change to any rendered editor for the same block so
@@ -100,9 +119,32 @@ const HANDLERS: Handlers = {
       await svc.trashBlock(cmd.blockId)
     }
   },
-  restoreFromTrash: async (svc, cmd, dir) => {
-    if (dir === 'undo') await svc.trashBlock(cmd.blockId)
-    else await svc.restoreBlock(cmd.blockId)
+  restoreFromTrash: async (svc, cmd, dir, rebase) => {
+    if (cmd.relinked === undefined && cmd.from === undefined) {
+      if (dir === 'undo') await svc.trashBlock(cmd.blockId)
+      else await svc.restoreBlock(cmd.blockId)
+      return
+    }
+    // The Trash's Restore that put links back or named a value's row and
+    // field (docs/plans/restore-puts-links-back.md): its undo takes them out
+    // again, and its redo restores afresh and keeps the new receipt.
+    if (dir === 'undo') {
+      await svc.unrestoreFromTrash({ blockId: cmd.blockId, relinked: cmd.relinked ?? null, from: cmd.from ?? null })
+      mirrorBlockTexts(
+        (cmd.relinked?.mentions ?? []).map((m) => ({ id: m.blockId, content: m.plain })),
+        rebase,
+      )
+      return
+    }
+    const r = await svc.restoreFromTrash(cmd.blockId)
+    if (r.relinked !== null) cmd.relinked = r.relinked
+    else delete cmd.relinked
+    if (r.from !== null) cmd.from = r.from
+    else delete cmd.from
+    mirrorBlockTexts(
+      (r.relinked?.mentions ?? []).map((m) => ({ id: m.blockId, content: m.linked })),
+      rebase,
+    )
   },
   createPlacement: async (svc, cmd, dir) => {
     if (dir === 'undo') {
@@ -309,11 +351,11 @@ const HANDLERS: Handlers = {
   },
   dissolveLibraryNode: async (svc, cmd, dir, rebase) => {
     if (dir === 'undo') await svc.undissolveLibraryNode(cmd.receipt)
-    else cmd.receipt = await svc.dissolveLibraryNode(cmd.receipt.blockId, cmd.receipt.everywhere !== undefined)
-    // The rows it rewrote show the text they take, open in an editor too,
-    // so leaving one writes nothing back over it (01a1fc2e-e39b).
+    else cmd.receipt = await svc.dissolveLibraryNode(cmd.receipt.blockId)
+    // The mentions it rewrote show the text they take, open in an editor
+    // too, so leaving one writes nothing back over it (01a1fc2e-e39b).
     mirrorBlockTexts(
-      [...cmd.receipt.standIns, ...cmd.receipt.mentions].map((r) => ({ id: r.blockId, content: dir === 'undo' ? r.before : r.after })),
+      cmd.receipt.mentions.map((r) => ({ id: r.blockId, content: dir === 'undo' ? r.before : r.after })),
       rebase,
     )
   },
@@ -342,7 +384,13 @@ const HANDLERS: Handlers = {
   },
   setBlockKind: async (svc, cmd, dir) => {
     const target = dir === 'undo' ? cmd.before : cmd.after
-    await svc.setBlockKind(cmd.blockId, target)
+    // What the change's labels changed goes back, as a text step's does (backlog #1730).
+    const labels = dir === 'undo' ? cmd.labels : undefined
+    if (labels !== undefined) {
+      await svc.setBlockKind(cmd.blockId, target, { keepLabels: true })
+      await restoreStepLabels(svc, labels)
+    } else await svc.setBlockKind(cmd.blockId, target)
+    if (dir === 'redo') await relearnLabels(svc, cmd)
     if (dir === 'undo' && cmd.beforeHeader !== undefined) await svc.setCodeHeader(cmd.blockId, cmd.beforeHeader)
   },
   setCodeHeader: async (svc, cmd, dir) => {
@@ -423,9 +471,11 @@ const HANDLERS: Handlers = {
     // before, when nothing else held it) comes back as the value takes it.
     if (dir === 'undo') {
       if (cmd.oldRefBlockId !== null) {
-        // A value the pick listed in the Trash comes back with the text it held at the pick.
+        // A value the pick listed in the Trash comes back with the text it held at the pick. The value takes
+        // back the node it held as it stands: a typed link's typing, in the same step, goes back after (#1928).
         const back = await svc.rebindPropertyValueRef(cmd.valueId, cmd.oldRefBlockId, cmd.oldLabel, (cmd.trashedOld ?? null) !== null, {
           back: cmd.replacedOld ?? null,
+          exact: true,
         })
         cmd.trashedNew = back.trashed
       }

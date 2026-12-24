@@ -20,7 +20,8 @@ import type { BlockWithPlacement } from '@aleph/shared'
 import { getBlock, getPlaceCount, getReferenceCount, getRenderingCount } from './block-reads.js'
 import { createBlock, setTaskState } from './block-edits.js'
 import { addTagProperty } from './tag-schema.js'
-import { getBlockProperties, hideBlockField, removePropertyValue } from './block-properties.js'
+import { getBlockProperties, removePropertyValue } from './block-properties.js'
+import { hideBlockField } from './value-removal.js'
 import { updatePropertyDefinition } from './property-definitions.js'
 import { readTaggedWindow } from './tagged-window.js'
 import type { Ctx } from './context.js'
@@ -30,7 +31,9 @@ import { getBlockReferences, getInverseRelations } from './references.js'
 import { getChildren, getChildrenOf } from './child-rows.js'
 import { isListedClonePlacement } from './complete-rows.js'
 import { stampMadeAt } from './places.js'
-import { listCounts, ROW_FACTS_CAP } from './row-facts.js'
+import { linkTags, listCounts, ROW_FACTS_CAP } from './row-facts.js'
+import { addTag } from './tag-edits.js'
+import { serializeWorkspace } from '../org-sync/sync.js'
 import { repeatTask } from './task-repeat.js'
 import { setBlockView } from './views.js'
 import { FormulaKeeper } from './formula-kept.js'
@@ -69,7 +72,7 @@ function linksRead(id: string): Record<string, string[] | null> {
   for (const target of targets) {
     const live = db.prepare('SELECT 1 FROM blocks WHERE id = ? AND id NOT IN (SELECT block_id FROM trash)').get(target) !== undefined
     out[target] = live
-      ? (db.prepare('SELECT tag FROM block_tags WHERE block_id = ? ORDER BY created_at, rowid').pluck().all(target) as string[])
+      ? (db.prepare('SELECT tag FROM block_tags WHERE block_id = ? ORDER BY tag').pluck().all(target) as string[])
       : null
   }
   return out
@@ -269,6 +272,27 @@ describe("a row's facts are the reads they replace", () => {
     expect(present(getChildrenOf(ctx, [PROJECT])[0]).find(r => r.block.id === STEP)?.facts?.madeAt).toBe(place)
     const wrong = [...wrongFacts(ctx), ...wrongEntries(ctx)]
     expect(wrong).toEqual([])
+  })
+})
+
+// A row's tags keep one order, by name as the file writes them, whether the
+// index is kept or rebuilt (#1799): a tag's time isn't in the files.
+describe("a row's tags", () => {
+  it('list by name, as kept and after a rebuild from the files', () => {
+    const ctx = ctxOf()
+    const id = createBlock(ctx, 'Tagged twice', null, HOME, 'zz').block.id
+    addTag(ctx, id, 'zebra')
+    addTag(ctx, id, 'apple')
+    expect(linkTags(ctx, [id])[id]).toEqual(['apple', 'zebra'])
+    const dir2 = mkdtempSync(join(tmpdir(), 'aleph-row-facts-'))
+    const rebuilt = openDatabase(dir2)
+    try {
+      loadWorkspace(rebuilt, serializeWorkspace(db))
+      expect(linkTags({ db: rebuilt, requestOrgSync: () => {} }, [id])[id]).toEqual(['apple', 'zebra'])
+    } finally {
+      rebuilt.close()
+      rmSync(dir2, { recursive: true, force: true })
+    }
   })
 })
 

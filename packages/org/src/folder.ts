@@ -29,7 +29,7 @@
 // the Calendar and each year their dated children in date order, and the
 // Library its pages in the order they were made.
 
-import { ANCHOR_LABELS, monthHeading, present, readMonthHeading, readYearHeading, wallTime, yearBlockId, yearOfId } from '@aleph/shared'
+import { ANCHOR_LABELS, monthHeading, present, readMonthHeading, readYearHeading, wallTime, yearBlockId, yearOfId, now as clockNow } from '@aleph/shared'
 import { createdOfId, parseCreatedValue } from './timestamp.js'
 import {
   DAYS_BLOCK_ID,
@@ -426,7 +426,7 @@ function headingsOf(lines: readonly string[], zone: string): Heading[] {
  * Library page with no `:CREATED:` goes in `now`'s month, as the load dates
  * it; each month in the workspace's home zone, `zone`.
  */
-export function splitText(text: string, zone: string, now: number = Date.now()): Map<string, string> {
+export function splitText(text: string, zone: string, now: number = clockNow()): Map<string, string> {
   const lines = text.split('\n')
   if (lines[lines.length - 1] === '') lines.pop()
   const line = (i: number) => `${String(lines[i])}\n`

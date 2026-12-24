@@ -209,6 +209,23 @@ test.describe('a click on a bullet', () => {
     }
   })
 
+  // The first open after a launch reads its rows for the first time: it grows as every later open does (backlog #1523).
+  test('the first open after a launch grows over the same slow time as a later one', async () => {
+    const ws = await launchWith(TALL)
+    try {
+      const { page } = ws
+      await gotoSection(page, 'Notebook')
+      await expect(bullet(page)).toBeVisible()
+      const opening = recordChildren(page, 800)
+      await page.waitForTimeout(30)
+      await bullet(page).click()
+      const open = await opening
+      expect(moving(open), JSON.stringify(open)).toBeGreaterThanOrEqual(220)
+    } finally {
+      await ws.close()
+    }
+  })
+
   for (const startOpen of [false, true]) {
     test(`twice hoists, and Back finds the row ${startOpen ? 'open' : 'closed'} as it was`, async () => {
       const ws = await launchWith(SOURCE)

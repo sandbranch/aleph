@@ -45,13 +45,22 @@ function schedule(): void {
   }, QUIET_MS)
 }
 
-/** JSON with every object's keys sorted, so a value built by hand compares with one read. */
+/**
+ * JSON with every object's keys sorted, so a value built by hand compares with one read. A key named `updatedAt` is
+ * left out: a write that moves only a node's edited time names it in `edited` and raises no topic of its row
+ * (#1910), so a row read earlier holds the old time. What shows the time checks it where it shows it: the Last
+ * edited field its label, a list its order, a view its shown dates.
+ */
 function stable(value: unknown): string {
   return JSON.stringify(value, (_key, v: unknown) => {
     if (v instanceof Map) return { __map: [...v.entries()].sort(([a], [b]) => String(a).localeCompare(String(b))) }
     if (v instanceof Set) return { __set: [...v].sort() }
     if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
-      return Object.fromEntries(Object.entries(v as Record<string, unknown>).sort(([a], [b]) => a.localeCompare(b)))
+      return Object.fromEntries(
+        Object.entries(v as Record<string, unknown>)
+          .filter(([k]) => k !== 'updatedAt')
+          .sort(([a], [b]) => a.localeCompare(b)),
+      )
     }
     return v
   })

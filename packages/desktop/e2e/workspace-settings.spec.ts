@@ -6,13 +6,28 @@
 // none starts from the open workspace's, its name its own, and each keeps
 // its own after.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { launchWith, ONE_PROPERTY_ONE_TAG, writeWorkspaceText } from './workspace.js'
 import { centreBelow, elementInk, textInk } from './ink.js'
 import { present } from '@aleph/shared'
+
+/**
+ * A parent folder of its own for a workspace whose name is typed in Settings: the name renames the folder
+ * (#1694), which the harness's default place, holding the app's data, can't stand.
+ */
+function renamableParent(): string {
+  return mkdtempSync(join(tmpdir(), 'aleph-e2e-parent-'))
+}
+
+/** The window after a rename of the folder (#1694): Settings closed by the reload, and the app painted again. */
+async function windowStartedOver(page: Page): Promise<void> {
+  await expect(page.locator('.settings-pane')).toHaveCount(0)
+  await page.waitForSelector('.sidebar-item-label')
+}
 
 async function openWorkspacePage(page: Page): Promise<void> {
   await page.keyboard.press('ControlOrMeta+,')
@@ -34,9 +49,12 @@ async function pickEmoji(page: Page, search: string, emoji: string): Promise<voi
 }
 
 test('a name and an emoji set in Settings show in the switcher and the title, and outlive a relaunch', async () => {
-  const ws = await launchWith(ONE_PROPERTY_ONE_TAG)
+  const parent = renamableParent()
+  const ws = await launchWith(ONE_PROPERTY_ONE_TAG, { parent })
   let { page } = ws
-  const file = join(ws.dir, '.aleph', 'settings.json')
+  // The folder takes the name typed (#1694), so the file's place moves with it.
+  let where = ws.dir
+  const file = () => join(where, '.aleph', 'settings.json')
   const title = () => ws.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().map((w) => w.getTitle()))
   try {
     // The folder's own name until one is given, and nothing written but
@@ -44,7 +62,7 @@ test('a name and an emoji set in Settings show in the switcher and the title, an
     // (docs/plans/home-time-zone.md; docs/plans/fx2-formula-rows.md, step 8).
     const folder = (await trigger(page).locator('.sidebar-workspace-trigger-name').innerText()).trim()
     await expect.poll(title).toContain(folder)
-    expect(existsSync(file) ? Object.keys(JSON.parse(readFileSync(file, 'utf8')) as object).sort() : []).toEqual(['numbers', 'timeZone'])
+    expect(existsSync(file()) ? Object.keys(JSON.parse(readFileSync(file(), 'utf8')) as object).sort() : []).toEqual(['numbers', 'timeZone'])
 
     await openWorkspacePage(page)
     const name = page.getByLabel('Workspace name')
@@ -53,6 +71,11 @@ test('a name and an emoji set in Settings show in the switcher and the title, an
     await name.press('Enter')
     await expect(trigger(page).locator('.sidebar-workspace-trigger-name')).toHaveText('Notas de casa')
     await expect.poll(title).toContain('Notas de casa')
+    // The folder is renamed, and the window starts over with Settings closed.
+    where = join(parent, 'Notas de casa')
+    await expect.poll(() => existsSync(join(where, 'home.org'))).toBe(true)
+    await windowStartedOver(page)
+    await openWorkspacePage(page)
 
     // Aleph's own panel, searched in Portuguese (docs/plans/emoji-panel.md).
     await pickEmoji(page, 'raposa', '🦊')
@@ -72,34 +95,41 @@ test('a name and an emoji set in Settings show in the switcher and the title, an
     expect(Math.abs(emojiInk.left - emojiBox.x - (emojiBox.x + emojiBox.width - removeInk.right))).toBeLessThan(1)
     // A window shows a change at once; the main process keeps it just after.
     await expect
-      .poll(() => JSON.parse(readFileSync(file, 'utf8')) as unknown)
+      .poll(() => JSON.parse(readFileSync(file(), 'utf8')) as unknown)
       .toEqual({ name: 'Notas de casa', emoji: '🦊', timeZone: expect.any(String), numbers: expect.any(Object) })
 
     page = await ws.relaunch()
     await expect(trigger(page).locator('.sidebar-workspace-trigger-name')).toHaveText('Notas de casa')
     await expect(trigger(page).locator('.sidebar-workspace-trigger-emoji')).toHaveText('🦊')
 
-    // Taken off, the folder's name and no emoji again; the file keeps nothing.
+    // Taken off, the folder's name (now the name typed, which the folder took) and no emoji again; the file keeps nothing.
     await openWorkspacePage(page)
     await page.getByLabel('Remove the emoji').click()
     await page.getByLabel('Workspace name').fill('')
     await page.getByLabel('Workspace name').press('Enter')
-    await expect(trigger(page).locator('.sidebar-workspace-trigger-name')).toHaveText(folder)
+    await expect(trigger(page).locator('.sidebar-workspace-trigger-name')).toHaveText('Notas de casa')
     await expect(trigger(page).locator('.sidebar-workspace-trigger-emoji')).toHaveCount(0)
-    await expect.poll(() => JSON.parse(readFileSync(file, 'utf8')) as unknown).toEqual({ timeZone: expect.any(String), numbers: expect.any(Object) })
+    expect(folder).not.toBe('Notas de casa')
+    await expect.poll(() => JSON.parse(readFileSync(file(), 'utf8')) as unknown).toEqual({ timeZone: expect.any(String), numbers: expect.any(Object) })
   } finally {
     await ws.close()
+    rmSync(parent, { recursive: true, force: true })
   }
 })
 
 test('a settings file another app filled with keys Aleph doesn’t know leaves the name and emoji at a relaunch, and gets them back', async () => {
-  const ws = await launchWith(ONE_PROPERTY_ONE_TAG)
+  const parent = renamableParent()
+  const ws = await launchWith(ONE_PROPERTY_ONE_TAG, { parent })
   let { page } = ws
-  const file = join(ws.dir, '.aleph', 'settings.json')
+  // The name typed renames the folder (#1694).
+  const file = join(parent, 'Notas de casa', '.aleph', 'settings.json')
   try {
     await openWorkspacePage(page)
     await page.getByLabel('Workspace name').fill('Notas de casa')
     await page.getByLabel('Workspace name').press('Enter')
+    await expect.poll(() => existsSync(file)).toBe(true)
+    await windowStartedOver(page)
+    await openWorkspacePage(page)
     await pickEmoji(page, 'raposa', '🦊')
     await expect.poll(() => JSON.parse(readFileSync(file, 'utf8')) as object).toMatchObject({ name: 'Notas de casa', emoji: '🦊' })
     // Backlog #1367: a file holding none of the settings' keys, as another app or a sync's conflict leaves one.
@@ -111,6 +141,7 @@ test('a settings file another app filled with keys Aleph doesn’t know leaves t
     await expect.poll(() => JSON.parse(readFileSync(file, 'utf8')) as object).toMatchObject({ name: 'Notas de casa', emoji: '🦊' })
   } finally {
     await ws.close()
+    rmSync(parent, { recursive: true, force: true })
   }
 })
 
@@ -190,7 +221,10 @@ test('the emoji panel opens whole at the first click, with Recent, its tabs and 
     // Every frame from the click: the panel shows nothing until its grid is
     // drawn, and shows it within a fifth of a second.
     await page.evaluate(() => {
-      const inPage = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error('expected a value'); return v }
+      const inPage = <T>(v: T | null | undefined): T => {
+        if (v === null || v === undefined) throw new Error('expected a value')
+        return v
+      }
       const w = window as unknown as { __frames: Array<{ t: number; seen: boolean; emoji: number }>; __clickAt: number }
       w.__frames = []
       const start = performance.now()
@@ -212,7 +246,10 @@ test('the emoji panel opens whole at the first click, with Recent, its tabs and 
     })
     const seen = frames.filter((f) => f.seen)
     expect(seen.length).toBeGreaterThan(0)
-    expect(seen.every((f) => f.emoji > 0), JSON.stringify(seen.slice(0, 3))).toBe(true)
+    expect(
+      seen.every((f) => f.emoji > 0),
+      JSON.stringify(seen.slice(0, 3)),
+    ).toBe(true)
     // Nine emoji a row fit inside it: the grid scrolls down alone, with no bar or corner along its bottom.
     const sideways = await panel.locator('.emoji-panel-viewport').evaluate((v) => v.scrollWidth - v.clientWidth)
     expect(sideways).toBeLessThanOrEqual(0)
@@ -240,12 +277,16 @@ test('the emoji panel opens whole at the first click, with Recent, its tabs and 
     await grid.first().hover()
     await expect(panel.locator('.emoji-panel-name')).toHaveText('Fox')
     for (const theme of ['light', 'dark']) {
-      await page.evaluate((t) => { document.documentElement.setAttribute('data-theme', t) }, theme)
+      await page.evaluate((t) => {
+        document.documentElement.setAttribute('data-theme', t)
+      }, theme)
       const picture = await elementInk(page, panel.locator('.emoji-panel-active'), 0)
       const capital = await textInk(page, panel.locator('.emoji-panel-name'), 'F')
       expect(Math.abs(centreBelow(picture, capital)), `${theme}: ${JSON.stringify(picture)} ${JSON.stringify(capital)}`).toBeLessThanOrEqual(0.75)
     }
-    await page.evaluate(() => { document.documentElement.removeAttribute('data-theme') })
+    await page.evaluate(() => {
+      document.documentElement.removeAttribute('data-theme')
+    })
 
     // The tone, cycled to medium, tones what's shown and what's picked.
     const tone = panel.locator('.emoji-panel-tone')

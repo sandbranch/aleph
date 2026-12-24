@@ -16,6 +16,8 @@ import type { Page } from 'playwright'
 import { gotoSection, launchPeer, launchWith } from './workspace.js'
 import { lineEndKey } from './line-keys.js'
 import { drawer } from '../test-support/org-headings.js'
+import { keyAfterLast } from '../test-support/in-app.js'
+import { generateNKeysBetween, present } from '@aleph/shared'
 
 const HOME = '00000000-0000-0000-0000-000000000008'
 const HOME_ROW = 'A row on Home'
@@ -74,11 +76,15 @@ test('a computer that started its own document joins the workspace’s once its 
   test.setTimeout(180_000)
   const ws = await launchWith(SOURCE)
   let firstDevice = ''
+  // Three keys after Home's rows, in the order the rows are written.
+  let keys: string[] = []
   const held = join(ws.dir, '..', `${ws.dir.split('/').at(-1) ?? 'ws'}-held-base`)
   const peer = await (async () => {
     await expect.poll(() => baseWhole(ws.dir), { timeout: 30_000 }).toBe(true)
     // The files change after the first computer's seed: a seed of them now makes other operations.
-    await addRow(ws.page, BEFORE, 'z0')
+    const first = await keyAfterLast(ws.page, HOME)
+    keys = [first, ...generateNKeysBetween(first, null, 2)]
+    await addRow(ws.page, BEFORE, present(keys[0]))
     await expect.poll(() => filesText(ws.dir).includes(BEFORE), { timeout: 15_000 }).toBe(true)
     firstDevice = readdirSync(join(ws.dir, '.aleph', 'devices'))[0] ?? ''
     // The base has not reached the second computer.
@@ -94,8 +100,8 @@ test('a computer that started its own document joins the workspace’s once its 
     const toast = b.locator('.toast')
     await expect(toast).toHaveText(HELD, { timeout: 30_000 })
 
-    await addRow(ws.page, FIRST, 'z1')
-    await addRow(b, SECOND, 'z2')
+    await addRow(ws.page, FIRST, present(keys[1]))
+    await addRow(b, SECOND, present(keys[2]))
     await b.waitForTimeout(8_000)
     await expect(rowOn(b, FIRST), 'the first computer’s row waits for the base').toHaveCount(0)
     await expect(toast).toHaveText(HELD)

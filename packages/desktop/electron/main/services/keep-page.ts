@@ -11,7 +11,7 @@
 // services, one transaction; the window keeps it as one undo step. What
 // reads the web is `../keep-page.ts`.
 
-import { MONTH_NAMES, OWN_FIELDS, type ArticleBlock, type KeptPageRef, type OwnFieldRole, present } from '@aleph/shared'
+import { MONTH_NAMES, OWN_FIELDS, type ArticleBlock, type KeptPageRef, type OwnFieldRole, present, nowDate } from '@aleph/shared'
 import type { Ctx } from './context.js'
 import { createBlock } from './block-edits.js'
 import { addTagProperty, getTagSchema } from './tag-schema.js'
@@ -43,13 +43,13 @@ function pageFields(ctx: Ctx, tag: string): Map<OwnFieldRole, string> {
 }
 
 const today = () => {
-  const d = new Date()
+  const d = nowDate()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
 /** Today in the words a day's name uses: "17 November 2026". */
 const todayInWords = () => {
-  const d = new Date()
+  const d = nowDate()
   return `${d.getDate()} ${String(MONTH_NAMES[d.getMonth()])} ${d.getFullYear()}`
 }
 

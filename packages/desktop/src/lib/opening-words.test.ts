@@ -11,6 +11,7 @@ describe('the opening card’s line (EA15d)', () => {
     expect(openingLine(undefined, plain)).toBe('Getting the workspace ready…')
     expect(openingLine({ phase: 'history' }, plain)).toBe('Reading your notes’ earlier versions…')
     expect(openingLine({ phase: 'load' }, plain)).toBe('Reading your notes…')
+    expect(openingLine({ phase: 'folder' }, plain)).toBe('Waiting for the workspace’s folder to open…')
     expect(openingLine({ phase: 'join' }, plain)).toBe('Reading your other devices’ changes…')
     expect(openingLine({ phase: 'write' }, plain)).toBe('Writing your other devices’ changes into the files…')
     expect(openingLine({ phase: 'settle' }, plain)).toBe('Finishing your last changes…')

@@ -271,6 +271,12 @@
         "filled"
       ]
     },
+    "key": {
+      "16": [
+        "regular",
+        "filled"
+      ]
+    },
     "keyboard": {
       "16": [
         "regular",
@@ -319,6 +325,14 @@
       "16": [
         "regular",
         "filled"
+      ]
+    },
+    "mention": {
+      "12": [
+        "regular"
+      ],
+      "16": [
+        "regular"
       ]
     },
     "molecule": {

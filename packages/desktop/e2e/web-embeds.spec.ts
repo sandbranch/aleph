@@ -8,7 +8,8 @@
 // per view, out of the file, as an image's figure is. A local server stands
 // in for the web.
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { join } from 'node:path'
@@ -287,6 +288,62 @@ ${drawer(ROW)}`
     await expect(card).toHaveCount(1)
     // Nothing of it in the file.
     expect(workspaceText(ws.dir)).not.toContain('LINK_PREVIEW')
+  } finally {
+    await ws.close()
+  }
+})
+
+// The phone draws a card where the Mac does (backlog #1772): a card shown
+// keeps its page's title and site in app data, and its picture, shrunk on
+// the window's worker and written by the main process into the folder's
+// `.aleph/link-pictures/` by a hash of its address (#1788; the stand-in's
+// picture is see-through, so a PNG, of its own size as it is smaller than
+// the copy's); the phone's snapshot written after the next save carries
+// both, and a card taken off its row forgets its page and removes its picture.
+test("a card shown keeps its page and its picture for the phone's snapshot, and one taken off forgets both", async () => {
+  const MOSS = `${origin}/moss`
+  const PICTURE = `.aleph/link-pictures/${createHash('sha256').update(MOSS).digest('hex').slice(0, 32)}.png`
+  const PAGE = { title: 'A Field Guide to Moss', siteName: 'Moss Society', picture: PICTURE }
+  const source = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** [[${MOSS}]]
+${drawer('md300000-0000-4000-a000-000000000041')}*** A row to type in
+${drawer('md300000-0000-4000-a000-000000000042')}`
+  const ws = await launchWith(source)
+  const read = (path: string): unknown => {
+    try {
+      return JSON.parse(readFileSync(join(ws.dir, path), 'utf8'))
+    } catch {
+      // why: not written yet.
+      return null
+    }
+  }
+  const kept = () => read('userdata/link-previews.json')
+  const carried = () => (read('.aleph/snapshot.json') as { linkPreviews?: unknown } | null)?.linkPreviews ?? null
+  try {
+    const { page } = ws
+    await gotoSection(page, 'Notebook')
+    await switchPreview(page, pills(page).first(), 'Show preview')
+    await expect(page.locator('.web-embed-card')).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect.poll(kept).toEqual([[MOSS, PAGE]])
+    const copy = readFileSync(join(ws.dir, PICTURE))
+    expect(copy.subarray(1, 4).toString('latin1')).toBe('PNG')
+    // Its header's width and height: the 1×1 stand-in, never made larger.
+    expect([copy.readUInt32BE(16), copy.readUInt32BE(20)]).toEqual([1, 1])
+    // A save, and the snapshot written after it carries the page and names its picture.
+    await page.locator('.block-editor-input', { hasText: 'A row to type in' }).click()
+    await page.keyboard.press(lineEndKey)
+    await page.keyboard.type(' now')
+    await page.locator('.section-title').first().click()
+    await expect.poll(() => workspaceText(ws.dir)).toContain('*** A row to type in now\n')
+    await expect.poll(carried, { timeout: 30_000 }).toEqual({ [MOSS]: PAGE })
+    // Taken off by its ×, its page is forgotten.
+    await page.locator('.web-embed-card').hover()
+    await page.locator('.web-embed-remove').click()
+    await expect(page.locator('.web-embed-card')).toHaveCount(0)
+    await expect.poll(kept).toEqual([])
+    await expect.poll(() => existsSync(join(ws.dir, PICTURE))).toBe(false)
   } finally {
     await ws.close()
   }

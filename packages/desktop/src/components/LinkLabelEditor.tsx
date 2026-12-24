@@ -54,7 +54,7 @@ export function LinkLabelEditor({
     onClose()
   }
 
-  useFocusWhenPlaced(inputRef, { select: true })
+  const focusLabel = useFocusWhenPlaced(inputRef, { select: true })
 
   // A press outside, or another popover opening, saves what was typed.
   useDismiss(
@@ -70,7 +70,7 @@ export function LinkLabelEditor({
   )
 
   return (
-    <PortaledAutocomplete className="link-label-editor" anchorEl={pill} surfaceRef={surfaceRef}>
+    <PortaledAutocomplete className="link-label-editor" anchorEl={pill} surfaceRef={surfaceRef} onPlaced={focusLabel}>
       <div className="link-label-editor-body">
         <div className="link-label-field">
           <TextInput

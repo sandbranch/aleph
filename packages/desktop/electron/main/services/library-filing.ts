@@ -36,13 +36,13 @@
 import type { Database } from 'better-sqlite3'
 import { randomUUID } from 'node:crypto'
 import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, ROOT_BLOCK_ID, parseOrgLink } from '@aleph/org'
-import { ANCHOR_BLOCK_IDS, OPTIONS_KIND, QUOTE_KIND, generateKeyBetween, type Placement, present } from '@aleph/shared'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { ANCHOR_BLOCK_IDS, OPTIONS_KIND, QUOTE_KIND, generateKeyBetween, type Placement, present, now } from '@aleph/shared'
+import { AppError, type Ctx } from './context.js'
 import { isCalendarBlock } from './calendar-blocks.js'
 import { isSchemaBlock } from './schema-blocks.js'
 import { positionAfterLast } from './positions.js'
 import { statement } from '../db/statements.js'
-import { everyFieldBelowArm, fieldCount, FIELD_HOLDERS_SQL } from './node-places.js'
+import { everyFieldBelowArm, fieldCount, FIELD_HOLDERS_SQL, hasRowSql, inFieldSql } from './node-places.js'
 import { notCode } from './code-blocks.js'
 import { soleFilePath } from './asset-links.js'
 
@@ -53,19 +53,18 @@ const PLUCK = { pluck: true }
  * and through a live block's values (FD5): a value's children hang under it.
  */
 export function liveBlocks(db: Database): Set<string> {
-  const ids = db
-    .prepare(
-      'WITH RECURSIVE live(id) AS (' +
-        'SELECT ? ' +
-        'UNION SELECT p.block_id FROM placements p JOIN live ON p.parent_id = live.id ' +
-        'WHERE p.block_id NOT IN (SELECT block_id FROM trash) ' +
-        // A live block's values, whose children are written under it (FD5):
-        // through every field, whether or not the node has a row (`node-places.ts`).
-        `UNION ${everyFieldBelowArm('live', 'v.ref_block_id NOT IN (SELECT block_id FROM trash)')}` +
-        ') SELECT id FROM live',
-    )
-    .pluck()
-    .all(ROOT_BLOCK_ID) as string[]
+  const ids = statement(
+    db,
+    'WITH RECURSIVE live(id) AS (' +
+      'SELECT ? ' +
+      'UNION SELECT p.block_id FROM placements p JOIN live ON p.parent_id = live.id ' +
+      'WHERE p.block_id NOT IN (SELECT block_id FROM trash) ' +
+      // A live block's values, whose children are written under it (FD5):
+      // through every field, whether or not the node has a row (`node-places.ts`).
+      `UNION ${everyFieldBelowArm('live', 'v.ref_block_id NOT IN (SELECT block_id FROM trash)')}` +
+      ') SELECT id FROM live',
+    { pluck: true },
+  ).all(ROOT_BLOCK_ID) as string[]
   return new Set(ids)
 }
 
@@ -526,12 +525,11 @@ const REFILE_PLACE = 50
  */
 export function* refileInLibrarySteps(db: Database, blockIds: readonly string[]): Generator<void, void, void> {
   if (blockIds.length === 0) return
-  const pages = db
-    .prepare(
-      'SELECT p.id AS placement, p.position AS position, b.created_at AS created, b.id AS id FROM placements p JOIN blocks b ON b.id = p.block_id ' +
-        'WHERE p.parent_id = ? AND p.block_id IN (SELECT value FROM json_each(?)) ORDER BY b.created_at, p.position, p.rowid',
-    )
-    .all(LIBRARY_BLOCK_ID, JSON.stringify(blockIds)) as Array<{ placement: string; position: string; created: number; id: string }>
+  const pages = statement(
+    db,
+    'SELECT p.id AS placement, p.position AS position, b.created_at AS created, b.id AS id FROM placements p JOIN blocks b ON b.id = p.block_id ' +
+      'WHERE p.parent_id = ? AND p.block_id IN (SELECT value FROM json_each(?)) ORDER BY b.created_at, p.position, p.rowid',
+  ).all(LIBRARY_BLOCK_ID, JSON.stringify(blockIds)) as Array<{ placement: string; position: string; created: number; id: string }>
   const setPosition = statement(db, 'UPDATE placements SET position = ? WHERE id = ?')
   if (pages.length < REFILE_BY_TABLE) {
     const ids = pages.map(p => p.id)
@@ -625,7 +623,7 @@ export function sortLibrary(db: Database): void {
   }
   // Stable: pages made at one time keep their order.
   const sorted = [...rows].sort((a, b) => a.created - b.created)
-  const setPosition = db.prepare('UPDATE placements SET position = ? WHERE id = ?')
+  const setPosition = statement(db, 'UPDATE placements SET position = ? WHERE id = ?')
   sorted.forEach((row, i) => {
     if (row.position !== keys[i]) setPosition.run(keys[i], row.placement)
   })
@@ -647,7 +645,7 @@ export function fileInLibrary(db: Database, blockId: string): Placement {
     blockId,
     parentId: LIBRARY_BLOCK_ID,
     position: libraryPosition(db, blockId),
-    createdAt: nowMs(),
+    createdAt: now(),
     isReference: false,
   }
   statement(
@@ -705,10 +703,11 @@ function reconcileOne(db: Database, blockId: string, live: Liveness): void {
   // No place of its own outside. A filed node stays, as a link target or an
   // orphan. A node with no placement at all that something links to (a
   // stand-in included) is filed: that is how a link target the loader
-  // rebuilt gets written.
+  // rebuilt gets written. A value with no row of its own is no such node:
+  // its field is its place, and its holder writes it (#1930).
   if (!filed && linkedFromContent(db, blockId, live)) {
-    const placed = db.prepare('SELECT COUNT(*) FROM placements WHERE block_id = ?').pluck().get(blockId) as number
-    if (placed === 0) addLibraryPlacement(db, blockId)
+    const placed = statement(db, 'SELECT COUNT(*) FROM placements WHERE block_id = ?', { pluck: true }).get(blockId) as number
+    if (placed === 0 && fieldsHolding(db, blockId, live, 1) === 0) addLibraryPlacement(db, blockId)
   }
 }
 
@@ -905,6 +904,27 @@ export function fileIfUnplaced(db: Database, blockId: string): void {
   if (filedApart(db, blockId) || isTrashed(db, blockId)) return
   const placed = db.prepare('SELECT COUNT(*) FROM placements WHERE block_id = ?').pluck().get(blockId) as number
   if (placed === 0) addLibraryPlacement(db, blockId)
+}
+
+/**
+ * The rows among `blockIds` a merge left standing nowhere (backlog #1875): no
+ * placement, no field holding them, out of the trash. One computer took a row
+ * away for good as the other made a row under it, and the list the new row
+ * stood in went with the row it belonged to. Each is filed, as
+ * `fileIfUnplaced` files a node that outlived the delete of its last place,
+ * so the files write it and a load reads it where the index holds it. A node
+ * a field holds lives in that field, and stays as it is.
+ */
+export function fileUnplacedRows(db: Database, blockIds: readonly string[]): void {
+  if (blockIds.length === 0) return
+  const unplaced = statement(
+    db,
+    `SELECT b.id FROM blocks b WHERE b.id IN (SELECT value FROM json_each(?))
+       AND NOT ${hasRowSql('b.id')} AND NOT ${inFieldSql('b.id')} AND b.id NOT IN (SELECT block_id FROM trash)
+     ORDER BY b.rowid`,
+    PLUCK,
+  ).all(JSON.stringify(blockIds)) as string[]
+  for (const id of unplaced) fileIfUnplaced(db, id)
 }
 
 /**

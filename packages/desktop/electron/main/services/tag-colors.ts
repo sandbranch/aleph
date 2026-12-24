@@ -11,6 +11,7 @@ import type { Database } from 'better-sqlite3'
 import { TAGS_BLOCK_ID } from '@aleph/org'
 import { TAG_COLOR_NAMES, isTagColorName, isTagColorValue, normalTagColor, type TagColor, type TagColorName, type TagColorValue, present } from '@aleph/shared'
 import { AppError, type Ctx } from './context.js'
+import { statement } from '../db/statements.js'
 
 /**
  * The live tag blocks in placement order under Tags, each with its colour
@@ -34,7 +35,7 @@ interface LiveTag {
 
 function liveTags(db: Database): LiveTag[] {
   return (
-    db.prepare(LIVE_TAGS_SQL).all(TAGS_BLOCK_ID) as Array<{ id: string; name: string; color: string | null; text_formula: number }>
+    statement(db, LIVE_TAGS_SQL).all(TAGS_BLOCK_ID) as Array<{ id: string; name: string; color: string | null; text_formula: number }>
   ).map(r => ({ id: r.id, name: r.name, color: isTagColorValue(r.color) ? r.color : null, textFormula: r.text_formula === 1 }))
 }
 
@@ -74,7 +75,7 @@ export function ensureTagColors(db: Database): number {
   for (const t of tags) {
     if (t.color !== null && isTagColorName(t.color)) counts.set(t.color, present(counts.get(t.color)) + 1)
   }
-  const insert = db.prepare('INSERT OR REPLACE INTO tag_colors (tag_id, color) VALUES (?, ?)')
+  const insert = statement(db, 'INSERT OR REPLACE INTO tag_colors (tag_id, color) VALUES (?, ?)')
   // Before the first tag the cursor sits before the palette, so the first
   // assignment with nothing used is the first name.
   let cursor = -1

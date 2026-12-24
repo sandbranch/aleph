@@ -11,14 +11,13 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
 import { present } from '@aleph/shared'
-import { gotoSection, launchWith, openFieldFromTray, workspaceText } from './workspace.js'
+import { gotoSection, launchOn, openFieldFromTray, workspaceText } from './workspace.js'
 import { fieldOf } from './value-cells.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first.
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
@@ -29,13 +28,13 @@ const WEATHER = 'cb000000-0000-4000-a000-000000000001'
 
 /** Today's datetree heading, `2026-09-25 Friday`. */
 function todayHeading(): string {
-  const d = new Date()
+  const d = new Date(NOW)
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${present(DAYS[d.getDay()])}`
 }
 
 /** A datetree holding one row today. */
 function calendar(): string {
-  const d = new Date()
+  const d = new Date(NOW)
   return `*** ${d.getFullYear()}\n**** ${d.getFullYear()}-${pad(d.getMonth() + 1)} ${present(MONTHS[d.getMonth()])}\n***** ${todayHeading()}\n****** written today\n`
 }
 
@@ -78,7 +77,7 @@ async function closeSettings(page: Page): Promise<void> {
 }
 
 test('a tag chosen for every day gives each day its properties, writes nothing until one is filled, and leaves the value when it is taken off', async () => {
-  const ws = await launchWith(ORG)
+  const ws = await launch(ORG)
   let page = ws.page
   try {
     // Today's page, before any tag: no property on it.

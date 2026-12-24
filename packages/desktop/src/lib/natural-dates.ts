@@ -18,7 +18,7 @@
 
 import * as chrono from 'chrono-node'
 import type { DateTime, DateValue, Repeater, RepeatUnit } from '@aleph/shared'
-import { present } from '@aleph/shared'
+import { present, nowDate } from '@aleph/shared'
 
 type Context = Parameters<chrono.Parser['extract']>[0]
 
@@ -137,7 +137,7 @@ function point(c: chrono.ParsedComponents): DateTime {
  * The date `text` says, read from `ref` (now by default), or null when the
  * text is anything besides one date: a day, a moment, or a span between two.
  */
-export function parseNaturalDate(text: string, ref: Date = new Date()): DateValue | null {
+export function parseNaturalDate(text: string, ref: Date = nowDate()): DateValue | null {
   const wanted = text.trim().replace(/\s+/g, ' ')
   if (wanted === '' || /^\d{1,2}$/.test(wanted)) return null
   for (const parser of PARSERS) {

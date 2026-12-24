@@ -265,13 +265,19 @@ input[type='number'],
    views' fade names only the main column (D45), and while it runs nothing
    runs a transition of its own: the new picture is live, and a chip or a
    button easing to its new colour would lag behind the rest. Under reduced
-   motion the switch never starts a view transition. */
+   motion the switch never starts a view transition. A switch with no fade
+   (reduced motion, a window following another, launch) turns transitions
+   off the same way for the change alone (`.theme-at-once`, held through one
+   style flush), so every colour changes in one frame. */
 :root.theme-switching {
   view-transition-name: root;
 }
 :root.theme-switching *,
 :root.theme-switching *::before,
-:root.theme-switching *::after {
+:root.theme-switching *::after,
+:root.theme-at-once *,
+:root.theme-at-once *::before,
+:root.theme-at-once *::after {
   transition: none !important;
 }
 ::view-transition-old(root),

@@ -5,6 +5,7 @@
 
 import type {
   AddedPlace,
+  WorkspaceRenameResult,
   AssetStorageStats,
   CaptureDraft,
   CaptureKeyStatus,
@@ -14,6 +15,8 @@ import type {
   CopiedRows,
   CopyRowsRequest,
   Features,
+  IdentityResult,
+  IdentityView,
   KeepEstimate,
   KeepParts,
   KeepProgress,
@@ -45,6 +48,8 @@ declare global {
       /** The efficiency audit's switch (`lib/audit.ts`). */
       audit?: boolean
       verifyChanges?: boolean
+      /** The app clock's offset in milliseconds (`@aleph/shared`'s clock.ts); 0 or absent on the real clock. */
+      clockOffset?: number
       invoke<T>(channel: string, args?: Record<string, unknown>): Promise<T>
       invokeAnswer?<T>(channel: string, args?: Record<string, unknown>): Promise<{ value: T; upTo: number | null }>
       invokeMany?(
@@ -84,6 +89,9 @@ declare global {
       onSelectAll(callback: () => void): () => void
       onPasteAsClones(callback: () => void): () => void
       triggerPaste(): Promise<void>
+      onWritingMode(callback: () => void): () => void
+      writingModeState(on: boolean): void
+      windowButtons(visible: boolean): void
       getOrgPath(): Promise<string>
       getWorkspaceStatus(): Promise<{ path: string | null; dir: string | null; status: string }>
       skipBaseWait(): Promise<void>
@@ -112,6 +120,7 @@ declare global {
       workspaceSettingsSync?(): WorkspaceSettings
       getWorkspaceSettings(): Promise<WorkspaceSettings>
       setWorkspaceSettings(patch: Partial<WorkspaceSettings>): Promise<WorkspaceSettings>
+      renameWorkspace?(name: string | null): Promise<WorkspaceRenameResult>
       onWorkspaceSettingsChanged(callback: (settings: WorkspaceSettings) => void): () => void
       getKeymap(): Promise<Keymap>
       setKeymap(keymap: Keymap): Promise<void>
@@ -141,6 +150,9 @@ declare global {
       getConnections(): Promise<ConnectionsState | null>
       setConnections(patch: { mcp?: boolean; api?: boolean }): Promise<ConnectionsState | null>
       newConnectionToken(): Promise<ConnectionsState | null>
+      setUpClaudeDesktop(): Promise<ConnectionsState | null>
+      removeFromClaudeDesktop(): Promise<ConnectionsState | null>
+      showClaudeDesktopFile(): Promise<void>
       onConnectionStep(callback: (step: ConnectionStep) => void): () => void
       updateState(): Promise<UpdateAnswer>
       checkForUpdates(): Promise<void>
@@ -148,9 +160,27 @@ declare global {
       installUpdate(): Promise<void>
       setUpdateAuto(on: boolean): Promise<UpdateAnswer>
       onUpdateState(callback: (state: UpdateState) => void): () => void
+      /** The identity service (docs/plans/n1-identity.md, 4.5; `lib/identity-ipc.ts` wraps these). */
+      identityState(): Promise<IdentityView>
+      identityUnlock(passphrase: string): Promise<IdentityResult>
+      identityCreate(passphrase: string | null): Promise<IdentityResult<{ words: string[] }>>
+      identitySheet(): Promise<IdentityResult<{ words: string[] }>>
+      identityChallenge(): Promise<IdentityResult<{ ask: number[] }>>
+      identityConfirmSheet(answers: string[]): Promise<IdentityResult>
+      identityRecover(text: string, passphrase: string | null, other: boolean): Promise<IdentityResult>
+      identityAsk(): Promise<IdentityResult>
+      identityCancelAsk(): Promise<IdentityResult>
+      identityApprove(words: string[]): Promise<IdentityResult<{ name: string }>>
+      identityRemove(device: string): Promise<IdentityResult>
+      identityRejoin(): Promise<IdentityResult>
+      identityForgetKey(): Promise<IdentityResult>
+      onIdentityChanged(callback: () => void): () => void
       setPreviewSite(site: string, answer: boolean | null): Promise<WorkspaceSettings | null>
       linkPreview(url: string): Promise<LinkPreview | null>
       forgetLinkPreview?(url: string): Promise<unknown>
+      /** The phone's copy of a card's picture (backlog #1788): whether the folder lacks it, and its bytes to write. */
+      linkPictureWanted?(url: string): Promise<boolean>
+      writeLinkPicture?(url: string, bytes: ArrayBuffer): Promise<boolean>
       setPreviewsOn(on: boolean): Promise<WorkspaceSettings | null>
     }
   }

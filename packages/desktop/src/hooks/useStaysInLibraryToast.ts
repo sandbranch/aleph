@@ -26,7 +26,7 @@ export function useStaysInLibraryToast(): void {
         { label: 'Show', run: () => void jumpToBlock(stays.blockId, 'link') },
         {
           label: 'Delete everywhere',
-          run: () => void historyStore.batch('delete-block', () => recordDissolveLibraryNode(stays.blockId, true), stays.blockId).then(() => { bump() }),
+          run: () => void historyStore.batch('delete-block', () => recordDissolveLibraryNode(stays.blockId), stays.blockId).then(() => { bump() }),
         },
       ])
     }, () => {})

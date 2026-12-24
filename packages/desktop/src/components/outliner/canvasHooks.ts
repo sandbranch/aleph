@@ -11,7 +11,7 @@ import { LIBRARY_BLOCK_ID,
   type ClipboardSourceRow,
   type CopiedRows,
   type PasteTarget,
-  type TaskState, present } from '@aleph/shared'
+  type TaskState, present, now as clockNow } from '@aleph/shared'
 import { useSelectionContext } from '../../contexts/SelectionContext.js'
 import { useCollapseContext } from '../../contexts/CollapseContext.js'
 import { useOutlinerContext } from '../../contexts/OutlinerContext.js'
@@ -20,7 +20,7 @@ import { localDataService, rawLocalDataService } from '../../services/local-data
 import { chromeInset } from '../../lib/chrome.js'
 import { fieldAddressOf } from '../../lib/property-keys.js'
 import { edgeScrollDelta, outlineScroller } from '../../lib/edge-scroll.js'
-import { focusedRowKey, pageRows, rangeKeys, ringsFixed, topMostSelected, widenedSelection } from '../../lib/selection-rows.js'
+import { focusedRowKey, focusRowAtEnd, landingEditor, pageRows, rangeKeys, ringsFixed, ringsFrame, topMostSelected, widenedSelection } from '../../lib/selection-rows.js'
 import { ROW_FOCUSABLE, RowsModel, listsCalendar, type KnownRow, type VisibleRow } from '../../lib/visible-rows.js'
 import { contentToPlainText, parseSoleLink } from '../../lib/render-links.js'
 import { editAtKey } from '../../services/outline-edit.js'
@@ -216,18 +216,18 @@ export function useMarqueeSelection(containerRef: React.RefObject<HTMLDivElement
         blurActive()
         if (!anchor) {
           anchorRef.current = key
-          setSelectedIds(new Set([key]))
+          setSelectedIds(new Set([key]), 'dismissed', 'mouse')
           return
         }
         anchorRef.current = anchor
-        setSelectedIds(new Set(rangeKeys(rows, anchor, key)))
+        setSelectedIds(new Set(rangeKeys(rows, anchor, key)), 'dismissed', 'mouse')
         return
       }
 
       if (isClickableTarget(e.target)) {
         // Buttons / links / pills handle themselves. Drop any prior marquee
         // selection so the click feels clean.
-        clear()
+        clear('dismissed')
         return
       }
       additiveBase = null
@@ -243,7 +243,7 @@ export function useMarqueeSelection(containerRef: React.RefObject<HTMLDivElement
         // Started on text. Let the browser run text selection inside this
         // editor. We'll promote to marquee in handleMouseMove if the cursor
         // exits the editor.
-        clear()
+        clear('dismissed')
       } else {
         // Started on whitespace. Start the marquee right away.
         // `e.preventDefault()` below blocks the browser's default focus
@@ -287,7 +287,7 @@ export function useMarqueeSelection(containerRef: React.RefObject<HTMLDivElement
         const r = row.el.getBoundingClientRect()
         if (r.right >= x && r.left <= right && r.bottom >= top && r.top <= bottom) hits.add(row.key)
       }
-      setSelectedIds(hits)
+      setSelectedIds(hits, 'dismissed', 'mouse')
     }
 
     // Near the top or bottom edge the view scrolls, and the marquee keeps
@@ -380,14 +380,14 @@ export function useMarqueeSelection(containerRef: React.RefObject<HTMLDivElement
               anchorRef.current = toggle
             }
           }
-          setSelectedIds(next)
+          setSelectedIds(next, 'dismissed', 'mouse')
         }
         return
       }
       if (!wasDragging) {
         // Marquee was armed but the user never crossed the threshold — treat
         // as a plain click on whitespace and clear any prior selection.
-        clear()
+        clear('dismissed')
         return
       }
       // A fresh marquee's first row is where Shift+click measures from.
@@ -396,7 +396,7 @@ export function useMarqueeSelection(containerRef: React.RefObject<HTMLDivElement
     }
 
     function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === 'Escape') clear()
+      if (e.key === 'Escape') clear('dismissed')
     }
 
     // The caret going back into a row (↑, ↓ or Enter after a keyboard
@@ -406,7 +406,7 @@ export function useMarqueeSelection(containerRef: React.RefObject<HTMLDivElement
     // selects rows blurs the editor first, so none of them lands here.
     function handleFocusIn(e: FocusEvent) {
       const t = e.target as HTMLElement | null
-      if (t?.matches?.('[contenteditable="true"][data-block-id], [data-pill-widget][data-block-id]')) clear()
+      if (t?.matches?.('[contenteditable="true"][data-block-id], [data-pill-widget][data-block-id]')) clear('dismissed')
     }
 
     // Listen at the document level — drags often start in the empty area to
@@ -440,7 +440,7 @@ export function useSelectionActions(
   // lands there. Null for a shell that isn't a page (the graph's preview).
   pageId: string | null = null,
 ): React.ReactNode {
-  const { selectedIds, setSelectedIds, clear, anchorRef, actionsRef } = useSelectionContext()
+  const { selectedIds, setSelectedIds, clear, anchorRef, viaKeyboardRef, actionsRef } = useSelectionContext()
   const rowsClipboard = useRowsClipboard()
   const rowsClipboardRef = useRef(rowsClipboard)
   rowsClipboardRef.current = rowsClipboard
@@ -469,7 +469,7 @@ export function useSelectionActions(
   useEffect(() => {
     async function deleteSelected() {
       const keys = selectedIdsRef.current
-      if (keys.size === 0) return
+      if (keys.size === 0 || ringsFrame(model, keys)) return
       // Resolve each selected row-key to the action it implies:
       // - value rows  → removePropertyValue (trashing the underlying orphan
       //   leaves the value visible on next reload)
@@ -492,8 +492,7 @@ export function useSelectionActions(
         if (row.libraryEntry) libraryRows.push(row)
         else renderings.push(row)
       })
-      // `everywhere`: the Library rows' way, Delete everywhere or Keep it where it is.
-      const run = async (everywhere: boolean) => {
+      const run = async () => {
         // Wrap in blur-suppression so handleBlur on momentarily-blurred editors
         // doesn't auto-trash empty blocks or convert sole-link blocks to clones
         // (which would multiply placements per action). One history batch so
@@ -530,14 +529,14 @@ export function useSelectionActions(
             }
             // Every row in one call, one transaction and one save.
             await recordDeleteRenderings(deleting)
-            for (const row of libraryRows) await recordDissolveLibraryNode(present(row.blockId), everywhere)
+            for (const row of libraryRows) await recordDissolveLibraryNode(present(row.blockId))
           }, null)
           bump()
-          clear()
+          clear('acted')
         })
       }
       if (libraryRows.length === 0) {
-        await run(true)
+        await run()
         return
       }
       await requestDissolveRef.current(
@@ -841,7 +840,7 @@ export function useSelectionActions(
         })
         rememberMoveTo(destinationId)
         bump()
-        clear()
+        clear('acted')
       })
     }
 
@@ -867,7 +866,7 @@ export function useSelectionActions(
           if (next === state) continue
           // A block that can't be a task (an anchor, a calendar day) is
           // refused by the main process and stays as it was.
-          await recordSetTaskState(blockId, state, next).catch(() => { /* why: the main process refuses a state for this block, and it stays as it was. */ })
+          await recordSetTaskState(blockId, state, next, allPlain).catch(() => { /* why: the main process refuses a state for this block, and it stays as it was. */ })
         }
       }, null)
       bump()
@@ -892,7 +891,7 @@ export function useSelectionActions(
         return
       }
       anchorRef.current = present(result.rows[0]).placementId
-      setSelectedIds(new Set(result.rows.map((r) => r.placementId)))
+      setSelectedIds(new Set(result.rows.map((r) => r.placementId)), 'acted')
     }
 
     const placedRows = () => structuralRows().flatMap((r) => (r.blockId === null ? [] : [{ placementId: present(r.placementId), blockId: r.blockId, parentId: present(r.parentBlockId) }]))
@@ -941,6 +940,15 @@ export function useSelectionActions(
         e.preventDefault()
         e.stopPropagation()
         extendSelection(e.key === 'ArrowUp' ? -1 : 1)
+      } else if (!viaKeyboardRef.current && !e.shiftKey && !e.altKey && !e.metaKey && !e.ctrlKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown')) {
+        // After a mouse selection, ↑ lands in its top row and ↓ in its
+        // bottom row; a drag's origin editor may still hold focus (#1767).
+        const target = landingEditor(model, selectedIdsRef.current, e.key)
+        if (!target) return
+        e.preventDefault()
+        e.stopPropagation()
+        clear('dismissed')
+        focusRowAtEnd(target)
       } else if (e.key === 'Tab') {
         e.preventDefault()
         e.stopPropagation()
@@ -965,7 +973,7 @@ export function useSelectionActions(
       window.removeEventListener('keydown', handleKeyDown, true)
       actionsRef.current = null
     }
-  }, [containerRef, model, clear, bump, actionsRef, setSelectedIds, anchorRef])
+  }, [containerRef, model, clear, bump, actionsRef, setSelectedIds, anchorRef, viaKeyboardRef])
 
   // Rows on the clipboard (docs/plans/rows-on-the-clipboard.md): a copy, a
   // cut and a paste with rows selected, a paste with nothing focused, and
@@ -982,10 +990,10 @@ export function useSelectionActions(
           if (forCut) return null
           continue
         }
-        // A References entry or a search result stands for its node. A cut
-        // moves tree rows only: a Library entry's delete dissolves the node.
+        // A References entry or a search result stands for its node. A cut moves tree rows only: a
+        // Library entry's delete dissolves the node, and a year or a month holds its days (#1871).
         const listed = (row.notTreePosition && !row.placeFixed) || row.inReferences
-        if (forCut && (listed || row.libraryEntry)) return null
+        if (forCut && (listed || row.libraryEntry || row.frame)) return null
         out.push(listed ? { placementId: row.placementId, blockId, listed: true } : { placementId: row.placementId, blockId })
       }
       return out
@@ -1087,7 +1095,7 @@ export function useSelectionActions(
         if (result.refused > 0) ringRowBell(bellRow)
         if (selectAfter) {
           anchorRef.current = present(result.rows[0]).placementId
-          setSelectedIds(new Set(result.rows.map((r) => r.placementId)))
+          setSelectedIds(new Set(result.rows.map((r) => r.placementId)), 'acted')
         } else if (result.lastBlockId !== null) {
           outlinerCtxRef.current.requestFocus(result.lastBlockId)
         }
@@ -1638,8 +1646,8 @@ export function useOutlinerShortcuts(
 // as for the arrow keys (`OutlinerContext`): when an undo takes away a day's
 // only row, the + takes its place, not the first row of the references
 // below.
-// Anything that owns the keyboard while it is open.
-const KEYBOARD_OWNER = '.overlay-surface, [role="dialog"], .global-search-modal'
+// Anything that owns the keyboard while open. A floating toolbar owns no key: its buttons take no focus (#1746).
+const KEYBOARD_OWNER = '.overlay-surface:not(.floating-toolbar), [role="dialog"], .global-search-modal'
 // A click or an Escape this recent means the user chose where focus went.
 const DELIBERATE_MS = 300
 
@@ -1659,24 +1667,6 @@ interface RememberedRow {
 /** The keyboard stops in order: each row's focusables and the stops between (`lib/visible-rows.ts`). */
 function rowFocusables(model: RowsModel): HTMLElement[] {
   return model.focusables()
-}
-
-function focusRowAtEnd(target: HTMLElement): void {
-  if (target.isContentEditable) {
-    target.focus()
-    const sel = window.getSelection()
-    if (sel) {
-      const range = document.createRange()
-      range.selectNodeContents(target)
-      range.collapse(false)
-      sel.removeAllRanges()
-      sel.addRange(range)
-    }
-  } else {
-    // Pill widgets read the slot to land in on focus (see OutlinerContext).
-    target.dataset.enterSlot = 'right'
-    target.focus()
-  }
 }
 
 function focusIsLost(): boolean {
@@ -1770,7 +1760,7 @@ export function useFocusKeeper(
       timer = window.setTimeout(() => {
         timer = null
         if (!focusIsLost()) return
-        if (Date.now() - deliberateAt < DELIBERATE_MS || selectingRef.current) {
+        if (clockNow() - deliberateAt < DELIBERATE_MS || selectingRef.current) {
           suspended = true
           return
         }
@@ -1800,18 +1790,18 @@ export function useFocusKeeper(
       scheduleRestore()
     }
     function onPointerDown(e: PointerEvent) {
-      // A press inside a menu or dialog is not a choice of focus: the
-      // menu's Delete removes the row, and focus should follow the outline.
+      // A press inside a menu, a dialog or a toolbar is no choice of focus:
+      // the Delete in each removes rows, and focus should follow the outline.
       const t = e.target as Element | null
-      if (t?.closest?.(KEYBOARD_OWNER)) return
-      deliberateAt = Date.now()
+      if (t?.closest?.(`${KEYBOARD_OWNER}, .floating-toolbar`)) return
+      deliberateAt = clockNow()
     }
     function onKeyDownCapture(e: KeyboardEvent) {
       if (!present(container).contains(document.activeElement)) return
       // Escape is "stop editing". Any other key means a focus loss that
       // follows is the key's doing (Cmd+Shift+Backspace deleting the row), not the
       // click that came before it.
-      deliberateAt = e.key === 'Escape' ? Date.now() : 0
+      deliberateAt = e.key === 'Escape' ? clockNow() : 0
     }
 
     // Resume on a navigation key when nothing holds focus, or when a button

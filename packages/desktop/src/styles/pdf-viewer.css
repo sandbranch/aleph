@@ -70,12 +70,12 @@
   min-width: 72px;
   text-align: right;
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   white-space: nowrap;
 }
 
 .pdf-viewer-find-count.is-none {
-  color: var(--ink-ghost);
+  color: var(--ink-muted);
 }
 
 .pdf-viewer-pages {
@@ -99,8 +99,12 @@
   background: var(--surface-sunken);
 }
 
+/* The rail slides in from the sheet's left edge and back out on the row
+   spring, pushing the pane's edge (hooks/usePdfRail.ts writes every frame;
+   nothing animates here). It stands over the pane, whose edge it pushes. */
 .pdf-viewer-rail {
   position: absolute;
+  z-index: 1;
   top: 0;
   bottom: 0;
   left: 0;
@@ -126,7 +130,7 @@
   background: transparent;
   font: inherit;
   font-size: var(--type-caption-size);
-  color: var(--ink-faint);
+  color: var(--ink-muted);
   cursor: pointer;
 }
 
@@ -176,10 +180,31 @@
   left: 180px;
 }
 
+/* A zoom step's tween is a transform written on the pages' container from its
+   top-left corner (hooks/usePdfZoom.ts), so it is the origin. */
+.pdf-viewer-pane .pdfViewer {
+  transform-origin: 0 0;
+}
+
+/* Holds the pane's scrollable area while that transform shrinks the pages: a
+   hidden box the size the pane had once pdf.js laid the new scale out. */
+.pdf-viewer-pane .pdf-viewer-extent {
+  position: absolute;
+  top: 0;
+  left: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 /* pdf.js's pages keep their own spacing (a transparent border); the paper
    takes the image's shadow. */
 .pdf-viewer-pane .pdfViewer .page {
   background-color: transparent;
+  /* pdf.js sizes the page's content to the paper and adds its 9px border
+     outside it; the app's `border-box` reset would put the border inside,
+     shrinking the drawing by 18px and the paper's two sides by a different
+     factor at each scale (which a zoom step's one scale can't follow). */
+  box-sizing: content-box;
 }
 
 .pdf-viewer-pane .pdfViewer .page > .canvasWrapper {

@@ -1,8 +1,9 @@
 // The tabs a window comes back with (backlog #141): what reads back, what
 // doesn't, and the one in front kept through a dropped entry.
 
-import { describe, expect, it } from 'vitest'
-import { parseKeptSide, parseKeptTabs, readView } from './kept-tabs.js'
+import { present } from '@aleph/shared'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { keepSide, keepTabs, moveKeptTabs, parseKeptSide, parseKeptTabs, readKeptSide, readKeptTabs, readView } from './kept-tabs.js'
 
 const page = (blockId: string) => ({ type: 'block', rootId: 'home', blockId, hoistStack: ['home'], pathFrom: 0 })
 
@@ -71,5 +72,46 @@ describe('parseKeptSide', () => {
     expect(parseKeptSide({ tabs: [{ kind: 'tool', id: 'connect', tool: { kind: 'connect', from: '' } }] })).toBeNull()
     expect(parseKeptSide({ tabs: [] })).toBeNull()
     expect(parseKeptSide('pane')).toBeNull()
+  })
+})
+
+describe('moveKeptTabs (a workspace’s folder renamed, #1694)', () => {
+  const from = '/notes/Notes'
+  const to = '/notes/Studio'
+  const tabs = (blockId: string) => ({ views: [present(readView(page(blockId)))], active: 0 })
+  const side = {
+    tabs: [{ kind: 'view' as const, id: 'page' as const, view: present(readView(page('s'))) }],
+    activeId: 'page' as const,
+    recent: ['page' as const],
+  }
+
+  beforeEach(() => {
+    localStorage.clear()
+  })
+
+  it('moves the tabs and the side pane’s once, and the old path keeps none', () => {
+    keepTabs(from, tabs('a'))
+    keepSide(from, side)
+    moveKeptTabs(from, to)
+    expect(readKeptTabs(to)).toEqual(tabs('a'))
+    expect(readKeptSide(to)).toEqual(side)
+    expect(readKeptTabs(from)).toBeNull()
+    expect(readKeptSide(from)).toBeNull()
+    // Moved again, with nothing left at the old path, nothing changes.
+    moveKeptTabs(from, to)
+    expect(readKeptTabs(to)).toEqual(tabs('a'))
+  })
+
+  it('never moves over what the new path kept, and still drops the old', () => {
+    keepTabs(from, tabs('old'))
+    keepTabs(to, tabs('newer'))
+    moveKeptTabs(from, to)
+    expect(readKeptTabs(to)).toEqual(tabs('newer'))
+    expect(readKeptTabs(from)).toBeNull()
+  })
+
+  it('moves nothing where nothing was kept', () => {
+    moveKeptTabs(from, to)
+    expect(readKeptTabs(to)).toBeNull()
   })
 })

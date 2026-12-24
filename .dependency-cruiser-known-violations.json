@@ -71,34 +71,6 @@
   },
   {
     "type": "dependency",
-    "from": "packages/desktop/src/components/outline-item/useRowPointer.tsx",
-    "to": "packages/desktop/src/lib/ipc.ts",
-    "unresolvedTo": "../../lib/ipc.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "components-not-ipc"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/desktop/src/components/settings/ConnectionsSection.tsx",
-    "to": "packages/desktop/src/lib/ipc.ts",
-    "unresolvedTo": "../../lib/ipc.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "components-not-ipc"
-    }
-  },
-  {
-    "type": "dependency",
     "from": "packages/desktop/src/components/settings/PlacesSection.tsx",
     "to": "packages/desktop/src/lib/ipc.ts",
     "unresolvedTo": "../../lib/ipc.js",
@@ -1320,20 +1292,6 @@
     "from": "packages/desktop/src/hooks/useDeleteRendering.tsx",
     "to": "packages/desktop/src/components/TagName.tsx",
     "unresolvedTo": "../components/TagName.js",
-    "dependencyTypes": [
-      "local",
-      "import"
-    ],
-    "rule": {
-      "severity": "error",
-      "name": "hooks-not-components"
-    }
-  },
-  {
-    "type": "dependency",
-    "from": "packages/desktop/src/hooks/useLibraryDissolve.tsx",
-    "to": "packages/desktop/src/components/buttons/Button.tsx",
-    "unresolvedTo": "../components/buttons/Button.js",
     "dependencyTypes": [
       "local",
       "import"

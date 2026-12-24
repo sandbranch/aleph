@@ -8,7 +8,9 @@ import { describe, it, expect } from 'vitest'
 import { hostTimeZone, present } from '@aleph/shared'
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
-import { parse as parseIn, parseInChunks, parsePreamble } from './parse.js'
+import { parse as parseIn, parseInChunks, parsePreamble, propertiesHeadingAsWritten } from './parse.js'
+import { scanHeadings } from './cut.js'
+import { isPropertiesNode } from './properties-outline.js'
 
 /** The Mac's zone: the times these tests write and read are its. */
 const ZONE = hostTimeZone()
@@ -184,9 +186,8 @@ describe('scanner details', () => {
 
 // Xavier's trailing space (TASKS.md, 2026-10-02): a drawer-carrying heading
 // whose text is a sole link plus whitespace loads trimmed, so no layer can
-// disagree about whether it is one link. Other content keeps its spaces, its
-// last ones too since 2026-11-14, as the writer wrote them.
-it('trims whitespace around a sole-link heading, and only there', () => {
+// disagree about whether it is one link.
+it('trims whitespace around a sole-link heading, and at the end of any other', () => {
   const content =
     '* Root\n:PROPERTIES:\n:ID: 00000000-0000-0000-0000-000000000001\n:CREATED: [2026-10-02 Fri 09:00]\n:END:\n' +
     '** [[id:aa000000-0000-4000-a000-000000000001][Alpha]] \n' +
@@ -197,15 +198,16 @@ it('trims whitespace around a sole-link heading, and only there', () => {
   const sole = blocks.find(b => b.id === 'bb000000-0000-4000-a000-000000000001')
   const mixed = blocks.find(b => b.id === 'bb000000-0000-4000-a000-000000000002')
   expect(present(sole).content).toBe('[[id:aa000000-0000-4000-a000-000000000001][Alpha]]')
-  expect(present(mixed).content).toBe('mentions [[id:aa000000-0000-4000-a000-000000000001][Alpha]] ')
+  expect(present(mixed).content).toBe('mentions [[id:aa000000-0000-4000-a000-000000000001][Alpha]]')
 })
 
-// A row whose text ends in a space, saved while the caret was in it, loads as
-// it was saved (2026-11-14): the kept index stays what a rebuild makes.
-it('keeps the spaces a heading ends in, and drops the ones after its tags', () => {
-  const blocks = parse('* as you can imagine. \n* two  \n* TODO task \n* tagged   :a:  \n* \n* TODO \n')
-  expect(blocks.map(b => b.content)).toEqual(['as you can imagine. ', 'two  ', 'task ', 'tagged ', '', ''])
-  expect(blocks.map(b => b.task)).toEqual([null, null, 'todo', null, null, 'todo'])
+// Emacs puts a heading's tags at a column, with spaces or tabs before them,
+// whenever it touches the heading, and Org reads the title without them (#1739).
+it('reads a heading without the spaces its text ends in, its tags at a column or not', () => {
+  const blocks = parse(`* as you can imagine. \n* two  \n* TODO task \n* Daily sync${' '.repeat(47)}:standup:  \n* tabs\t\t:a:\n* \n* TODO \n* TODO${' '.repeat(60)}:a:\n`)
+  expect(blocks.map(b => b.content)).toEqual(['as you can imagine.', 'two', 'task', 'Daily sync', 'tabs', '', '', ''])
+  expect(blocks.map(b => b.task)).toEqual([null, null, 'todo', null, null, null, 'todo', 'todo'])
+  expect(blocks.map(b => b.tags)).toEqual([[], [], [], ['standup'], ['a'], [], [], ['a']])
 })
 
 // Inline code (C2, docs/plans/code-and-type.md) is heading text: the markers
@@ -265,5 +267,63 @@ describe('parseInChunks', () => {
     expect(pieces.pieces).toBeGreaterThanOrEqual(6)
     expect(pieces.blocks).toEqual(parse(text))
     expect(pieces.blocks.map(b => b.content)).not.toContain('Properties')
+  })
+})
+
+// The read in part knows a Properties outline written as Aleph writes it by
+// its drawer, and asks the parser of any other shape (backlog #1974). Where
+// it answers, it answers as the parser does.
+describe('a Properties outline known by its drawer', () => {
+  const parsed = (text: string) => {
+    const b = parseIn(text, 'UTC')[0]
+    return b !== undefined && isPropertiesNode(b)
+  }
+  const shapes: Record<string, { text: string; known: boolean }> = {
+    'as Aleph writes it': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n:END:\n', known: true },
+    'with its time': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n:CREATED: [2026-01-02 Fri 10:00]\n:END:\n', known: true },
+    'at the end of the file': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n:END:', known: true },
+    'with CRLF line ends': { text: '** Properties\r\n:PROPERTIES:\r\n:KIND: properties\r\n:END:\r\n', known: true },
+    'with spaces after its lines': { text: '** Properties \n:PROPERTIES:  \n:KIND: properties \n:END: \n', known: true },
+    'with an id': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n:ID: n1\n:END:\n', known: true },
+    'with an empty id': { text: '** Properties\n:PROPERTIES:\n:ID:\n:KIND: properties\n:END:\n', known: true },
+    'with another kind': { text: '** A search\n:PROPERTIES:\n:KIND: search\n:END:\n', known: true },
+    'with its kind given twice': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n:KIND: quote\n:END:\n', known: true },
+    'with an empty kind': { text: '** Properties\n:PROPERTIES:\n:KIND:\n:END:\n', known: true },
+    'with a key added to': { text: '** Properties\n:PROPERTIES:\n:KIND+: properties\n:END:\n', known: true },
+    'a heading of stars alone': { text: '**\n:PROPERTIES:\n:KIND: properties\n:END:\n', known: true },
+    'a line above the drawer': { text: '** Properties\na line typed above\n:PROPERTIES:\n:KIND: properties\n:END:\n', known: false },
+    'its END moved below': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n:END:\na note\n', known: false },
+    'a second drawer': { text: '** Properties\n:PROPERTIES:\n:END:\n:PROPERTIES:\n:KIND: properties\n:END:\n', known: false },
+    'an indented key': { text: '** Properties\n:PROPERTIES:\n  :KIND: properties\n:END:\n', known: false },
+    'an indented drawer': { text: '** Properties\n  :PROPERTIES:\n  :KIND: properties\n  :END:\n', known: false },
+    'a drawer with no end': { text: '** Properties\n:PROPERTIES:\n:KIND: properties\n', known: false },
+    'a blank line in the drawer': { text: '** Properties\n:PROPERTIES:\n\n:KIND: properties\n:END:\n', known: false },
+    'a planning line first': { text: '** Properties\nSCHEDULED: <2026-01-02 Fri>\n:PROPERTIES:\n:KIND: properties\n:END:\n', known: false },
+  }
+  for (const [name, { text, known }] of Object.entries(shapes)) {
+    it(`answers ${known ? 'as the parser does' : 'nothing'}: ${name}`, () => {
+      expect(propertiesHeadingAsWritten(text)).toBe(known ? parsed(text) : null)
+    })
+  }
+
+  it('answers as the parser does for every heading of the corpus', () => {
+    const corpus = resolve(import.meta.dirname, '../../desktop/electron/main/org-sync/corpus/workspace')
+    const files = (readdirSync(corpus, { recursive: true }) as string[]).filter(path => path.endsWith('.org'))
+    let known = 0
+    let outlines = 0
+    for (const path of files) {
+      const text = readFileSync(join(corpus, path), 'utf8')
+      const { starts } = scanHeadings(text)
+      starts.forEach((at, i) => {
+        const own = text.slice(at, starts[i + 1] ?? text.length)
+        const answer = propertiesHeadingAsWritten(own)
+        if (answer === null) return
+        known += 1
+        if (answer) outlines += 1
+        expect(answer, `${path} at ${at}`).toBe(parsed(own))
+      })
+    }
+    expect(known).toBeGreaterThan(50)
+    expect(outlines).toBeGreaterThan(0)
   })
 })

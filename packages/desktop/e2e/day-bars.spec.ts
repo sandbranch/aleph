@@ -6,16 +6,14 @@
 
 import { expect, test } from '@playwright/test'
 import { dayHeading, monthHeading, present } from '@aleph/shared'
-import { gotoSection, launchWith } from './workspace.js'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
+import { gotoSection, launchOn } from './workspace.js'
 import { drawer } from '../test-support/org-headings.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the spec waits out the minutes around midnight first
-// (test-support/away-from-midnight.ts, docs/test-audit.md, EA11).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
-const now = new Date()
+const now = new Date(NOW)
 const Y = now.getFullYear()
 const M = now.getMonth() + 1
 const before = new Date(Y, M - 2, 1)
@@ -38,7 +36,7 @@ ${drawer(id())}****** One row
 ${drawer(id())}`
 
 test('a day’s bar is as wide as its rows, every level down, on a curve to the busiest day', async () => {
-  const ws = await launchWith(SOURCE)
+  const ws = await launch(SOURCE)
   const { page } = ws
   try {
     await gotoSection(page, 'Calendar')

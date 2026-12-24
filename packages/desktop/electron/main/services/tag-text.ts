@@ -12,9 +12,9 @@
 // Formula again finds it as it was. The builds follow from the log the
 // switch's triggers fill (`builds_owed`, ./built-settle.ts).
 
-import { BUILT_TEXT_STAND_IN, contentToPlainText, FORMULA_KIND, type BlockWithPlacement, type BuiltTextPreview, type TagTextBy } from '@aleph/shared'
+import { BUILT_TEXT_STAND_IN, contentToPlainText, FORMULA_KIND, type BlockWithPlacement, type BuiltTextPreview, type TagTextBy, now } from '@aleph/shared'
 import { TextBuilds } from './built-text.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 import { writeDefinitionRow } from './definition-rows.js'
 import { firstFormulaChild } from './field-formula.js'
 import { assertTag } from './tag-marks.js'
@@ -45,7 +45,7 @@ export function setTagTextBy(ctx: Ctx, tagId: string, by: TagTextBy): BlockWithP
     if (by === 'formula') statement(ctx.db, 'INSERT OR IGNORE INTO tag_text_formulas (tag_id) VALUES (?)').run(tagId)
     else statement(ctx.db, 'DELETE FROM tag_text_formulas WHERE tag_id = ?').run(tagId)
     // The tag's drawer gains or loses the key: your own edit of the tag.
-    statement(ctx.db, 'UPDATE blocks SET updated_at = ? WHERE id = ?').run(nowMs(), tagId)
+    statement(ctx.db, 'UPDATE blocks SET updated_at = ? WHERE id = ?').run(now(), tagId)
     const made = by === 'formula' && firstFormulaChild(ctx.db, tagId) === null ? writeDefinitionRow(ctx, tagId, TYPED_ALONE, FORMULA_KIND) : null
     ctx.requestOrgSync()
     return made
@@ -65,7 +65,7 @@ export function setRowBuilding(ctx: Ctx, blockId: string, on: boolean, text: str
     const changed = statement(ctx.db, 'UPDATE built_rows SET stopped = ? WHERE block_id = ? AND stopped = ?').run(on ? 0 : 1, blockId, on ? 1 : 0)
     if (changed.changes === 0) throw AppError.invalidInput(`no row to ${on ? 'build again' : 'stop'}: ${blockId}`)
     if (!on && text !== null) statement(ctx.db, 'UPDATE blocks SET content = ? WHERE id = ?').run(text, blockId)
-    statement(ctx.db, 'UPDATE blocks SET updated_at = ? WHERE id = ?').run(nowMs(), blockId)
+    statement(ctx.db, 'UPDATE blocks SET updated_at = ? WHERE id = ?').run(now(), blockId)
     ctx.requestOrgSync()
   })()
 }

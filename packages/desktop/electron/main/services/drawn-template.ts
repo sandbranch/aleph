@@ -18,7 +18,7 @@
 // for good, under the ids the window drew it with.
 
 import type { BlockWithPlacement, DrawnOp, DrawnRow, DrawnTemplate, SearchQuery } from '@aleph/shared'
-import { TEMPLATE_KIND } from '@aleph/shared'
+import { TEMPLATE_KIND, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { dayTagOf } from './calendar-tags.js'
 import { getChildUnder } from './child-rows.js'
@@ -82,7 +82,7 @@ export function drawnTemplateOf(ctx: Ctx, nodeId: string): DrawnTemplate | null 
     db.exec('SAVEPOINT drawn_template')
     try {
       const last = (statement(db, 'SELECT MAX(rowid) FROM blocks', { pluck: true }).get() as number | null) ?? 0
-      const now = Date.now()
+      const now = clockNow()
       for (const t of templates) broadcastTemplate(db, t.tag, t.template, [nodeId], now)
       const made = statement(
         db,

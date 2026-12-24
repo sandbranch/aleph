@@ -1,4 +1,4 @@
-import type { KnownRow, RowsModel } from './visible-rows.js'
+import { ROW_FOCUSABLE, type KnownRow, type RowsModel } from './visible-rows.js'
 import { ringRowBell } from './row-bell.js'
 
 // The reads selection needs, in one place (O3), from the visible-rows model
@@ -37,6 +37,18 @@ export function ringsFixed(rows: RowsModel, keys: ReadonlySet<string>): boolean 
   const fixed = rows.known().filter((r) => keys.has(r.key) && r.placeFixed)
   if (fixed.length === 0) return false
   ringRowBell(fixed.find((r) => r.el !== null)?.el)
+  return true
+}
+
+/**
+ * A selection holding a year or a month of the Calendar takes no Delete and
+ * no cut: each holds its days, and the main process refuses it too (#1871).
+ * The bell rings on the first such row on screen. True when it refused.
+ */
+export function ringsFrame(rows: RowsModel, keys: ReadonlySet<string>): boolean {
+  const frame = rows.known().filter((r) => keys.has(r.key) && r.frame)
+  if (frame.length === 0) return false
+  ringRowBell(frame.find((r) => r.el !== null)?.el)
   return true
 }
 
@@ -134,4 +146,34 @@ function under(row: KnownRow, key: string): boolean {
 /** The key of the row whose editor has focus, if any. */
 export function focusedRowKey(rows: RowsModel): string | null {
   return rows.rowAt(document.activeElement)?.key ?? null
+}
+
+/**
+ * Where the caret goes when a plain ↑ or ↓ ends a selection the mouse made:
+ * the end of the top selected row on ↑, of the bottom one on ↓ (#1767). Null
+ * when that row has no editor or pill to land in.
+ */
+export function landingEditor(rows: RowsModel, keys: ReadonlySet<string>, key: string): HTMLElement | null {
+  const picked = rows.visible().filter((r) => keys.has(r.key))
+  const row = key === 'ArrowUp' ? picked[0] : picked[picked.length - 1]
+  return row?.el.querySelector<HTMLElement>(ROW_FOCUSABLE) ?? null
+}
+
+/** Puts the caret at the end of a row's text, or a pill at its right slot. */
+export function focusRowAtEnd(target: HTMLElement): void {
+  if (target.isContentEditable) {
+    target.focus()
+    const sel = window.getSelection()
+    if (sel) {
+      const range = document.createRange()
+      range.selectNodeContents(target)
+      range.collapse(false)
+      sel.removeAllRanges()
+      sel.addRange(range)
+    }
+  } else {
+    // Pill widgets read the slot to land in on focus (see OutlinerContext).
+    target.dataset.enterSlot = 'right'
+    target.focus()
+  }
 }

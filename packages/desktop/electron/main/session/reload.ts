@@ -3,7 +3,7 @@
 // Split out of workspace-session.ts (code health, CH3 step 4): the code is moved as it was,
 // its shared names read from the open's context (`./context.ts`).
 import type { Database } from 'better-sqlite3'
-import { newBlockId, present } from '@aleph/shared'
+import { newBlockId, present, now as clockNow, nowDate } from '@aleph/shared'
 import { appendFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { changedSections, flattenOrgLabel, joinFolder, mergeOrg, namedByLayout, scanSections, type PartRead } from '@aleph/org'
@@ -13,6 +13,7 @@ import { openDatabase } from '../db/index.js'
 import { loadBroadcast, loadFiles } from '../org-sync/load-files.js'
 import { reloadByFiles, reloadByFilesLong, type FilesPlan, type FilesReload, type FilesReloaded } from '../org-sync/reload-files.js'
 import { textsInPart } from '../org-sync/reload-parts.js'
+import { aboveTheMonths } from '../org-sync/repeated-dates.js'
 import type { Reloaded } from '../org-sync/reload-types.js'
 import { renderFolder, renderWorkspace } from '../org-sync/sync.js'
 import { renderFiles } from '../org-sync/file-scope.js'
@@ -32,6 +33,7 @@ import { recordFile } from '../workspace-files.js'
 import { TRASH_FILE, readTrashFile, trashFileStands, trashRecord, trashToLoad } from '../workspace-trash.js'
 import { renderTrash, type Carried } from '../org-sync/trash-render.js'
 import { type SessionOpen, type ReloadResult, Stale, conflictNote, recordedBlobs, type Found } from './context.js'
+import { statement } from '../db/statements.js'
 
 /**
  * A reload's places for the toast (your answer of 2026-11-13): each the row
@@ -40,9 +42,9 @@ import { type SessionOpen, type ReloadResult, Stale, conflictNote, recordedBlobs
  */
 function reloadPlaces(db: Database, found: ReadonlyArray<{ id: string; rows: number }>): ReloadPlace[] {
   const ctx: Ctx = { db, requestOrgSync: () => {} }
-  const live = found.filter((p) => db.prepare('SELECT 1 FROM blocks WHERE id = ? AND id NOT IN (SELECT block_id FROM trash)').get(p.id) !== undefined)
-  const parentOf = db.prepare('SELECT parent_id FROM placements WHERE block_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1').pluck()
-  const contentOf = db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
+  const live = found.filter((p) => statement(db, 'SELECT 1 FROM blocks WHERE id = ? AND id NOT IN (SELECT block_id FROM trash)').get(p.id) !== undefined)
+  const parentOf = statement(db, 'SELECT parent_id FROM placements WHERE block_id = ? ORDER BY created_at ASC, rowid ASC LIMIT 1', { pluck: true })
+  const contentOf = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true })
   const parents = live.map((p) => (parentOf.get(p.id) as string | null | undefined) ?? null)
   const paths = buildAncestorPaths(ctx, parents)
   return live
@@ -128,33 +130,36 @@ export function installReload(s: SessionOpen): void {
     // The devices' files first: a writer that another computer's file
     // says has lost the role finds out before it reads a file (EA13b, §6).
     s.role.tick()
-    // Another computer writes the files: what it named is recorded as
-    // written, and an edit made outside Aleph left to it.
+    /** Whether the file at `path` says by its written mark that an Aleph wrote it, here or on another computer (#1845). */
+    const markedByAleph = (path: string) => changed.get(path)?.mark.valid === true
+    // Another computer writes the files: what it named, or what its mark
+    // says an Aleph wrote, is recorded as written, and an edit made outside
+    // Aleph left to it.
     if (!s.role.writing) {
       s.takeNamed(
         changed,
-        (path, blob) => s.role.named(path, blob),
+        (path, blob) => s.role.named(path, blob) || markedByAleph(path),
         (hash) => s.role.namedTrash(hash),
       )
       return 'unchanged'
     }
-    // A file the last writer named that arrived after this computer took
-    // the role is its write, and so is one named by a computer that wrote
-    // the files alongside this one, cut off from it: recorded, and written
-    // again from the index, which takes its edits by its log.
+    // A file whose mark says an Aleph wrote it is that Aleph's write,
+    // whatever arrived before or after it (#1845); so is a file the last
+    // writer named that arrived after this computer took the role, and one
+    // named by a computer that wrote the files alongside this one, cut off
+    // from it: recorded, and written again from the index, which takes its
+    // edits by its log.
     const writers = [...(s.predecessor === null ? [] : [s.predecessor]), ...s.role.alongside()]
-    if (writers.length > 0) {
-      const late = s.takeNamed(
-        changed,
-        (path, blob) => writers.some((t) => namedIn(t, path, blob)),
-        (hash) => writers.some((t) => t.trash === hash),
-      )
-      if (late.length > 0) {
-        for (const path of late) changed.delete(path)
-        s.writer.touch(late)
-        s.requestOrgSync()
-        if (changed.size === 0) return 'unchanged'
-      }
+    const late = s.takeNamed(
+      changed,
+      (path, blob) => markedByAleph(path) || writers.some((t) => namedIn(t, path, blob)),
+      (hash) => writers.some((t) => t.trash === hash),
+    )
+    if (late.length > 0) {
+      for (const path of late) changed.delete(path)
+      s.writer.touch(late)
+      s.requestOrgSync()
+      if (changed.size === 0) return 'unchanged'
     }
     // Gone, or between a sync service's delete and its write.
     if (changed.has('home.org') && changed.get('home.org') === null) return 'missing'
@@ -172,6 +177,12 @@ export function installReload(s: SessionOpen): void {
     // A rename's holders not all written: the files keep its old name there (EA15b part 2c).
     const holdersBehind = s.writer.labelsBehind()
     const records = readOrgFileRecords(s.db)
+    // A mark that no longer names its file's text: an edit made outside Aleph, read by heading against Aleph's
+    // copy, which is the version it started from only where the index records the mark's (#1845).
+    for (const [path, file] of changed) {
+      if (file === null || file.mark.valid || file.mark.base === null || file.mark.base === records.get(path)?.blob) continue
+      console.log(`[org] ${path} was edited outside Aleph from a version this computer doesn't hold; read against its own copy`)
+    }
     // What Aleph holds unsaved, the merge's `ours`: each file the reload
     // reads, rendered alone from the index (EA12b), which the reload rolls
     // back to before each read; the save after it still hears the writes.
@@ -256,7 +267,7 @@ export function installReload(s: SessionOpen): void {
         const held = joinFolder(ours(paths)).text
         const both = mergeOrg(joinFolder(base).text, held, joinFolder(theirs).text, {
           newId: () => newBlockId(),
-          conflictNote: conflictNote(new Date()),
+          conflictNote: conflictNote(nowDate()),
         })
         return { before: held, after: both.text, conflicts: both.conflicts.length }
       },
@@ -290,13 +301,15 @@ export function installReload(s: SessionOpen): void {
       // the next save writes the index's trash over it. Left on Aleph's last
       // write, the record called every later write another writer's and
       // refused it until the next open (2026-11-22, a trash by `pnpm backlog`).
-      if (trashTaken !== null && trashRecord(s.db)?.sha256 !== trashTaken) recordFile(s.db, TRASH_FILE, trashTaken, Date.now())
+      if (trashTaken !== null && trashRecord(s.db)?.sha256 !== trashTaken) recordFile(s.db, TRASH_FILE, trashTaken, clockNow())
       trashTaken = null
       // The writer holds each from the text its last save wrote, before the copy moves (EA15b part 4, E50):
       // read here where the reload did not, since the jobs process's part held it (decision 17).
       const kept = [...changed].filter(([, file]) => file !== null).map(([path]) => path)
       s.writer.prime(kept, (path) => (s.last.isRendered(path) ? (baseRead.get(path) ?? s.last.read(path)) : null))
       for (const path of kept) s.foundOutside.add(path)
+      const above = aboveTheMonths(kept)
+      if (above.length > 0) s.writer.touch(above, false)
       s.keepFound(changed)
       // Named as taken in, for the computers that don't write the files to record (EA13b).
       s.role.wrote(new Map([...changed].map(([path, file]) => [path, file === null ? null : file.record.blob])))
@@ -341,7 +354,7 @@ export function installReload(s: SessionOpen): void {
         headings: byHeading.outside,
         conflicts: byHeading.conflicts,
         places: reloadPlaces(s.db, byHeading.places),
-        at: Date.now(),
+        at: clockNow(),
         versioned: s.history !== null,
       })
       // The windows hear what the writes changed, as for any write.
@@ -371,7 +384,7 @@ export function installReload(s: SessionOpen): void {
       if (pending || holdersBehind) {
         const merged = mergeOrg(baseText, joinFolder(renderFolder(s.db).files).text, content, {
           newId: () => newBlockId(),
-          conflictNote: conflictNote(new Date()),
+          conflictNote: conflictNote(nowDate()),
         })
         content = merged.text
         conflicts = merged.conflicts.length
@@ -405,7 +418,7 @@ export function installReload(s: SessionOpen): void {
         return 'failed'
       }
       s.takeIndex(opened.db)
-      applyLibraryView(opened.db, settingsFromIndex(opened.db).library, Date.now())
+      applyLibraryView(opened.db, settingsFromIndex(opened.db).library, clockNow())
       // What the load wrote back, as the files now hold it, named for the others (EA13b).
       const rebuilt = readOrgFileRecords(s.db)
       s.role.wrote(new Map([...changed.keys()].map((path) => [path, rebuilt.get(path)?.blob ?? null])), trashRecord(s.db)?.sha256 ?? null)
@@ -427,7 +440,7 @@ export function installReload(s: SessionOpen): void {
         `[org] reloaded from the files in ${Math.round(performance.now() - start)} ms` +
           ` (${sections.blocks.size} headings changed outside${pending ? `, merged with an unsaved edit, ${conflicts} conflicts` : ''})`,
       )
-      s.onReload({ changed: [...sections.blocks], headings: sections.blocks.size, conflicts, places: [], at: Date.now(), versioned: s.history !== null })
+      s.onReload({ changed: [...sections.blocks], headings: sections.blocks.size, conflicts, places: [], at: clockNow(), versioned: s.history !== null })
       // The index was built whole: its change set names everything.
       sendEverything()
       // The phone's snapshot follows the files, as it follows a save (M2).
@@ -600,7 +613,7 @@ export function installReload(s: SessionOpen): void {
           const b = theirs.text.split('\n')
           const at = a.findIndex((line, i) => line !== b[i])
           const report =
-            `${new Date().toISOString()} a reload by heading differs from a load of the files` +
+            `${nowDate().toISOString()} a reload by heading differs from a load of the files` +
             (at === -1
               ? ' in the trash\n'
               : ` at line ${at + 1}\n  reloaded: ${a.slice(Math.max(0, at - 2), at + 3).join('\n            ')}\n  loaded:   ${b.slice(Math.max(0, at - 2), at + 3).join('\n            ')}\n`)

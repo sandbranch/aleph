@@ -1,5 +1,6 @@
 import { motion } from 'motion/react'
 import type { PropertyDefinition } from '@aleph/shared'
+import { formatPropertyName } from '@aleph/shared'
 import { useBlockCollapse } from '../hooks/useBlockCollapse.js'
 import { usePropertyDefinitions } from '../hooks/usePropertyDefinitions.js'
 import { useSearchFields } from '../hooks/useSearchFields.js'
@@ -15,7 +16,6 @@ import { DisclosureToggle } from './DisclosureToggle.js'
 import { CollapsibleBody } from './CollapsibleBody.js'
 import { SearchClauseRow } from './SearchClauseRow.js'
 import { DashedAddButton } from './buttons/DashedAddButton.js'
-import { formatPropertyName } from '../lib/property-display.js'
 import { EmptyState } from './EmptyState.js'
 
 export interface SearchSetupPanelProps {
@@ -93,8 +93,8 @@ function SearchSetupBody({ draft, constraints, drag, thisDay, edits }: SearchSet
             )}
             {draft.clauses.length === 0 && draft.unreadable === true && (
               // A stored search an edit outside Aleph broke (#1477). The
-              // words are the item's, for the copy pass on the Mac.
-              <div className="search-setup-error">This search’s query can’t be read.</div>
+              // words follow the phone's line (#1863).
+              <div className="search-setup-error">Aleph can’t read what this search looks for. Add a filter to set it again.</div>
             )}
             {draft.clauses.length === 0 && draft.unreadable !== true && (
               <EmptyState size="list" className="search-setup-empty">

@@ -290,18 +290,28 @@ export function shownPlainText(content: string, valueOf: (body: string) => strin
  * by its text after the `=` when it has none, `SUM(12;12)` for `=SUM(12;12)`
  * (backlog #1509: a link labelled `=SUM(12;12)` read `==SUM(12;12)` in a
  * formula); anything else by its text. `plain` turns a text into the
- * caller's plain form, each caller keeping its own.
+ * caller's plain form, each caller keeping its own. A formula's text is
+ * read as it is drawn, as typed (`typedText`), whatever the caller's form,
+ * so a name `+C+` is the label `+C+`, where Org's reading took its markers
+ * for markup and gave `C` (backlog #1849).
  */
 export function labelOf(content: string, kind: string | null | undefined, plain: (text: string) => string): string {
   if (kind === CODE_KIND) return codeTitle(content)
   if (kind === FORMULA_KIND) {
     const split = splitFormula(content)
-    if (split?.name !== undefined && split.name !== null) return plain(split.name)
+    if (split?.name !== undefined && split.name !== null) return typedText(split.name)
     // The stored form's escape after the `=` is no part of the label.
     const body = split === null ? '' : content.slice(split.bodyFrom).replace(ZWSP_RE, '').trimStart()
-    if (body !== '') return plain(body)
+    if (body !== '') return typedText(body)
   }
   return plain(content)
+}
+
+/** `text` read as typed (`typedPieces`): each link by its label, every other character as written. */
+function typedText(text: string): string {
+  return typedPieces(text)
+    .map((p) => (p.kind === 'text' ? p.text : p.label))
+    .join('')
 }
 
 /**

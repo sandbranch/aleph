@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { CODE_LANGUAGES } from '@aleph/shared'
-import { codeTokens, detectLanguage } from './code-highlight.js'
+import { detectLanguage } from '@aleph/shared/code-detect'
+import { codeTokens } from './code-highlight.js'
 
-const slice = (code: string, id: string) => codeTokens(code, id).map(t => [code.slice(t.start, t.end), t.color])
+const slice = (code: string, id: string) => codeTokens(code, id).map((t) => [code.slice(t.start, t.end), t.color])
 
 describe('colouring code (C3)', () => {
-  it('finds tokens at the code\'s own offsets, entities and all', () => {
+  it("finds tokens at the code's own offsets, entities and all", () => {
     const code = 'def greet(name):\n    return f"<{name}> & \'hi\'"  # say it'
     expect(slice(code, 'python')).toEqual([
       ['def', 'keyword'],

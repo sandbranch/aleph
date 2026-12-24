@@ -19,6 +19,8 @@ import {
   yearBlockId,
 } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
+// A tab opens once its page is read; the reads are the DataVersion's, so they are answered here at once.
+vi.mock('../hooks/usePrefetchPage.js', () => ({ usePrefetchPage: () => () => Promise.resolve(null) }))
 
 // The activity log's reports, caught here.
 const reports = vi.hoisted(() => [] as ActivityReport[])
@@ -206,26 +208,20 @@ describe('the tabs', () => {
   const idsOf = (n: Nav) => n.tabs.map(t => t.id)
 
   /** Opens two more tabs, each on a page of its own, and returns the three ids in order. */
-  function withThreeTabs() {
+  async function withThreeTabs() {
     const harness = mount()
     act(() => { harness.nav().navigateToBlock('first', [HOME_BLOCK_ID], 0, 'hoist') })
-    act(() => {
-      void harness.nav().openInNewTab('second', [HOME_BLOCK_ID])
-    })
-    act(() => {
-      void harness.nav().openInNewTab('third', [HOME_BLOCK_ID])
-    })
+    await act(async () => { await harness.nav().openInNewTab('second', [HOME_BLOCK_ID]) })
+    await act(async () => { await harness.nav().openInNewTab('third', [HOME_BLOCK_ID]) })
     return harness
   }
 
-  it('opens a tab after the active one, shows it, and keeps the others as they were left', () => {
+  it('opens a tab after the active one, shows it, and keeps the others as they were left', async () => {
     const { nav } = mount()
     act(() => { nav().navigateToBlock('first', [HOME_BLOCK_ID], 0, 'hoist') })
     expect(nav().tabs).toHaveLength(1)
     const firstTab = nav().activeTabId
-    act(() => {
-      void nav().openInNewTab('second', [HOME_BLOCK_ID])
-    })
+    await act(async () => { await nav().openInNewTab('second', [HOME_BLOCK_ID]) })
     expect(nav().tabs).toHaveLength(2)
     expect(nav().activeTabId).not.toBe(firstTab)
     expect(nav().view).toMatchObject({ type: 'block', blockId: 'second' })
@@ -233,14 +229,12 @@ describe('the tabs', () => {
     expect(nav().tabs[0]?.view).toMatchObject({ blockId: 'first' })
   })
 
-  it('switches to a tab, with its page as it was left and its own way back', () => {
+  it('switches to a tab, with its page as it was left and its own way back', async () => {
     const { nav } = mount()
     act(() => { nav().navigateToBlock('first', [HOME_BLOCK_ID], 0, 'hoist') })
     act(() => { nav().navigateToBlock('deeper', [HOME_BLOCK_ID, 'first'], 1, 'hoist') })
     const firstTab = nav().activeTabId
-    act(() => {
-      void nav().openInNewTab('other', [HOME_BLOCK_ID])
-    })
+    await act(async () => { await nav().openInNewTab('other', [HOME_BLOCK_ID]) })
     expect(nav().canGoBack).toBe(false)
     act(() => { nav().switchTab(firstTab) })
     expect(nav().activeTabId).toBe(firstTab)
@@ -248,9 +242,9 @@ describe('the tabs', () => {
     expect(nav().canGoBack).toBe(true)
   })
 
-  it('does nothing when the tab asked for is the one showing', () => {
+  it('does nothing when the tab asked for is the one showing', async () => {
     reports.length = 0
-    const { nav } = withThreeTabs()
+    const { nav } = await withThreeTabs()
     const before = reports.length
     expect(nav().lastMove).toBe('push')
     act(() => { nav().switchTab(nav().activeTabId) })
@@ -259,8 +253,8 @@ describe('the tabs', () => {
     expect(nav().view).toMatchObject({ blockId: 'third' })
   })
 
-  it('cycles forward and back through the tabs, wrapping at the ends', () => {
-    const { nav } = withThreeTabs()
+  it('cycles forward and back through the tabs, wrapping at the ends', async () => {
+    const { nav } = await withThreeTabs()
     const [a, b, c] = idsOf(nav())
     expect(nav().activeTabId).toBe(c)
     act(() => { nav().cycleTab(1) })
@@ -279,8 +273,8 @@ describe('the tabs', () => {
     expect(nav().tabs).toHaveLength(1)
   })
 
-  it('closes the active tab and shows the one that took its place, the last one when it was last', () => {
-    const { nav } = withThreeTabs()
+  it('closes the active tab and shows the one that took its place, the last one when it was last', async () => {
+    const { nav } = await withThreeTabs()
     const [a, b] = idsOf(nav())
     act(() => { nav().closeTab() })
     expect(idsOf(nav())).toEqual([a, b])
@@ -291,8 +285,8 @@ describe('the tabs', () => {
     expect(nav().activeTabId).toBe(b)
   })
 
-  it('closes a tab that is not showing and leaves the shown one as it is', () => {
-    const { nav } = withThreeTabs()
+  it('closes a tab that is not showing and leaves the shown one as it is', async () => {
+    const { nav } = await withThreeTabs()
     const [a, b, c] = idsOf(nav())
     act(() => { nav().closeTab(a) })
     expect(idsOf(nav())).toEqual([b, c])
@@ -300,8 +294,8 @@ describe('the tabs', () => {
     expect(nav().view).toMatchObject({ blockId: 'third' })
   })
 
-  it('takes the tabs in the order a drag gives them, and refuses an order that drops or invents one', () => {
-    const { nav } = withThreeTabs()
+  it('takes the tabs in the order a drag gives them, and refuses an order that drops or invents one', async () => {
+    const { nav } = await withThreeTabs()
     const [a, b, c] = idsOf(nav())
     act(() => { nav().reorderTabs([c ?? '', a ?? '', b ?? '']) })
     expect(idsOf(nav())).toEqual([c, a, b])
@@ -338,9 +332,7 @@ describe('a reload that deleted a node', () => {
     act(() => { nav().navigateToBlock('people', [HOME_BLOCK_ID], 0, 'hoist') })
     act(() => { nav().navigateToBlock('ana', [HOME_BLOCK_ID, 'people'], 1, 'hoist') })
     const firstTab = nav().activeTabId
-    act(() => {
-      void nav().openInNewTab('ana', [HOME_BLOCK_ID, 'people'])
-    })
+    await act(async () => { await nav().openInNewTab('ana', [HOME_BLOCK_ID, 'people']) })
     act(() => { nav().switchTab(firstTab) })
     expect(nav().view).toMatchObject({ blockId: 'ana' })
     act(() => { fire() })
@@ -446,10 +438,10 @@ describe('the tabs kept across launches (backlog #141)', () => {
     expect(nav().view).toMatchObject({ type: 'block', blockId: 'project' })
   })
 
-  it('keeps the tabs as they change, the page in front as it is now', () => {
+  it('keeps the tabs as they change, the page in front as it is now', async () => {
     const { nav } = mountKept([HOME_BLOCK_ID])
     act(() => { nav().navigateToBlock('first', [HOME_BLOCK_ID], 0, 'hoist') })
-    act(() => { void nav().openInNewTab('second', [HOME_BLOCK_ID]) })
+    await act(async () => { await nav().openInNewTab('second', [HOME_BLOCK_ID]) })
     act(() => { nav().navigateToBlock('deeper', [HOME_BLOCK_ID, 'second'], 0, 'hoist') })
     const kept = JSON.parse(localStorage.getItem(`aleph:tabs:${WS}`) ?? 'null') as { views: Array<{ blockId: string }>; active: number }
     expect(kept.views.map(v => v.blockId)).toEqual(['first', 'deeper'])
@@ -516,9 +508,9 @@ describe('a closed tab reopened (backlog #141)', () => {
     vi.spyOn(localDataService, 'existingBlocks').mockImplementation(ids => Promise.resolve([...ids]))
     const { nav } = mount()
     act(() => { nav().navigateToBlock('first', [HOME_BLOCK_ID], 0, 'hoist') })
-    act(() => { void nav().openInNewTab('second', [HOME_BLOCK_ID]) })
+    await act(async () => { await nav().openInNewTab('second', [HOME_BLOCK_ID]) })
     act(() => { nav().navigateToBlock('deeper', [HOME_BLOCK_ID, 'second'], 1, 'hoist') })
-    act(() => { void nav().openInNewTab('third', [HOME_BLOCK_ID]) })
+    await act(async () => { await nav().openInNewTab('third', [HOME_BLOCK_ID]) })
     const [a, b] = nav().tabs.map(t => t.id)
     expect(nav().hasClosedTab()).toBe(false)
     act(() => { nav().closeTab(b) })
@@ -545,7 +537,8 @@ describe('a closed tab reopened (backlog #141)', () => {
     act(() => { nav().reopenTab() })
     await flush()
     expect(nav().tabs).toHaveLength(1)
-    act(() => { void nav().openInNewTab('gone', [HOME_BLOCK_ID, 'people']) })
+    // The tab opens once its page is read, so the open is awaited before the close.
+    await act(async () => { await nav().openInNewTab('gone', [HOME_BLOCK_ID, 'people']) })
     act(() => { nav().closeTab() })
     act(() => { nav().reopenTab() })
     await flush()

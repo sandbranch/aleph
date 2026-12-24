@@ -1,6 +1,6 @@
 # electron-builder configuration.
 #
-# Two channels come from this file (docs/plans/test-releases.md, Two channels).
+# Three channels come from this file (docs/plans/test-releases.md, The channels).
 # This file is the dev channel: "Aleph Dev", com.aleph.desktop.dev, ad-hoc
 # signed (`pnpm package`, the e2e runs, a scratch build), no certificate, no
 # Apple, no hardened runtime, no aleph:// scheme. The release channel is
@@ -8,9 +8,12 @@
 # "Aleph", com.aleph.desktop (`pnpm release`, scripts/release.ts). It takes
 # the Developer ID, the hardened runtime, the entitlements and notarization
 # from the command line, so no everyday build waits on the keychain or Apple.
+# The server channel is electron-builder.server.yml, which extends this file
+# too and renames the app "Aleph Server", com.aleph.desktop.server
+# (`pnpm package:server`, on the branch `server`).
 
 appId: com.aleph.desktop.dev
-# The files stay Aleph.app and Contents/MacOS/Aleph in both channels, so every
+# The files stay Aleph.app and Contents/MacOS/Aleph in every channel, so every
 # build recipe keeps its paths; the Dock and menu bar name is the bundle's
 # CFBundleDisplayName (mac.extendInfo below). CFBundleName stays Aleph:
 # Electron finds its helper apps ("Aleph Helper") by it.
@@ -31,14 +34,22 @@ directories:
 
 files:
   - out/**/*
+  - '!out/licenses/**'
   - package.json
-  - licenses/**/*
 
 # Semantic search's model, fetched by scripts/fetch-model.mjs before the
 # build (docs/plans/s2-semantic-index.md).
 extraResources:
   - from: build/models
     to: models
+  # The licences, as plain files anyone can open beside app.asar
+  # (Contents/Resources/licenses on a Mac, resources/licenses elsewhere): the
+  # texts kept by hand, and the notices of every third-party package the
+  # build includes, which the build writes (scripts/third-party-notices.ts).
+  - from: licenses
+    to: licenses
+  - from: out/licenses/third-party-notices.txt
+    to: licenses/third-party-notices.txt
   # The Map's built-in world, fetched and built by scripts/map-world.ts before
   # the build (docs/plans/map-section.md, The drawing).
   - from: build/map/world.db
@@ -94,8 +105,8 @@ mac:
   # specs with it (2026-11-24: 1,407 files, 12.6 MB more in app.asar).
   files:
     - out/**/*
+    - '!out/licenses/**'
     - package.json
-    - licenses/**/*
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/linux/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/win32/**'
   # The Icon Composer icon, light, dark and tinted as macOS draws them
@@ -175,8 +186,8 @@ linux:
   # of the 0.1.77 deb's 1 GB installed.
   files:
     - out/**/*
+    - '!out/licenses/**'
     - package.json
-    - licenses/**/*
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/darwin/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/win32/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/linux/!(${arch})/**'

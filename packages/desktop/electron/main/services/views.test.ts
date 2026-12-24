@@ -125,6 +125,27 @@ describe("a list's view", () => {
     })
   })
 
+  it('heads a group by a date as its field reads it and by a yes/no as Yes or No (#1793)', () => {
+    const DUE = 'vw000000-0000-4000-a000-000000000051'
+    const URGENT = 'vw000000-0000-4000-a000-000000000052'
+    const rows =
+      h(4, 'Plum', 'vw000000-0000-4000-a000-000000000053', ':due: <2026-12-24 Thu>\n:urgent: true\n') +
+      h(4, 'Kiwi', 'vw000000-0000-4000-a000-000000000054', ':due: <2026-12-25 Fri>\n:urgent: false\n')
+    const defs = h(3, 'due', DUE, ':TYPE: date\n:MULTI: false\n') + h(3, 'urgent', URGENT, ':TYPE: boolean\n:MULTI: false\n')
+    const source = (field: string) => SOURCE.replace(':GROUP: field status\n', `:GROUP: field ${field}\n`).replace(h(4, 'Pear', PEAR, `:status: [[id:${TODO}][To do]]\n:doses: [[id:${dose(1)}][4]]\n`), rows) + defs
+    const heads = (field: string) => {
+      let out: string[] = []
+      withWorkspace((ctx) => {
+        out = [...getChildren(ctx, LIST)]
+          .sort((a, b) => present(a.view).rank - present(b.view).rank)
+          .flatMap(r => present(r.view).group?.label ?? [])
+      }, source(field))
+      return [...new Set(out)]
+    }
+    expect(heads('due')).toEqual(expect.arrayContaining(['Thursday, 24 December', 'Friday, 25 December']))
+    expect(heads('urgent')).toEqual(expect.arrayContaining(['Yes', 'No']))
+  })
+
   it('cleared, leaves the drawer and the list as they were', () => {
     withWorkspace((ctx, db) => {
       setBlockView(ctx, LIST, null)

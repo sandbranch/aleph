@@ -38,7 +38,7 @@
 
 import type { Database } from 'better-sqlite3'
 import { FIELDS_KIND, OPTIONS_KIND, TAGS_BLOCK_ID, TEMPLATE_KIND } from '@aleph/org'
-import { TRAIL_KIND, parseViewLayout, withShowSettled } from '@aleph/shared'
+import { TRAIL_KIND, parseViewLayout, withShowSettled, now as clockNow } from '@aleph/shared'
 import { reconcileLibraryFiling } from '../services/library-filing.js'
 import { fieldsOfGoneDefinitions, settleOwedFields } from '../services/tag-fields.js'
 import { readShowFields } from '../services/views.js'
@@ -103,15 +103,14 @@ export function needsRebuild(db: Database, ids: readonly string[]): boolean {
 export function namesTrashedSchema(db: Database): boolean {
   const trashed = 'IN (SELECT block_id FROM trash)'
   return (
-    db
-      .prepare(
-        `SELECT EXISTS (SELECT 1 FROM tag_properties WHERE property_id ${trashed}) ` +
-          `OR EXISTS (SELECT 1 FROM tag_extends WHERE parent_id ${trashed}) ` +
-          `OR EXISTS (SELECT 1 FROM tag_children WHERE child_id ${trashed}) ` +
-          `OR EXISTS (SELECT 1 FROM tag_tasks WHERE field_id ${trashed} OR done_id ${trashed} OR todo_id ${trashed})`,
-      )
-      .pluck()
-      .get() === 1
+    statement(
+      db,
+      `SELECT EXISTS (SELECT 1 FROM tag_properties WHERE property_id ${trashed}) ` +
+        `OR EXISTS (SELECT 1 FROM tag_extends WHERE parent_id ${trashed}) ` +
+        `OR EXISTS (SELECT 1 FROM tag_children WHERE child_id ${trashed}) ` +
+        `OR EXISTS (SELECT 1 FROM tag_tasks WHERE field_id ${trashed} OR done_id ${trashed} OR todo_id ${trashed})`,
+      { pluck: true },
+    ).get() === 1
   )
 }
 
@@ -121,7 +120,7 @@ export function namesTrashedSchema(db: Database): boolean {
  * Library entry, which the file does not have yet: the caller writes it when
  * there are any.
  */
-export function compactUnwritten(db: Database, ids: readonly string[], now: number = Date.now()): string[] {
+export function compactUnwritten(db: Database, ids: readonly string[], now: number = clockNow()): string[] {
   if (ids.length === 0) return []
 
   // Off, as in the load: a value keeps the id it points at while the block

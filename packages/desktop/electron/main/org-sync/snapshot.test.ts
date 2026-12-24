@@ -4,21 +4,17 @@
 // (./kept-index.test.ts); its rows are the rows the windows list; and it is
 // written on its cadence, at quit, and never once the session is gone.
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { stampMadeAt } from '../services/places.js'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { Database } from 'better-sqlite3'
-import { present, type BlockWithPlacement, type GraphSnapshot, type SnapshotNode } from '@aleph/shared'
-import { FILE_FORMULA_OPTIONS, formulaStoredText, hostTimeZone, LIBRARY_RESTING_VIEW, snapshotProblems } from '@aleph/shared'
+import { formatPropertyName, present, type BlockWithPlacement, type GraphSnapshot, type SnapshotNode, FILE_FORMULA_OPTIONS, formulaStoredText, hostTimeZone, LIBRARY_RESTING_VIEW, snapshotProblems } from '@aleph/shared'
 import { blobId, folderHash, markIndexDirty, readOrgFileState } from '../org-file-state.js'
 import { listWholeFolder, readOrgTexts } from '../workspace-folder.js'
 import { openWorkspaceIndex } from '../open-workspace.js'
-import {
-  addTag,
-  removeTag,
-} from '../services/tag-edits.js'
+import { addTag, removeTag } from '../services/tag-edits.js'
 import { createBlock, setBlockNote, setTaskState, updateBlock } from '../services/block-edits.js'
 import { addTagProperty } from '../services/tag-schema.js'
 import { addPropertyValue, getBlockProperties } from '../services/block-properties.js'
@@ -39,11 +35,17 @@ import { createWorkspaceSession, type WorkspaceSession } from '../workspace-sess
 import { loadWorkspace } from './load.js'
 import { OrgWriter } from './org-writer.js'
 import { loadSerializeData } from './serialize-data.js'
-import { buildSnapshot, filteredListsOf, filterResults, formulaNodesOf, searchNodesOf, searchResults, SnapshotWriter, withFormulas, withResults } from './snapshot.js'
+import { buildSnapshot, filteredListsOf, filterResults, searchNodesOf, searchResults, SnapshotWriter, withResults } from './snapshot.js'
+import { formulaNodesOf, withFormulas } from './snapshot-formulas.js'
+import { cardListsOf, cardsOf, withCards } from './snapshot-cards.js'
+import { GARDEN, gardenCards, gardenReading } from '../../../test-support/garden-cards.js'
+import { h, CALENDAR, DETAIL, DONE, HOME, IDEA, LIBRARY, MENTION, ORPHAN, PERSON, HOUSEHOLD_BUDGET, PHONE_SOURCE, PROJECT, SOURCE, STATUS, STEP, SWEEP, TAGS, TASK, WRITE } from '../../../test-support/snapshot-workspace.js'
+import { drawBytes } from '../../../test-support/twin-writes.js'
 import { FormulaKeeper } from '../services/formula-kept.js'
 import { snapshotsHere, startSnapshotThread } from './snapshot-builds.js'
 import { DB_FILENAME } from '../db/index.js'
-import { readFolderText, saveFolder, writeFolderText } from './test-support.js'
+import { phoneFixture, readFolderText, relationsFixture, saveFolder, writeFolderText, writtenWithFormulas } from './test-support.js'
+import { fieldRowId } from '../services/tag-fields.js'
 
 /** The hash of the folder's files as they stand: what the index records of them. */
 const folderHashOf = (folder: string) =>
@@ -53,56 +55,18 @@ import { writeTrashFile } from '../workspace-trash.js'
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 
-const STAMP = '[2026-09-30 Wed 12:00]'
-const ROOT = '00000000-0000-0000-0000-000000000001'
-const LIBRARY = '00000000-0000-0000-0000-000000000002'
-const CALENDAR = '00000000-0000-0000-0000-000000000003'
-const TAGS = '00000000-0000-0000-0000-000000000004'
-const PROPERTIES = '00000000-0000-0000-0000-000000000005'
-const FAVORITES = '00000000-0000-0000-0000-000000000006'
-const HOME = '00000000-0000-0000-0000-000000000008'
-const PROJECT = 'fd000000-0000-4000-a000-000000000001'
-const STEP = 'fd000000-0000-4000-a000-000000000002'
-const DETAIL = 'fd000000-0000-4000-a000-000000000003'
-const PERSON = 'fd000000-0000-4000-a000-000000000004'
-const MENTION = 'fd000000-0000-4000-a000-000000000005'
-const WRITE = 'fd000000-0000-4000-a000-000000000006'
-const ORPHAN = 'fd000000-0000-4000-a000-000000000007'
-const TASK = 'fa000000-0000-4000-a000-000000000001'
-const IDEA = 'fa000000-0000-4000-a000-000000000009'
-const STATUS = 'fb000000-0000-4000-a000-000000000001'
-const TODO = 'fc000000-0000-4000-a000-000000000001'
-const DONE = 'fc000000-0000-4000-a000-000000000003'
+// The phone's fixtures are written the same at every run (backlog #1820): the
+// ids an edit or a load makes drawn from one counter, set to 0 before the
+// fixture's run (`drawBytes`, `withDrawnIds`), and its clock and zone fixed.
+const drawn = vi.hoisted(() => ({ n: 0 }))
+vi.mock('node:crypto', async (original) => (await import('../../../test-support/twin-writes.js')).withDrawnIds(await original<typeof import('node:crypto')>(), drawn))
+const zoneWas = process.env.TZ
+process.env.TZ = 'Europe/Lisbon'
+afterAll(() => {
+  if (zoneWas === undefined) delete process.env.TZ
+  else process.env.TZ = zoneWas
+})
 
-const h = (lvl: number, title: string, id: string, extra = '') =>
-  `${'*'.repeat(lvl)} ${title}\n:PROPERTIES:\n:ID: ${id}\n:CREATED: ${STAMP}\n:UPDATED: ${STAMP}\n${extra}:END:\n`
-
-// A project with a step and a detail under it; a person mentioned from
-// another row, with a key no definition names; a #task with a status field,
-// Todo and Done; a node the Library holds alone.
-const SOURCE =
-  h(1, 'Root', ROOT) +
-  h(2, 'Home', HOME) +
-  h(3, 'Project', PROJECT) +
-  h(4, 'A step', STEP) +
-  h(5, 'A detail', DETAIL) +
-  h(3, 'Ana', PERSON, ':nickname: Aninhas\n') +
-  h(3, `Lunch with [[id:${PERSON}][Ana]]`, MENTION) +
-  h(3, 'TODO Write the thing  :task:', WRITE, `:status: [[id:${TODO}][Todo]]\n`) +
-  h(2, 'Library', LIBRARY) +
-  h(3, 'A thought filed alone', ORPHAN) +
-  h(2, 'Calendar', CALENDAR) +
-  h(2, 'Tags', TAGS) +
-  h(3, 'task', TASK, `:COLOR: teal\n:TASK: on\n:TASK_FIELD: [[id:${STATUS}][status]]\n:TASK_DONE: [[id:${DONE}][Done]]\n:TASK_TODO: [[id:${TODO}][Todo]]\n`) +
-  h(4, 'Fields', 'fe000000-0000-4000-a000-000000000001', ':KIND: fields\n') +
-  `***** [[ref:${STATUS}][status]]\n` +
-  h(3, 'idea', IDEA, ':COLOR: #3a7bd5\n') +
-  h(2, 'Properties', PROPERTIES) +
-  h(3, 'status', STATUS, ':TYPE: free\n:MULTI: false\n:VALUES: fixed\n') +
-  h(4, 'Options', 'fe000000-0000-4000-a000-000000000002', ':KIND: options\n') +
-  h(5, 'Todo', TODO) +
-  h(5, 'Done', DONE) +
-  h(2, 'Favorites', FAVORITES)
 
 const opts = { load: (db: Database, content: string, trash: string) => { loadWorkspace(db, content, { trash }) }, loadVersion: 'b', zone: hostTimeZone() }
 
@@ -113,20 +77,19 @@ function openIndex(dir: string, folder: string): Database {
   return opened.db
 }
 
-/** The snapshot of `ctx`'s index with its search results, as a run writes it. */
+/** The snapshot of `ctx`'s index with its search results and its Cards lists' cards, as a run writes it. */
 async function snapshotOf(ctx: Ctx, data = loadSerializeData(ctx.db)): Promise<GraphSnapshot> {
   const snapshot = buildSnapshot(ctx, data)
   if (snapshot === null) throw new Error('the index holds no record of the file')
   const results = await searchResults(ctx, searchNodesOf(snapshot))
   const filters = await filterResults(ctx, filteredListsOf(ctx.db, snapshot))
-  return withResults(snapshot, present(results), snapshot.orgSha256, present(filters))
+  return withCards(withResults(snapshot, present(results), snapshot.orgSha256, present(filters)), present(await cardsOf(ctx, cardListsOf(snapshot), present(results))))
 }
 
 /**
- * A snapshot without what a load mints: the id of a value written whole on
- * its holder's line, which reads as its text, as a value with no block of its
- * own does; and the times of a block with no heading of its own. `text` is
- * the file the load read.
+ * A snapshot without what a load mints: the id of a value written whole on its holder's line, which reads as its text, as a value
+ * with no block of its own does; the times of a block with no heading of its own; and the order of a node's `places`, by each
+ * place's age, which a load sets to its own time (backlog #1801), so they are compared as a set. `text` is the file the load read.
  */
 function comparable(s: GraphSnapshot, text: string) {
   const headed = new Set([...text.matchAll(/^:ID: (\S+)$/gm)].map(m => present(m[1])))
@@ -141,7 +104,8 @@ function comparable(s: GraphSnapshot, text: string) {
     if (minted.has(id)) continue
     const { created, updated, ...rest } = node
     const kept: Partial<SnapshotNode> = headed.has(id) ? { ...rest, created, updated } : rest
-    if (node.fields !== undefined) kept.fields = node.fields.map(f => ({ field: f.field, values: f.values.map(valueOf) }))
+    if (node.fields !== undefined) kept.fields = node.fields.map(f => ({ ...f, values: f.values.map(valueOf) }))
+    if (node.places !== undefined) kept.places = [...node.places].sort()
     nodes[id] = kept
   }
   return { roots: s.roots, days: s.days, tags: s.tags, fields: s.fields, nodes }
@@ -191,15 +155,18 @@ describe('the snapshot is the one a fresh load of the file builds', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     // Inside a minute: the file keeps it, and the snapshot, to the minute.
     vi.setSystemTime(new Date(2026, 9, 20, 9, 0, 30, 250))
+    drawn.n = 0
+    drawBytes(drawn)
     root = mkdtempSync(join(tmpdir(), 'aleph-snapshot-'))
   })
   afterEach(() => {
+    vi.restoreAllMocks()
     vi.useRealTimers()
     rmSync(root, { recursive: true, force: true })
   })
 
   it('over clones, references, the Library, days, fields, a view, a search node and runs', async () => {
-    writeFolderText(root, SOURCE)
+    writeFolderText(root, PHONE_SOURCE)
     const db = openIndex(join(root, 'live'), root)
     const writer = new OrgWriter(db)
     writer.install()
@@ -239,6 +206,9 @@ describe('the snapshot is the one a fresh load of the file builds', () => {
       const emptyDay = getOrCreateDate(ctx, 2026, 10, 19).dayId
       const { dayId, monthId } = getOrCreateDate(ctx, 2026, 10, 20)
       const onTheDay = createBlock(ctx, 'Written on the day', null, dayId, 'a0')
+      // A Date value on the porch's sweep, which the day lists under "Appears as Due".
+      const due = createPropertyDefinition(ctx, 'due', 'date', false)
+      addPropertyValue(ctx, { id: fieldRowId(SWEEP, due.id), blockId: SWEEP, propertyId: due.id }, '2026-10-20', null)
       // A code block.
       const snippet = createBlock(ctx, '', null, PROJECT, 'zzz')
       setBlockKind(ctx, snippet.block.id, 'code')
@@ -252,6 +222,7 @@ describe('the snapshot is the one a fresh load of the file builds', () => {
       setBlockKind(ctx, search.block.id, 'search')
       setSearchQuery(ctx, search.block.id, { filter: { kind: 'tag', op: 'has-any', tags: ['task'] } })
       setBlockView(ctx, HOME, { sort: { by: 'text', propertyId: null, desc: true }, groupPropertyId: null, hideDone: true, showFields: null, showPath: false })
+      gardenReading(ctx, HOME, 'zzzzzz', rating.id, company.id) // A list laid out as Cards (backlog #1773).
       aMinuteOn()
 
       // Saved as the session saves it (`workspace-session.ts`): the trash file first.
@@ -264,11 +235,17 @@ describe('the snapshot is the one a fresh load of the file builds', () => {
       fresh = openIndex(join(root, 'fresh'), root)
       const rebuilt = await snapshotOf({ db: fresh, requestOrgSync: () => {} })
       expectSame(live, rebuilt, saved)
-      // The fixture the phone's tests decode (packages/mobile, ContractTests.swift):
-      // written again with `ALEPH_WRITE_FIXTURES=1` when the contract changes.
-      if (process.env['ALEPH_WRITE_FIXTURES'] === '1') {
-        writeFileSync(new URL('../../../../shared/fixtures/snapshot.json', import.meta.url), JSON.stringify(live, null, 2) + '\n')
-      }
+      // The fixture the phone's tests decode: the snapshot as a session's writer writes it, the
+      // formulas' keeper's values in it (`copies.ts`). Beside it, that snapshot with the groups the
+      // Mac lists on each node's page, which the phone's own match (backlog #1801).
+      const phone = await writtenWithFormulas(ctx, root)
+      const relations = relationsFixture(ctx, phone)
+      phoneFixture('snapshot.json', JSON.stringify(phone, null, 2) + '\n')
+      phoneFixture('relations.json', JSON.stringify({ snapshot: phone, nodes: relations }, null, 2) + '\n')
+      // Every group the phone lists has rows in it, the Clippings and Related aside.
+      const titles = new Set(Object.values(relations).flatMap(r => r.groups.map(g => g.title)))
+      for (const title of ['Made here', 'Notes on it', 'Parts', 'Chores', 'Sites', 'Tagged with this', 'Mentioned in', 'Cloned in', 'Appears as Status', 'Appears as Due', 'Used by tags', 'Held by', 'Extended by', 'Unlinked mentions'])
+        expect([...titles], title).toContain(title)
 
       expect(live.orgSha256).toBe(present(readOrgFileState(db)).sha256)
       expect(live.resultsSha256).toBe(live.orgSha256)
@@ -298,11 +275,12 @@ describe('the snapshot is the one a fresh load of the file builds', () => {
       // Home in its view: by text, high to low, the done tasks left out
       // (the project's status, Done, ticks its box).
       expect(present(n[PROJECT]).task).toBe('done')
-      expect(present(present(n[HOME]).rows).map(r => r.id)).toEqual([search.block.id, MENTION, PERSON, DETAIL])
+      expect(present(present(n[HOME]).rows).map(r => r.id)).toEqual([search.block.id, MENTION, GARDEN, HOUSEHOLD_BUDGET, PERSON, DETAIL])
       expect(present(present(n[HOME]).rows).find(r => r.id === DETAIL)).toEqual({ id: DETAIL, clone: true })
       // A layout, where a node has one; the outline says nothing.
       expect(present(n[PROJECT]).layout).toBe('document')
       expect(present(n[HOME]).layout).toBeUndefined()
+      expect(n[GARDEN]).toMatchObject({ layout: 'cards', cards: gardenCards(rating.id, company.id) })
       // The Library's orphan, the pin, the days.
       expect(present(n[ORPHAN]).orphan).toBe(true)
       expect(present(n[LIBRARY]).rows).toContainEqual({ id: ORPHAN })
@@ -319,17 +297,21 @@ describe('the snapshot is the one a fresh load of the file builds', () => {
       expect(n[withAna.block.id]).toMatchObject({ title: 'Ana and Rui', runs: [{ t: 'link', s: 'Ana', id: PERSON }, { t: 'text', s: ' and Rui' }] })
       expect(present(n[PERSON]).fields).toEqual([{ field: 'key:nickname', values: [expect.any(String)] }])
       expect(live.fields).toMatchObject({
-        [STATUS]: { name: 'status', type: 'free', multi: false },
-        [rating.id]: { name: 'rating', type: 'number', multi: false },
-        'key:nickname': { name: 'nickname', type: 'free', multi: true },
+        [STATUS]: { name: 'status', label: 'Status', type: 'free', multi: false },
+        [rating.id]: { name: 'rating', label: 'Rating', type: 'number', multi: false },
+        'key:nickname': { name: 'nickname', label: 'Nickname', type: 'free', multi: true },
       })
-      expect(live.tags['task']).toEqual({ id: TASK, color: 'teal' })
+      // The phone's table reads `label`: the one rule the Mac's table draws a name by, on every field (backlog #1899).
+      for (const def of Object.values(live.fields)) expect(def.label).toBe(formatPropertyName(def.name))
+      expect(live.tags['task']).toEqual({ id: TASK, color: 'teal', fields: [STATUS, rating.id, company.id].map(field => ({ field })) })
       // A tag in a colour of your own, which the phone draws (2026-11-16).
       expect(live.tags['idea']).toEqual({ id: IDEA, color: '#3a7bd5' })
       // The task, done, its note, the search node's results, newest edit first.
       expect(n[WRITE]).toMatchObject({ task: 'done', closedAt: new Date(2026, 9, 20, 9, 2).getTime(), tags: ['task'] })
       expect(present(n[PROJECT]).note).toBe('Why this matters.')
       expect(present(n[search.block.id]).results).toEqual([WRITE, PROJECT])
+      // What it looks for, in words, for the phone to show under its title (backlog #1826).
+      expect(present(n[search.block.id]).searchLine).toBe('Lists the nodes tagged #task.')
       expect(present(n[onTheDay.block.id]).created).toBe(new Date(2026, 9, 20, 9, 3).getTime())
       // Left out: the deleted row and the row under it, the empty day.
       for (const id of [scrap.block.id, scrapChild.block.id, emptyDay]) expect(n[id]).toBeUndefined()
@@ -496,8 +478,8 @@ describe('a formula row on the phone', () => {
       expect(keeper.snapshotOf([DETAIL]).size).toBe(0)
       await keeper.settled()
       const written = withFormulas(snapshot, keeper.snapshotOf(formulaNodesOf(snapshot)))
-      // As the Mac shows it at rest, its thousands set apart by a narrow space.
-      expect(present(written.nodes[DETAIL]).formula).toEqual({ name: 'Yearly', value: '9\u202f600' })
+      // As the Mac shows it at rest, its thousands set apart by a narrow space, with the node it links (backlog #1838).
+      expect(present(written.nodes[DETAIL]).formula).toEqual({ name: 'Yearly', value: '9\u202f600', links: [STEP] })
       expect(snapshotProblems(written)).toEqual([])
     } finally {
       db.close()
@@ -516,7 +498,7 @@ describe('the snapshot’s cadence', () => {
   const file = () => join(root, '.aleph', 'snapshot.json')
   const written = (): GraphSnapshot | null => (existsSync(file()) ? (JSON.parse(readFileSync(file(), 'utf8')) as GraphSnapshot) : null)
   const snapshots = () =>
-    new SnapshotWriter({ folder: root, ctx: () => (open ? ctx : null), builds: () => snapshotsHere(root, () => (open ? db : null)), pending: () => pending, siteIcons: () => ({}) })
+    new SnapshotWriter({ folder: root, ctx: () => (open ? ctx : null), builds: () => snapshotsHere(root, () => (open ? db : null)), pending: () => pending, web: () => ({}) })
   /** An edit, saved as the session saves it. */
   const edit = (text: string) => {
     updateBlock(ctx, STEP, text, null)
@@ -567,10 +549,8 @@ describe('the snapshot’s cadence', () => {
       expect(written()).toEqual(before)
       const first = present(stoppedAt())
       expect(first).toEqual({ version: 1, writtenAt: first.writtenAt, blocks: blocks(), limit: blocks() - 1 })
-      // The fixture the phone's tests decode (ContractTests.swift), written again with `ALEPH_WRITE_FIXTURES=1`.
-      if (process.env['ALEPH_WRITE_FIXTURES'] === '1') {
-        writeFileSync(new URL('../../../../shared/fixtures/snapshot-stopped.json', import.meta.url), readFileSync(marker(), 'utf8'))
-      }
+      // The fixture the phone's tests decode (ContractTests.swift).
+      phoneFixture('snapshot-stopped.json', readFileSync(marker(), 'utf8'))
       // Another save: nothing rewritten.
       await after(60_000)
       edit('Another step past the limit')
@@ -619,7 +599,7 @@ describe('the snapshot’s cadence', () => {
     const keeper = new FormulaKeeper()
     keeper.open({ ...ctx, formulas: keeper }, new Date(2026, 9, 20, 23, 59))
     await keeper.settled()
-    const s = new SnapshotWriter({ folder: root, ctx: () => ctx, builds: () => snapshotsHere(root, () => db), pending: () => false, siteIcons: () => ({}), formulas: ids => keeper.snapshotOf(ids) })
+    const s = new SnapshotWriter({ folder: root, ctx: () => ctx, builds: () => snapshotsHere(root, () => db), pending: () => false, web: () => ({}), formulas: ids => keeper.snapshotOf(ids) })
     s.saved()
     await after(10_000)
     const before = present(present(present(written()).nodes[STEP]).formula)
@@ -978,14 +958,14 @@ describe('the snapshot’s thread (EA12b)', () => {
       expect(await here.build()).toEqual(built)
       expect(built.searchNodes).toEqual([SEARCH])
       const results = present(await searchResults(ctx, built.searchNodes))
-      // The sites' icons ride along (docs/plans/web-link-pill.md).
-      const icons = { 'example.com': 'data:image/png;base64,AAAA' }
-      await here.write(results, built.orgSha256, icons)
+      // The sites' icons ride along (docs/plans/web-link-pill.md); the cards' pages too (`snapshot-web.test.ts`).
+      const web = { siteIcons: { 'example.com': 'data:image/png;base64,AAAA' } }
+      await here.write(results, built.orgSha256, web)
       const fromHere = read()
-      await thread.write(results, built.orgSha256, icons)
+      await thread.write(results, built.orgSha256, web)
       expect(read()).toEqual(fromHere)
       expect(present(fromHere.nodes[SEARCH]).results).toEqual([WRITE])
-      expect(fromHere.siteIcons).toEqual(icons)
+      expect(fromHere.siteIcons).toEqual(web.siteIcons)
       expect(snapshotProblems(fromHere)).toEqual([])
       // A write the files lack waits for its save's snapshot.
       markIndexDirty(db)

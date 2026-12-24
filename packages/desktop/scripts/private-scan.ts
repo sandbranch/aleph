@@ -21,7 +21,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { joinFolder, namedByLayout, parse, type OrgBlock } from '@aleph/org'
+import { joinFolder, namedByLayout, parse, splitWrittenMark, type OrgBlock } from '@aleph/org'
 import { linkPieces } from '@aleph/shared'
 
 /** The tags whose nodes are people and organisations, by their names in the workspace. */
@@ -71,10 +71,10 @@ function listOrgPaths(folder: string, under = ''): string[] {
   return out
 }
 
-/** The folder's org files the layout names, joined and parsed as a load reads them. Opens files to read them only. */
+/** The folder's org files the layout names, each without its written mark, joined and parsed as a load reads them. Opens files to read them only. */
 export function readWorkspace(folder: string): OrgBlock[] {
   const files = new Map<string, string>()
-  for (const path of listOrgPaths(folder).filter(namedByLayout)) files.set(path, readFileSync(join(folder, path), 'utf8'))
+  for (const path of listOrgPaths(folder).filter(namedByLayout)) files.set(path, splitWrittenMark(readFileSync(join(folder, path), 'utf8')).body)
   return parse(joinFolder(files).text, 'UTC')
 }
 

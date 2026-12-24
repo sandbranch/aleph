@@ -161,6 +161,10 @@ export interface Times {
   felt: number
 }
 
+/** The two times that fail past `TARGET_MS`, each of which a reason under `waits` can leave untimed. */
+export const TIMED = ['answer', 'hold'] as const
+export type Timed = (typeof TIMED)[number]
+
 export function timesOf(m: MeasuredRun): Times {
   return { answer: m.window.firstChange ?? null, hold: m.main.held ?? null, felt: m.window.felt }
 }
@@ -179,8 +183,12 @@ export interface Budget {
   grows?: Partial<Record<Count, string>>
   /** Reads of a large table whole the code makes today, by the start of their text, each with its reason and finding. */
   reads?: Record<string, string>
-  /** Why the gesture's answer and hold are not timed. */
-  waits?: string
+  /**
+   * Why the gesture's answer, its hold or both are not timed, each with its
+   * own reason: a time with none stays held to `TARGET_MS`, and an empty
+   * reason leaves it timed.
+   */
+  waits?: Partial<Record<Timed, string>>
 }
 
 export interface Budgets {
@@ -316,23 +324,22 @@ export function check(budgets: Budgets, small: RunOf, grown: RunOf): Checked {
     }
     for (const key of Object.keys(reads)) if (!readsRun.has(key)) notes.push(`${g}: no run read whole by "${key}"; its entry under reads can go`)
 
-    // The answer and the hold.
-    if (b.waits === undefined) {
+    // The answer and the hold, each timed unless `waits` gives it a reason.
+    for (const time of TIMED) {
+      const waits = (b.waits?.[time]?.trim() ?? '') !== ''
+      let within = true
       for (const size of SIZES) {
         const m = at[size]
-        if (m === undefined) continue
-        const t = timesOf(m)
-        if (t.answer !== null && t.answer > TARGET_MS) failures.push({ rule: 'time', gesture: g, message: `answer ${ms(t.answer)} at the ${size} size, past ${TARGET_MS} ms` })
-        if (t.hold !== null && t.hold > TARGET_MS) failures.push({ rule: 'time', gesture: g, message: `hold ${ms(t.hold)} at the ${size} size, past ${TARGET_MS} ms` })
+        if (m === undefined) {
+          within = false
+          continue
+        }
+        const value = timesOf(m)[time]
+        if (value === null || value <= TARGET_MS) continue
+        within = false
+        if (!waits) failures.push({ rule: 'time', gesture: g, message: `${time} ${ms(value)} at the ${size} size, past ${TARGET_MS} ms` })
       }
-    } else {
-      const within = SIZES.every(size => {
-        const m = at[size]
-        if (m === undefined) return false
-        const t = timesOf(m)
-        return (t.answer ?? 0) <= TARGET_MS && (t.hold ?? 0) <= TARGET_MS
-      })
-      if (within) notes.push(`${g}: answers and holds within ${TARGET_MS} ms at both sizes; its wait can go`)
+      if (waits && within) notes.push(`${g}: its ${time} is within ${TARGET_MS} ms at both sizes; its wait can go`)
     }
   }
 

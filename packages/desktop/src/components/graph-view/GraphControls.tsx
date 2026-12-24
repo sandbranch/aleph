@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import type { GraphSettings } from '../../hooks/useGraphSettings.js'
 import type { LocalGraph } from '../../hooks/useLocalGraph.js'
 import { LOCAL_DEPTHS, type LocalDepth, type LocalShape } from '../../lib/graph-local.js'
@@ -6,6 +7,8 @@ import { Button } from '../buttons/Button.js'
 import { SegmentedControl } from '../buttons/SegmentedControl.js'
 import { Switch } from '../buttons/Switch.js'
 import { TextInput } from '../buttons/TextInput.js'
+import { CollapsibleBody } from '../CollapsibleBody.js'
+import { DisclosureToggle } from '../DisclosureToggle.js'
 import { Icon } from '../Icon.js'
 
 interface GraphControlsProps {
@@ -27,7 +30,9 @@ export function GraphControls({ settings, localGraph, local, searchHidden, hidde
         <span className="graph-controls-title">Graph</span>
         <Icon name={panelOpen ? 'chevron_up' : 'chevron_down'} size={16} className="graph-controls-chevron" />
       </button>
-      {panelOpen && (
+      {/* The card's body is a disclosure's panel: it grows and shrinks on
+          the tween every disclosure takes (design-system rule 2, D16). */}
+      <CollapsibleBody open={panelOpen} className="graph-controls-fold">
         <div className="graph-controls-body">
           <div className="graph-control-row graph-control-row--stacked">
             <span className="graph-control-label">Search</span>
@@ -95,7 +100,7 @@ export function GraphControls({ settings, localGraph, local, searchHidden, hidde
             )}
           </div>
         </div>
-      )}
+      </CollapsibleBody>
     </div>
   )
 }
@@ -152,35 +157,43 @@ function GraphSwitchRows({ settings }: { settings: GraphSettings }) {
 /** The card's tuning sliders; a force slider re-settles the layout live. */
 function GraphTuning({ settings }: { settings: GraphSettings }) {
   const { tuning, setTuning, forceTuneRef } = settings
+  const [open, setOpen] = useState(false)
   return (
-    <details className="graph-tuning">
-      <summary className="graph-tuning-summary">
-        <Icon name="chevron_right" size={12} className="graph-tuning-chevron" />
-        Tuning
-      </summary>
-      <div className="graph-tuning-body">
-        {TUNING_SLIDERS.map(({ key, label, min, max, step, force }) => (
-          <label key={key} className="graph-tuning-row">
-            <span className="graph-tuning-label">
-              {label}
-              <span className="graph-tuning-value">{key === 'linkDistance' ? tuning[key] : tuning[key].toFixed(2)}</span>
-            </span>
-            <input
-              type="range"
-              className="graph-tuning-slider"
-              min={min}
-              max={max}
-              step={step}
-              value={tuning[key]}
-              onChange={(e) => {
-                const value = Number(e.target.value)
-                if (force) forceTuneRef.current = true
-                setTuning((t) => ({ ...t, [key]: value }))
-              }}
-            />
-          </label>
-        ))}
-      </div>
-    </details>
+    <div className="graph-tuning">
+      <DisclosureToggle
+        expanded={open}
+        onToggle={() => {
+          setOpen((o) => !o)
+        }}
+        label="Tuning"
+      />
+      {/* The section is a disclosure's panel: it grows and shrinks on the
+          tween every disclosure takes (design-system rule 2). */}
+      <CollapsibleBody open={open} className="graph-tuning-fold">
+        <div className="graph-tuning-body">
+          {TUNING_SLIDERS.map(({ key, label, min, max, step, force }) => (
+            <label key={key} className="graph-tuning-row">
+              <span className="graph-tuning-label">
+                {label}
+                <span className="graph-tuning-value">{key === 'linkDistance' ? tuning[key] : tuning[key].toFixed(2)}</span>
+              </span>
+              <input
+                type="range"
+                className="graph-tuning-slider"
+                min={min}
+                max={max}
+                step={step}
+                value={tuning[key]}
+                onChange={(e) => {
+                  const value = Number(e.target.value)
+                  if (force) forceTuneRef.current = true
+                  setTuning((t) => ({ ...t, [key]: value }))
+                }}
+              />
+            </label>
+          ))}
+        </div>
+      </CollapsibleBody>
+    </div>
   )
 }

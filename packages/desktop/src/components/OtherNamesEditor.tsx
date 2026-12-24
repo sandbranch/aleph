@@ -31,7 +31,7 @@ export function OtherNamesEditor({
   const [adding, setAdding] = useState('')
   const addRef = useRef<HTMLInputElement>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
-  useFocusWhenPlaced(addRef)
+  const focusAdd = useFocusWhenPlaced(addRef)
 
   /**
    * What the lines say, against the names: the list to save and the names
@@ -84,7 +84,7 @@ export function OtherNamesEditor({
   }
 
   return (
-    <PortaledAutocomplete className="other-names-editor" anchorEl={anchorEl} surfaceRef={surfaceRef}>
+    <PortaledAutocomplete className="other-names-editor" anchorEl={anchorEl} surfaceRef={surfaceRef} onPlaced={focusAdd}>
       <div className="other-names-body" onKeyDown={onKeyDown}>
         <div className="other-names-head">
           <span className="other-names-main">{block ? main : ''}</span>

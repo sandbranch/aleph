@@ -18,7 +18,7 @@ import { renderTrash } from '../org-sync/trash-render.js'
 import { getRenderingCount } from './block-reads.js'
 import { addPropertyValue } from './block-properties.js'
 import { subtreeIds } from '../history/restore.js'
-import { liveAmong } from './library-filing.js'
+import { fileUnplacedRows, liveAmong } from './library-filing.js'
 import { getBlockReferences } from './references.js'
 import { getBlockAncestors, getBlockBreadcrumbs } from './breadcrumbs.js'
 import { buildAncestorPaths } from './ancestor-paths.js'
@@ -143,6 +143,19 @@ describe('the workspace of the parity cases', () => {
       expect(parentsOf(db, PR)).toEqual([P])
       expect(parentsOf(db, VR)).toEqual([V])
       expect(parentsOf(db, RR)).toEqual([R])
+    }) })
+})
+
+describe('the filing of a row a merge left standing nowhere (#1875)', () => {
+  it('leaves a value that lives in its field, as it leaves a row with a place, and files that row once its place is gone', () =>
+    { withDb((_ctx, db) => {
+      const nodes = [V, VR, W, R, RR]
+      const before = nodes.map(block => parentsOf(db, block))
+      fileUnplacedRows(db, nodes)
+      expect(nodes.map(block => parentsOf(db, block))).toEqual(before)
+      db.prepare('DELETE FROM placements WHERE block_id = ?').run(R)
+      fileUnplacedRows(db, nodes)
+      expect([parentsOf(db, R), parentsOf(db, V)]).toEqual([[LIBRARY], []])
     }) })
 })
 

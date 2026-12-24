@@ -1,7 +1,7 @@
+import { formatPropertyName } from '@aleph/shared'
 import { TagName } from './TagName.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useCollapseContext } from '../contexts/CollapseContext.js'
-import { formatPropertyName } from '../lib/property-display.js'
 import { recordAddToTagFields, recordPromoteAdhocKey } from '../services/history/index.js'
 import { ContextMenu } from './ContextMenu.js'
 

@@ -11,7 +11,7 @@ const DAY_MS = 24 * 3600 * 1000
 const clock = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' })
 
 /** A day as the Calendar names it (`formatDayLabel`): "Wednesday, 4 November", the year only outside `now`'s. */
-function dayName(at: Date, now: Date): string {
+export function dayName(at: Date, now: Date): string {
   const name = `${String(DAY_NAMES[at.getDay()])}, ${at.getDate()} ${String(MONTH_NAMES[at.getMonth()])}`
   return at.getFullYear() === now.getFullYear() ? name : `${name} ${at.getFullYear()}`
 }

@@ -123,7 +123,12 @@ for (const theme of ['light', 'dark'] as const) {
       const box = await page.locator('.graph-controls').boundingBox()
       if (box === null) throw new Error('no panel')
       const clip = { x: box.x + 8, y: box.y + 8, width: box.width - 16, height: Math.min(box.height - 16, 200) }
-      await probeCss(page, '.graph-controls > * { visibility: hidden !important; }')
+      // The panel's rows hidden, and the Notebook's reference counts, the one
+      // text that crosses the panel's box on the way out: since they read in
+      // the muted ink (#1807), their frosted figures alone varied 0.33 where
+      // the frost over the dots reads 0.14 (backlog #1996).
+      const glassOnly = '.graph-controls > *, .block-reference-count { visibility: hidden !important; }'
+      await probeCss(page, glassOnly)
       await page.waitForTimeout(50)
       const restShot = await page.screenshot({ clip })
 
@@ -148,7 +153,7 @@ for (const theme of ['light', 'dark'] as const) {
       }
       const out = await series('Notebook')
       const into = await series('Graph')
-      await probeCss(page, '.graph-controls > * { visibility: hidden !important; }')
+      await probeCss(page, glassOnly)
       await page.waitForTimeout(800)
       const after = await difference(page, await page.screenshot({ clip }), restShot)
       await probeCss(page, '')
@@ -159,9 +164,8 @@ for (const theme of ['light', 'dark'] as const) {
       expect(first.scene, report).toBeGreaterThan(0.5)
       expect(rest.glass, report).toBeLessThan(0.1)
       expect(first.glass, report).toBeLessThan(0.3)
-      // Every step of both ways the glass, never the dots: under 0.15, the
-      // other section's rows included as they cross the panel (measured
-      // 0.14 at most; the dots sharp read 0.9 to 1.4).
+      // Every step of both ways the glass, never the dots: under 0.15
+      // (measured 0.14 at most; the dots sharp read 0.9 to 1.4).
       for (const step of [...out, ...into]) expect(step.glass, report).toBeLessThan(0.15)
       // Into the graph, once its picture is mostly in, the panel is the
       // frost it rests on: nothing for the fade's end to change. Measured

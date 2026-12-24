@@ -20,6 +20,7 @@ import { loadFiles } from './org-sync/load-files.js'
 import { LOAD_STAMP } from './org-sync/load-version.js'
 import { readOrgFileRecords } from './org-file-state.js'
 import { LastWritten, lastWrittenDir } from './workspace-folder.js'
+import { now } from '@aleph/shared/clock'
 
 /** How long the job's rebuild waits for iCloud to download the files it keeps online only (#1363): the two minutes the open gives a base arriving (`base-wait.ts`). */
 const CLOUD_WAIT_MS = 120_000
@@ -160,8 +161,8 @@ export function runOpenJob(job: OpenJob, progress: (p: OpeningProgress) => void)
           document.open({ intoIndex })
           progress({ phase: 'write' })
           const onDisk = new Map([...readOrgFileRecords(opened.db)].map(([path, r]) => [path, { blob: r.blob }]))
-          if (anotherWrites) holdWorkspaceFiles(opened.db, job.folder, job.dir, LOAD_STAMP, Date.now(), onDisk)
-          else writeWorkspaceFiles(opened.db, job.folder, job.dir, LOAD_STAMP, Date.now(), onDisk, false, undefined, false, opened.unread)
+          if (anotherWrites) holdWorkspaceFiles(opened.db, job.folder, job.dir, LOAD_STAMP, now(), onDisk)
+          else writeWorkspaceFiles(opened.db, job.folder, job.dir, LOAD_STAMP, now(), onDisk, false, undefined, false, opened.unread)
           // The log takes what the join left it, and the document has seen
           // the files the index now projects.
           document.saved()

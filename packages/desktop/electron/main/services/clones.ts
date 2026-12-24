@@ -13,9 +13,10 @@ import {
   type ConvertedToClone,
   type BlockWithPlacement,
   present,
+  now as clockNow,
 } from '@aleph/shared'
 import { PROPERTIES_BLOCK_ID, flattenOrgLabel } from '@aleph/org'
-import { AppError, blockOfColumns, nowMs, toBlock, type Ctx } from './context.js'
+import { AppError, blockOfColumns, toBlock, type Ctx } from './context.js'
 import { statement } from '../db/statements.js'
 import { countOr, rawGet, pluckGet, requireRow } from './sql-rows.js'
 import { isInsideItself } from './placement-edits.js'
@@ -243,7 +244,7 @@ export function convertToClone(
   /** The new placement's id and its time, when the window made them (P4). */
   given: { placementId?: string; at?: number } = {},
 ): ConvertedToClone {
-  const now = given.at ?? nowMs()
+  const now = given.at ?? clockNow()
 
   // 1. Read the container placement to get parent_id, position, and container block_id.
   const containerRow = rawGet(ctx.db, 'SELECT parent_id, position, block_id FROM placements WHERE id = ?', containerPlacementId) as
@@ -381,7 +382,7 @@ export function reifyPlacementToWrapper(
    */
   given: { wrapperId?: string; at?: number } = {},
 ): BlockWithPlacement {
-  const now = given.at ?? nowMs()
+  const now = given.at ?? clockNow()
 
   // 1. Read placement coords and the canonical block it currently points at.
   // Preserve is_reference across the swap — the row is still semantically a

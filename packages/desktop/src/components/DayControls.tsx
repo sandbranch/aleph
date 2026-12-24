@@ -4,6 +4,7 @@ import { CalendarDatePicker } from './CalendarDatePicker.js'
 import { Icon } from './Icon.js'
 import type { DayStreamHandle } from './DayStream.js'
 import { Button } from './buttons/Button.js'
+import { nowDate } from '@aleph/shared/clock'
 
 // The continuous calendar's day controls (VZ2, docs/plans/virtualization.md),
 // on the sticky trail's line: the day page's Previous day, Today, Next day
@@ -22,7 +23,7 @@ export function DayControls({ stream }: { stream: RefObject<DayStreamHandle | nu
   }, [stream])
   const togglePicker = useCallback((e: React.MouseEvent<HTMLButtonElement>) => {
     const rect = e.currentTarget.getBoundingClientRect()
-    const current = stream.current?.current() ?? isoOf(new Date())
+    const current = stream.current?.current() ?? isoOf(nowDate())
     const [y, m, d] = dateParts(current)
     setPickerSelected(new Date(y, m - 1, d))
     setPickerAnchor((prev) => (prev ? null : rect))
@@ -43,7 +44,7 @@ export function DayControls({ stream }: { stream: RefObject<DayStreamHandle | nu
       </Button>
       <Button
         className="calendar-nav-btn calendar-nav-today"
-        onClick={() => stream.current?.goTo(isoOf(new Date()))}
+        onClick={() => stream.current?.goTo(isoOf(nowDate()))}
       >
         Today
       </Button>

@@ -242,6 +242,24 @@ export function dateValueLabel(v: DateValue, show: DateShow = 'both'): string {
 }
 
 /**
+ * A field's value as the words a person reads where a list heads a group or
+ * shows a field (backlog #1793): a Date value by its field's Show setting
+ * ("Thursday, 24 December"), a yes/no as "Yes" or "No" (as the phone writes
+ * it), any other value as it is stored, trimmed. The stored value is never
+ * changed.
+ */
+export function fieldValueLabel(type: string, value: string, dateShow: DateShow = 'both'): string {
+  if (type === 'date') {
+    const date = parseDateValue(value)
+    if (date !== null) return dateValueLabel(date, dateShow)
+  }
+  if (type === 'boolean') {
+    return value.trim() === 'true' ? 'Yes' : 'No'
+  }
+  return value.trim()
+}
+
+/**
  * A Date value's own block reads as the cell shows it: its whole text is
  * the active Org stamp the file keeps (DT1), and wherever the block is
  * named (its page's title, the graph, a crumb, a search result, a pin, a

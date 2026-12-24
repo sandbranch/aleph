@@ -49,7 +49,6 @@ import { createBlock, updateBlock } from './block-edits.js'
 import { addPropertyValue } from './block-properties.js'
 import { updatePropertyDefinition } from './property-definitions.js'
 import type { Ctx } from './context.js'
-import { deleteRendering } from './delete-rendering.js'
 import { deferredLabelsFrom, settleLabels } from './labels.js'
 import { libraryOrphans } from './library-filing.js'
 import { ListFilters } from './list-filter.js'
@@ -417,19 +416,17 @@ describe("a long list's kept order", () => {
       // The late walk's seed 0x1a80 since 2026-12-09, when the walk gained formula rows (FX2 step 6) and 0x1a7e and
       // 0x1a7f fell short of the orphans shown.
       const random = seeded(late ? 0x1a80 : 0x0bde4)
-      const { ops, at, pick } = walkOps(ctx, random)
-      // A few orphans in the Library: tagged, filed there, their place on
-      // Home gone, then untagged; and the Library sorted.
+      const { ops, at, pick } = walkOps(ctx, random, { restores: false })
+      // A few orphans in the Library: made with no place, filed there by a tag, then untagged; and the Library sorted.
+      // Deleting a tagged row at its one place puts it in the Trash, so a row on Home makes none.
       for (const name of ['Orphan A', 'Orphan B', 'Orphan C']) {
-        const row = createBlock(ctx, name, null, HOME, `o-${name}`)
-        addTag(ctx, row.block.id, 'note')
-        deleteRendering(ctx, row.placement.id)
-        removeTag(ctx, row.block.id, 'note')
+        const { id } = createBlock(ctx, name, null, null, '').block
+        addTag(ctx, id, 'note')
+        removeTag(ctx, id, 'note')
       }
       // And one tagged, which the Library's filter keeps, with Orphans on too.
-      const tagged = createBlock(ctx, 'Orphan D', null, HOME, 'o-Orphan D')
-      addTag(ctx, tagged.block.id, 'task')
-      deleteRendering(ctx, tagged.placement.id)
+      addTag(ctx, createBlock(ctx, 'Orphan D', null, null, '').block.id, 'task')
+      expect(libraryOrphans(db).size, 'the orphans the walk starts from').toBe(4)
       setBlockView(ctx, LIBRARY_BLOCK_ID, { ...present(VIEWS[0]), where: { filter: LIBRARY_FILTER } })
       step()
       const live = () =>

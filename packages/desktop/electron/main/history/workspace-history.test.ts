@@ -22,7 +22,7 @@ import { HISTORY_REPO, historyBundleDir, WorkspaceHistory, type HistoryOptions }
 import { blobId } from '../org-file-state.js'
 import { pruneWorkspaceIndexes, workspaceKey } from '../workspace-index.js'
 import { HOME_BLOCK_ID as HOME, ROOT_BLOCK_ID as ROOT, splitText } from '@aleph/org'
-import { hostTimeZone, present } from '@aleph/shared'
+import { hostTimeZone, present, setClockOffset } from '@aleph/shared'
 import { GIT } from '../../../test-support/session-waits.js'
 
 
@@ -44,7 +44,10 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'aleph-history-'))
   clock = Date.UTC(2026, 9, 8, 9, 0, 0)
 })
-afterEach(() => { rmSync(root, { recursive: true, force: true }) })
+afterEach(() => {
+  setClockOffset(0)
+  rmSync(root, { recursive: true, force: true })
+})
 
 describe('a workspace’s history', () => {
   it('starts with the file as it is, then names what each version changed', async () => {
@@ -59,6 +62,22 @@ describe('a workspace’s history', () => {
     expect(second).toContain('1 node changed|Writer: aleph')
     expect(second).toContain('Blocks: ana')
     expect(second).toMatch(new RegExp(`Pages: (${HOME} ${ROOT}|${ROOT} ${HOME})`))
+  })
+
+  // ALEPH_NOW pins the app's clock (docs/plans/app-clock.md): a version made
+  // with no clock handed in carries that day, in git's own dates too, not the
+  // real day git would stamp.
+  it('stamps a version with the app’s clock, in the commit’s dates as well', async () => {
+    const pinned = Date.UTC(2026, 2, 2, 10, 0, 0)
+    setClockOffset(pinned - Date.now())
+    const h = present(WorkspaceHistory.open({ gitPath: GIT, dir: root, build: 'b1' }))
+    h.record(files(V1), 'aleph')
+    await h.settled()
+    const dates = createGit(GIT, join(root, HISTORY_REPO)).runSync(['log', '--format=%at %ct', 'main']).trim().split('\n')
+    expect(dates).toHaveLength(1)
+    for (const date of present(dates[0]).split(' ')) expect(Math.abs(Number(date) * 1000 - pinned)).toBeLessThan(60_000)
+    expect(present((await h.versionsOf('ana'))[0]).at - pinned).toBeLessThan(60_000)
+    h.close()
   })
 
   // A close while a background commit waits on git: the commit stops before

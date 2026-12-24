@@ -2,9 +2,12 @@ granite-embedding-97m-multilingual-r2
 Copyright IBM Corp. Released by IBM under the Apache License, Version 2.0:
 https://huggingface.co/ibm-granite/granite-embedding-97m-multilingual-r2
 
-Aleph ships the ONNX build published by onnx-community, unmodified:
+Aleph ships a quantized copy of the ONNX build published by onnx-community:
 https://huggingface.co/onnx-community/granite-embedding-97m-multilingual-r2-ONNX
-(revision 536a9f241cb3f02a9c5995a1e708c784bd274859). Its tokenizer is pruned
+(revision 536a9f241cb3f02a9c5995a1e708c784bd274859). Modified: Aleph's
+scripts/quantize-model.py turns that build's onnx/model.onnx into 8-bit
+weights for its matrix multiplications and a 4-bit token embedding table;
+nothing else changes. The tokenizer files ship unmodified. The tokenizer is pruned
 from the GPT-OSS tokenizer, which OpenAI released under the Apache License 2.0.
 
 

@@ -1,0 +1,13 @@
+{
+  "about": "How a property's name is shown (packages/shared/src/property-display.ts). The Mac draws it so in its Properties table, the graph snapshot carries it as the field's name, and the phone's table reads that name; both apps' tests run these cases, so a change to the rule fails on the side that drifted. The names are invented.",
+  "names": [
+    { "key": "expected attendance at the kickoff session", "shown": "Expected Attendance At The Kickoff Session" },
+    { "key": "due-date", "shown": "Due Date" },
+    { "key": "review_round", "shown": "Review Round" },
+    { "key": "stage", "shown": "Stage" },
+    { "key": "Budget Line", "shown": "Budget Line" },
+    { "key": "  two   spaces ", "shown": "Two Spaces" },
+    { "key": "été-prévu", "shown": "Été Prévu" },
+    { "key": "", "shown": "" }
+  ]
+}

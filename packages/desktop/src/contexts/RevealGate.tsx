@@ -33,8 +33,13 @@ const REVEAL_WAIT_MS = 200
  * hand its contents. A body mounted with its host (`opening` false) is at
  * rest from the start and hands on the gate above it, so a list in a row
  * that mounts open holds the body that is opening around it.
+ *
+ * `waiting` is what the host itself still reads for the body: a row reads
+ * its own rows outside its body, so their hold went to the gate around the
+ * row, and a first open grew an empty body and showed its rows in one frame
+ * (backlog #1523).
  */
-export function useRevealGate(opening: boolean): { ready: boolean; gate: Gate | null } {
+export function useRevealGate(opening: boolean, waiting = false): { ready: boolean; gate: Gate | null } {
   const parent = useContext(RevealGateContext)
   // A body opens once, when it mounts.
   const [opens] = useState(opening)
@@ -68,6 +73,12 @@ export function useRevealGate(opening: boolean): { ready: boolean; gate: Gate | 
       open,
     }
   }, [opens])
+
+  // Before the check below, so a host still reading holds the body from its first frame.
+  useLayoutEffect(() => {
+    if (gate === null || !waiting) return
+    return gate.hold()
+  }, [gate, waiting])
 
   useLayoutEffect(() => {
     if (gate === null) return

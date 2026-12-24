@@ -1,7 +1,7 @@
 import { RowList } from "../contexts/RowsModelContext.js";
 import { RANK } from "../lib/visible-rows.js";
 import { useCallback, useMemo, useState } from "react";
-import { DAY_NAMES, MONTH_NAMES, type TrashEntry } from "@aleph/shared";
+import { DAY_NAMES, MONTH_NAMES, type TrashEntry, now as clockNow } from "@aleph/shared";
 import { localDataService } from "../services/local-data-service.js";
 import { linkTargetsOf, useDataVersion, useShowBlocks } from "../contexts/DataVersion.js";
 import { TRASH_TOPIC } from "../services/data-version-bridge.js";
@@ -25,6 +25,8 @@ import { EmptyState } from './EmptyState.js'
 import { contentToPlainText } from '../lib/render-links.js'
 import { useShownText } from '../hooks/useShownText.js'
 import { present } from '@aleph/shared'
+import { showToast } from '../lib/toast.js'
+import { relinkedText } from '../lib/relinked-toast.js'
 
 // The Trash (TV1, docs/plans/trash-view.md): every trashed block, newest
 // first, listed from the index, which keeps their rows (EA4,
@@ -36,7 +38,9 @@ import { present } from '@aleph/shared'
 // Delete for good, and Empty trash, ask first. The empty words wait for the
 // list. It scrolls through
 // every entry by window (EA10, docs/plans/ea10-long-lists-by-window.md, §5):
-// the entries around the view are read as it reaches them.
+// the entries around the view are read as it reaches them. A value taken
+// out of its field names the row it came from by that row's path, then the
+// field's name, read as they are now (docs/plans/restore-puts-links-back.md).
 
 /** The day a time falls on, as its midnight. */
 const dayOf = (at: number): number => {
@@ -50,7 +54,7 @@ const dayOf = (at: number): number => {
  * 2026-11-13: entries under the day they went, newest first, and no time
  * of their own).
  */
-function trashDay(at: number, now = Date.now()): string {
+function trashDay(at: number, now = clockNow()): string {
   const d = new Date(at);
   const days = Math.round((dayOf(now) - dayOf(at)) / 86_400_000);
   if (days === 0) return "Today";
@@ -59,6 +63,9 @@ function trashDay(at: number, now = Date.now()): string {
     d.getFullYear() === new Date(now).getFullYear() ? "" : ` ${d.getFullYear()}`;
   return `${String(DAY_NAMES[d.getDay()])}, ${d.getDate()} ${String(MONTH_NAMES[d.getMonth()])}${year}`;
 }
+
+/** The path an entry's line shows: a value's row and its path, or where the entry stood. */
+const pathOf = (t: TrashEntry) => t.from?.ancestors ?? t.entry.ancestors;
 
 /** The Trash's windows, read in one call. */
 const readTrash = (windows: ReadonlyArray<readonly [number, number]>) => localDataService.readTrashWindows(windows);
@@ -92,11 +99,23 @@ export function TrashView() {
     (blockId: string) => void jumpToBlock(blockId, "link"),
     [jumpToBlock],
   );
-  useShowBlocks(TRASH_TOPIC, entries.map((e) => e.entry.block.id), [], linkTargetsOf(entries.map((e) => e.entry)));
+  // A value's entry names its row and its field by id: a rename of either
+  // writes that node's row alone, so the window's check reads them too.
+  const links = useMemo(() => {
+    const named = entries.flatMap((e) => (e.from === null ? [] : [e.from.rowId, ...(e.from.fieldId === null ? [] : [e.from.fieldId])]));
+    return [...new Set([...linkTargetsOf(entries.map((e) => e.entry)), ...named])].sort();
+  }, [entries]);
+  // The rows on each entry's path are named too: an edit or an undo that
+  // changes one's text reads the window again (#1949).
+  const shown = useMemo(() => [...new Set(entries.flatMap((e) => [e.entry.block.id, ...pathOf(e).map((a) => a.blockId)]))], [entries]);
+  useShowBlocks(TRASH_TOPIC, shown, [], links);
 
+  // A Restore that put back links a Delete everywhere made plain says how
+  // many (docs/plans/restore-puts-links-back.md).
   const restore = useCallback(
     async (id: string) => {
-      await localDataService.restoreFromTrash(id);
+      const restored = await localDataService.restoreFromTrash(id);
+      if (restored.relinked !== null) showToast(relinkedText(restored.relinked));
       bump();
     },
     [bump],
@@ -125,12 +144,14 @@ export function TrashView() {
         holds focus. The row below keeps an outline row's width. */}
     <div className="trash-entry-line">
       <EntryPath
-        ancestors={t.entry.ancestors}
+        ancestors={pathOf(t)}
         libraryAlone
+        field={t.from?.field ?? undefined}
+        closedFrom={t.from !== null && !t.from.rowLive ? t.from.ancestors.length - 1 : undefined}
         onNavigate={(index) => {
-          const target = t.entry.ancestors[index];
+          const target = pathOf(t)[index];
           if (!target) return;
-          const path = t.entry.ancestors
+          const path = pathOf(t)
             .slice(0, index)
             .map((a) => a.blockId);
           navigateToBlock(

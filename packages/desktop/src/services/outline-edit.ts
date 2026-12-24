@@ -4,11 +4,11 @@
 // applies it in one transaction. A refusal reads the lists again, so the
 // rows go back where the main process keeps them, and the step goes.
 
-import { contentKind, isLongWriteCancelled, restoredOwnLists, withFillTokens, type BlockWithPlacement, type OutlineEdit, type OutlineEditAnswer, type OutlineOp } from '@aleph/shared'
+import { contentKind, isLongWriteCancelled, restoredOwnLists, textOpLabels, withFillTokens, type BlockWithPlacement, type OutlineEdit, type OutlineEditAnswer, type OutlineOp } from '@aleph/shared'
 import type { EditLanding } from '../contexts/DataVersion.js'
 import { bridgeEditRows, bridgeLandEdit, bridgeSettleEdit } from './data-version-bridge.js'
 import { historyStore } from './history/history-store.js'
-import type { Command } from './history/types.js'
+import type { Command, ReplayExtras } from './history/types.js'
 import { rawLocalDataService } from './local-data-service.js'
 import { ringRowBell } from '../lib/row-bell.js'
 import { drawnAhead, drawnCommand } from './drawn-edits.js'
@@ -40,6 +40,8 @@ export interface AtKey extends EditLanding {
    * where its list may lag the typing just saved: what an undo brings back.
    */
   texts?: ReadonlyMap<string, string>
+  /** The lists under a row the gesture takes away, by key, as the window shows them: what an undo shows again with it. */
+  under?: ReadonlyMap<string, readonly BlockWithPlacement[]>
 }
 
 /**
@@ -68,15 +70,18 @@ export function editAtKey(made: AtKey): boolean {
         : { ...row, block: { ...row.block, content, type: contentKind(content, row.block.kind ?? null) } }
     }
     step.rows = new Map([...(made.rows ?? []), ...[...(taken ?? [])].filter(([id]) => trashed.has(id)).map(([id, row]) => [id, asTyped(row)] as const)])
+    // And the rows under a row it took away, which come back with it (#1958).
+    if (made.under !== undefined) step.under = made.under
   }
   // A text written is the baseline the typing after it is measured from.
   for (const op of edit.ops) if (op.kind === 'text') historyStore.rebaseText(op.blockId, op.content)
   send(edit, seq, made.bellBlockId ?? made.primaryBlockId, (answer) => {
     // What only the main process knew goes into the step: a tick's mapped
-    // fields as they were (T9), and a wrapper gone for good as it was,
-    // which their undo puts back.
+    // fields as they were (T9), a wrapper gone for good as it was, and what
+    // a text's labels changed (backlog #1837), which their undo puts back.
     answer.receipts.forEach((receipt, i) => {
       const command = step?.commands[i]
+      if (command?.kind === 'updateBlock') command.labels = [...(command.labels ?? []), ...textOpLabels(receipt)]
       if (receipt === null) return
       if (command?.kind === 'setTaskState' && 'fields' in receipt && receipt.fields.length > 0) command.fields = receipt.fields
       if (command?.kind === 'convertToClone' && 'placement' in receipt) command.removed = receipt
@@ -92,14 +97,25 @@ export function editAtKey(made: AtKey): boolean {
  * landed on what the window shows with the rows the step kept, and sent.
  * False when the window can't land them: the history store replays the step
  * the main process's way. `refused`: the main process refused them, and the
- * lists read again show where the rows are.
+ * lists read again show where the rows are. `answered`: what it answered,
+ * which a redo learns its labels from (backlog #1837). `under`: the lists
+ * under a row an undo brings back, as the step kept them (#1958).
  */
-export function replayAtKey(ops: OutlineOp[], rows: ReadonlyMap<string, BlockWithPlacement>, primaryBlockId: string | null, refused: () => void): boolean {
+export function replayAtKey(
+  ops: OutlineOp[],
+  rows: ReadonlyMap<string, BlockWithPlacement>,
+  primaryBlockId: string | null,
+  refused: () => void,
+  { answered = () => {}, under }: ReplayExtras = {},
+): boolean {
   // A redo of rows made at the key (a Duplicate's copy and its rows): the
   // undo unmounted the copy's own list, so its rows land in an empty one.
-  const seq = bridgeLandEdit(ops, restoredOwnLists(ops, rows), { made: rows })
+  const lists = restoredOwnLists(ops, rows)
+  // An undo of a row taken away with its rows: they mount with it, in its commit.
+  for (const [key, list] of under ?? []) lists.set(key, [...list])
+  const seq = bridgeLandEdit(ops, lists, { made: rows, ...(under !== undefined ? { keep: [...under.keys()] } : {}) })
   if (seq === null) return false
-  send({ ops }, seq, primaryBlockId, () => {}, refused)
+  send({ ops }, seq, primaryBlockId, answered, refused)
   return true
 }
 

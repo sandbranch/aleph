@@ -4,7 +4,17 @@
 
 import { describe, expect, it } from 'vitest'
 import { formulaCellKey, inlineCellKey, type ChangeSet } from '@aleph/shared'
-import { CLIPPINGS_TOPIC, DAYS_TOPIC, FORMULAS_TOPIC, SEMANTIC_STATUS_TOPIC, TRAILS_TOPIC, landingFor, mergeChanges, type OnScreen } from './land-changes.js'
+import {
+  CLIPPINGS_TOPIC,
+  DAYS_TOPIC,
+  FORMULAS_TOPIC,
+  SEMANTIC_STATUS_TOPIC,
+  TRAILS_TOPIC,
+  landingFor,
+  mergeChanges,
+  namesList,
+  type OnScreen,
+} from './land-changes.js'
 
 const B = (n: number) => `fa000000-0000-4000-a000-00000000000${n}`
 
@@ -246,5 +256,70 @@ describe('the landing of a change set', () => {
 
   it('merges the formulas named', () => {
     expect([...mergeChanges([changeSet({ formulas: ['a'] }), changeSet({ formulas: ['b', 'a'] }), changeSet({})]).formulas]).toEqual(['a', 'b'])
+  })
+})
+
+// A write that moves only a row's edited time names it in `edited` (#1910, docs/plans/field-edit-refresh.md): what
+// shows the time reads it from the window's store, and only what orders or lists by it reads again.
+describe('the landing of an edited time', () => {
+  const entries = (blocks: string[]) => ({ blocks: new Set(blocks), lists: new Set<string>(), links: new Set<string>() })
+
+  it('raises no topic of the row, and reads no list holding it', () => {
+    const landed = land({ edited: [[B(3), 5000]] }, screen({ byRow: new Set([B(1)]) }))
+    expect(landed.topics).not.toContain(`block:${B(3)}`)
+    expect(landed.lists).toEqual([])
+    expect(landed.rows).toEqual([])
+  })
+
+  it('reads whole a list on screen whose view reads the time, and not one off screen', () => {
+    const landed = land({ edited: [[B(3), 5000]], editedLists: [B(1), 'off-screen'] }, screen({ byRow: new Set([B(1)]) }))
+    expect(landed.lists).toEqual([B(1)])
+    expect(landed.rows).toEqual([])
+    expect(landed.topics).toContain(`children:${B(1)}`)
+    expect(landed.topics).not.toContain('children:off-screen')
+  })
+
+  it('reads again the References, inverse relations, tag pages and Unlinked mentions showing the row, kept newest first; no other list of entries', () => {
+    const on = screen({
+      entries: new Map([
+        ['references:page', entries([B(3)])],
+        ['inverse:page', entries([B(3)])],
+        ['blocks-by-tag:book', entries([B(3)])],
+        ['references:other', entries([B(4)])],
+        [`search:${B(9)}`, entries([B(3)])],
+        ['recent', entries([B(3)])],
+      ]),
+    })
+    const topics = land({ edited: [[B(3), 5000]] }, on).topics
+    expect(topics).toEqual(expect.arrayContaining(['references:page', 'inverse:page', 'blocks-by-tag:book']))
+    expect(topics).not.toContain('references:other')
+    expect(topics).not.toContain(`search:${B(9)}`)
+    expect(topics).not.toContain('recent')
+  })
+
+  it('merges the times named, each node keeping the one that arrived last, even an older time, and the lists', () => {
+    const merged = mergeChanges([
+      changeSet({
+        edited: [
+          ['a', 7],
+          ['b', 3],
+        ],
+        editedLists: ['p'],
+      }),
+      // A History restore or a take carrying an older `:UPDATED:` moves a time backwards.
+      changeSet({ edited: [['a', 5]], editedLists: ['q'] }),
+    ])
+    expect([...merged.edited]).toEqual([
+      ['a', 5],
+      ['b', 3],
+    ])
+    expect([...merged.editedLists]).toEqual(['p', 'q'])
+  })
+
+  it('names a list read ahead as changed where its view reads the time', () => {
+    const merged = mergeChanges([changeSet({ lists: ['p'], editedLists: ['q'] })])
+    expect(namesList(merged, 'p')).toBe(true)
+    expect(namesList(merged, 'q')).toBe(true)
+    expect(namesList(merged, 'r')).toBe(false)
   })
 })

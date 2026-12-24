@@ -1,30 +1,23 @@
-import { useEffect } from 'react'
+import { useCallback, useRef } from 'react'
 
 /**
- * Focus an input inside a `PortaledAutocomplete` once it can take focus.
+ * Focuses an input inside a `PortaledAutocomplete` the moment the popup is
+ * placed: hand what this returns to its `onPlaced`.
  *
- * The popup stays `visibility: hidden` until floating-ui has placed it, and
- * a hidden input refuses focus, so `autoFocus` lands nowhere and the
- * keyboard stays wherever it was. This retries per frame until placement
- * lands (half a second at most).
+ * The popup stays `visibility: hidden` until it is placed, and a hidden input
+ * refuses focus, so `autoFocus` lands nowhere. Placement lands before the
+ * popup's first frame, so the first key typed once it shows is the input's
+ * (backlog #1797: a retry per frame left a frame where that key went
+ * elsewhere). Later placements, as the popup follows its anchor, leave focus
+ * where the person put it.
  */
-export function useFocusWhenPlaced(
-  ref: React.RefObject<HTMLInputElement | null>,
-  { select = false }: { select?: boolean } = {},
-): void {
-  useEffect(() => {
-    let frame = 0
-    let tries = 0
-    const attempt = () => {
-      const input = ref.current
-      if (!input) return
-      input.focus()
-      if (select) input.select()
-      if (document.activeElement !== input && tries++ < 30) frame = requestAnimationFrame(attempt)
-    }
-    attempt()
-    return () => { cancelAnimationFrame(frame) }
-    // Runs once, on open.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, on open
-  }, [])
+export function useFocusWhenPlaced(ref: React.RefObject<HTMLInputElement | null>, { select = false }: { select?: boolean } = {}): () => void {
+  const done = useRef(false)
+  return useCallback(() => {
+    const input = ref.current
+    if (done.current || !input) return
+    done.current = true
+    input.focus()
+    if (select) input.select()
+  }, [ref, select])
 }

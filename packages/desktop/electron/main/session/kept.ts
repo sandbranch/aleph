@@ -16,6 +16,8 @@ import { FormulaKeeper } from '../services/formula-kept.js'
 import { getSearchQuery } from '../services/search-queries.js'
 import { searchResultIds } from '../services/search.js'
 import { type SessionOpen } from './context.js'
+import { nowDate } from '@aleph/shared/clock'
+import { editedIds } from '@aleph/shared'
 
 /** After the last change set, how long before the search nodes no re-test keeps are named (EA8). */
 const SEARCHES_SETTLE_MS = 1000
@@ -65,7 +67,7 @@ export function installKept(s: SessionOpen): void {
   s.midnightTimer = null
   s.armMidnight = () => {
     if (s.midnightTimer !== null) clearTimeout(s.midnightTimer)
-    const now = new Date()
+    const now = nowDate()
     const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
     s.midnightTimer = setTimeout(
       () => {
@@ -128,7 +130,13 @@ export function installKept(s: SessionOpen): void {
       // The formulas, once the search nodes' results are known (FX2).
       // A search node named later is read again now, its query run whole where no re-test keeps it.
       // The properties a formula reads come with it: the definitions named, and the nodes whose values or tags changed (FX4).
-      const formulas = s.formulas.take(s.current.ctx, { ...body, results: [...named.now, ...named.later], ...formulaOwn })
+      // A formula can read any node's edited time, so the nodes whose time alone moved come with `blocks` (#1910).
+      const formulas = s.formulas.take(s.current.ctx, {
+        ...body,
+        blocks: [...body.blocks, ...editedIds(body)],
+        results: [...named.now, ...named.later],
+        ...formulaOwn,
+      })
       if (formulas.length > 0) body.formulas = formulas
       s.snapshots.searchesChanged([...named.now, ...named.later])
       for (const id of named.later) s.later.add(id)

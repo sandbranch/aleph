@@ -11,16 +11,19 @@ import { ReadOnlyRows } from '../contexts/OutlinerContext.js'
 import { ListFilterContext } from '../contexts/ListFilterContext.js'
 import { DrawnRowsProvider } from '../hooks/useDrawnTemplate.js'
 import { LaidOutChildren, NoLayouts, openFromCard } from './LaidOutChildren.js'
-import { RowLead } from './outline-item/RowLead.js'
+import { TaskCheckbox } from './TaskCheckbox.js'
+import { nodeIconMark } from './NodeIcon.js'
+import { useNodeIcon } from '../contexts/NodeIconsContext.js'
 import { BlockTitleText } from './BlockTitleText.js'
 import { PillWidget } from './PillWidget.js'
-import { normalizeAutoLinkUrl, untitledLabel } from '../lib/render-links.js'
+import { WebLinkOverlays, webLinkOverlaysOpen } from './WebLinkPillSlots.js'
+import { untitledLabel } from '../lib/render-links.js'
 import { CodeBlockTools } from './CodeBlockTools.js'
 import { CLONE_WARNING_HOLD_MS } from '../lib/motion.js'
 import { TagChip } from './TagChip.js'
 import { ActionAutocomplete, FieldCandidateAutocomplete, MentionAutocomplete, SelectionMentionAutocomplete, TagAutocomplete } from './AutocompletePopups.js'
 import { BlockReferenceBadge } from './BlockReferenceBadge.js'
-import { FIELDS_KIND } from '@aleph/shared'
+import { FIELDS_KIND, now } from '@aleph/shared'
 import { BindingRequiredWord } from './BindingRequiredWord.js'
 import { entryKey } from '../hooks/useFieldNamePicker.js'
 import { PropertySettingsRows } from './PropertySettingsRows.js'
@@ -35,9 +38,8 @@ import { SearchSetupPanel } from './SearchSetupPanel.js'
 import { GroupHead } from './GroupHead.js'
 import { ChildEntries } from './outline-item/ChildEntries.js'
 import { memo } from 'react'
+import { useWritingMode } from '../contexts/WritingModeContext.js'
 import { AttachmentLightbox } from './AttachmentLightbox.js'
-import { LinkToolbar } from './LinkToolbar.js'
-import { LinkLabelEditor } from './LinkLabelEditor.js'
 import { samePlaces } from '../lib/keep-rows.js'
 import { useRowShape } from './outline-item/useRowShape'
 import { useRowStructure } from './outline-item/useRowStructure'
@@ -76,6 +78,8 @@ function OutlineItemRow(props: OutlineItemProps) {
   const pointer = useRowPointer(props, { shape, structure, enter, gestures, editor, content })
   const menu = useRowMenu(props, shape, structure, gestures, content)
   const childRows = useRowChildren(props, shape, structure, OutlineItem)
+  // The node's icon, read by id: the row renders again when its own icon changes, and for no other.
+  const nodeIcon = useNodeIcon(props.item.block.id)
   const {
     atKeyRow,
     atLibraryTop,
@@ -144,10 +148,11 @@ function OutlineItemRow(props: OutlineItemProps) {
     referencesOpen,
     searchPanel,
     searchRegionRef,
-    togglePortal,
   } = structure
 
   const { handleDuplicate } = enter
+  // Writing mode leaves a row's fields and references out (docs/plans/writing-mode.md); its tags stay.
+  const writing = useWritingMode().on
 
   const { handleShiftTab, handleTab, listingOnly, onDeleteRow, onEnterRow, onMoveDownRow, onMoveUpRow, onPillShiftEnter, rowContextRef, tagDeleteDialog } =
     gestures
@@ -215,7 +220,6 @@ function OutlineItemRow(props: OutlineItemProps) {
     isPill,
     isVirtualPill,
     lightbox,
-    linkPill,
     liveBlockContent,
     noteSlot,
     onReifyOnTypeRow,
@@ -229,13 +233,12 @@ function OutlineItemRow(props: OutlineItemProps) {
     removeShownTag,
     renameChip,
     setLightbox,
-    setWebLabelAnchor,
     showCloneEditWarning,
     shownTags,
     soleLinkTint,
     underRowSlot,
     viewSlot,
-    webLabelAnchor,
+    webPill,
   } = content
 
   const {
@@ -249,18 +252,7 @@ function OutlineItemRow(props: OutlineItemProps) {
     openPillElsewhere,
   } = pointer
 
-  const {
-    editLinkLabel,
-    handleRowContextMenu,
-    hoistFromBullet,
-    keepLink,
-    menuBase,
-    menuBatch,
-    menuMultiTagIds,
-    movablePlacement,
-    previewSwitchOf,
-    switchPreviewOf,
-  } = menu
+  const { handleRowContextMenu, hoistFromBullet, menuBase, menuBatch, menuMultiTagIds, movablePlacement, previewSwitchOf, switchPreviewOf } = menu
 
   const {
     childDocument,
@@ -304,6 +296,7 @@ function OutlineItemRow(props: OutlineItemProps) {
           text={item.block.content}
           calendar
           placeFixed={decoration.placeFixed === true}
+          frame={decoration.frame === true}
           onRowContextMenu={handleRowContextMenu}
           layoutId={decoration.motion ? `row:${rowKey}` : undefined}
           bullet={
@@ -464,6 +457,7 @@ function OutlineItemRow(props: OutlineItemProps) {
         dndDisabled={!decoration.draggable}
         notTreePosition={!decoration.structural}
         placeFixed={decoration.placeFixed === true}
+        frame={decoration.frame === true}
         task={taskState}
         text={item.block.content}
         // A day heading (VZ2) is the day, in the main render for its slots.
@@ -519,7 +513,9 @@ function OutlineItemRow(props: OutlineItemProps) {
         }
         content={
           <>
-            <RowLead blockId={item.block.id} taskState={taskState} onToggle={taskActions.click} />
+            {/* A task's box (O8) and the node's icon (docs/plans/page-icons-and-covers.md), each mounted only when the row has one. */}
+            {taskState !== null && <TaskCheckbox blockId={item.block.id} state={taskState} onToggle={taskActions.click} />}
+            {nodeIconMark(nodeIcon, 'node-icon--row')}
             <BlockTitleText
               morphKey={decoration.motion ? `row:${rowKey}` : null}
               {...content.cellProps}
@@ -652,7 +648,7 @@ function OutlineItemRow(props: OutlineItemProps) {
                   }}
                   onPaste={(e) => {
                     // A link pasted amid the text opens its card (above).
-                    pastedAt.current = Date.now()
+                    pastedAt.current = now()
                     // Files land as attachments on every surface; a gesture's
                     // own paste (a value cell's single line) takes the rest.
                     if (handleFilePaste(e)) return
@@ -788,11 +784,10 @@ function OutlineItemRow(props: OutlineItemProps) {
         // leaf row would be invisible — the shell hides `below` while
         // collapsed, and leaf rows default to collapsed.
         collapsed={portalLinkId !== null || referencesOpen || belowSlotAppend != null ? false : collapsed}
-        // Async-resizing inner content: portal panels load their target
-        // async, the references panel's useBlockReferences fetches async.
-        // Skipping the height entrance animation prevents the
-        // animation-locks-at-loading-height stagger we hit before.
+        // Async-resizing inner content (a portal's target, the references panel's fetch) skips the
+        // height entrance, which locked at the loading height and then snapped.
         asyncBelow={portalLinkId !== null || referencesOpen || inDocument}
+        belowWaiting={structure.belowLoading}
         below={
           portalLinkId !== null ||
           referencesOpen ||
@@ -820,7 +815,7 @@ function OutlineItemRow(props: OutlineItemProps) {
                   onClose={() => closePortal(rowKey)}
                 />
               )}
-              {hasProperties && !collapsed && (
+              {hasProperties && !collapsed && !writing && (
                 <BlockPropertiesSection
                   blockId={item.block.id}
                   placementId={item.placement?.id}
@@ -828,7 +823,7 @@ function OutlineItemRow(props: OutlineItemProps) {
                   ancestorIds={[...ancestorIds, item.block.id]}
                 />
               )}
-              {!isSearchKind && (referencesOpen || (!collapsed && decoration.belowSlots.includes('references'))) && (
+              {!writing && !isSearchKind && (referencesOpen || (!collapsed && decoration.belowSlots.includes('references'))) && (
                 // What points at the row's node, by name, under its Properties; the badge counts it, so the open panel shows it.
                 <InverseRelationsSection
                   blockId={item.block.id}
@@ -836,7 +831,7 @@ function OutlineItemRow(props: OutlineItemProps) {
                   onNavigateAbsolute={(targetId, fullPath) => navigateToBlock(targetId, fullPath, seenPathFrom(fullPath), 'reference')}
                 />
               )}
-              {referencesOpen && (
+              {referencesOpen && !writing && (
                 <ReferencesSection
                   blockId={item.block.id}
                   currentParentId={parentBlockId || null}
@@ -844,7 +839,7 @@ function OutlineItemRow(props: OutlineItemProps) {
                   onNavigateAbsolute={(targetId, fullPath) => navigateToBlock(targetId, fullPath, seenPathFrom(fullPath), 'reference')}
                 />
               )}
-              {hasInheritedFields && !collapsed && (
+              {hasInheritedFields && !collapsed && !writing && (
                 // The fields the tag inherits (T7), before its own.
                 <InheritedFieldRows fields={inheritedFields} ancestorIds={[...ancestorIds, item.block.id]} onHoist={onHoist} />
               )}
@@ -891,27 +886,7 @@ function OutlineItemRow(props: OutlineItemProps) {
           onClose={() => setLightbox(null)}
         />
       )}
-      {linkPill && !readOnly && (
-        <LinkToolbar
-          pill={linkPill}
-          preview={previewSwitchOf(linkPill.dataset['href'] ?? '')}
-          shownPage={portalLinkId}
-          onTogglePage={(pageId) => togglePortal(rowKey, pageId)}
-          onKeep={(url) => keepLink(url, linkPill)}
-          onPreview={() => switchPreviewOf(linkPill.dataset['href'] ?? '')}
-          onEdit={() => setWebLabelAnchor(linkPill)}
-          onDone={clearChipSelection}
-        />
-      )}
-      {webLabelAnchor && (
-        <LinkLabelEditor
-          pill={webLabelAnchor}
-          placeholder="Link text…"
-          href={webLabelAnchor.dataset['href'] ?? normalizeAutoLinkUrl(webLabelAnchor.textContent)}
-          onSave={(label, opts) => void editLinkLabel(webLabelAnchor, label, opts)}
-          onClose={() => setWebLabelAnchor(null)}
-        />
-      )}
+      {webLinkOverlaysOpen(webPill) && <WebLinkOverlays pill={webPill} preview={{ of: previewSwitchOf, switchOf: switchPreviewOf }} />}
       <BlockMenu
         {...menuBase}
         movablePlacement={movablePlacement}

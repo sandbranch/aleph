@@ -3,11 +3,11 @@
 // as the Org timestamp the file holds. The writer writes that block's
 // stamp, bare, on the holder's drawer line (`ownLine`).
 
-import { newBlockId, type TypedValue } from '@aleph/shared'
+import { newBlockId, type TypedValue, now as clockNow } from '@aleph/shared'
 import { formatDateValue, formatOrgDate, parseDateValue, parseOrgDate, repeaterOf, setRepeater } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { fieldCountSql } from './node-places.js'
-import { AppError, nowMs, type Ctx } from './context.js'
+import { AppError, type Ctx } from './context.js'
 
 /**
  * Set a Date value to `value`, a value string, or '' for none. A repeater or
@@ -33,7 +33,7 @@ export function setDatePropertyValue(ctx: Ctx, valueId: string, value: string, r
   ).get(valueId) as { ref: string | null; content: string | null; placed: number; children: number; users: number } | undefined
   if (row === undefined) throw AppError.notFound(valueId)
 
-  const now = nowMs()
+  const now = clockNow()
   const kept = parseOrgDate(row.content ?? '')?.cookies ?? ''
   if (repeat !== undefined && repeat !== '' && repeaterOf(repeat) === null) throw AppError.invalidInput(`not a repeater: ${repeat}`)
   const cookies = repeat === undefined ? kept : setRepeater(kept, repeat)

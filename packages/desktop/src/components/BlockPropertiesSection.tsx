@@ -3,7 +3,7 @@ import { HiddenRows, useRowList } from '../contexts/RowsModelContext.js'
 import { RANK } from '../lib/visible-rows.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { BlockProperty } from '@aleph/shared'
-import { PROPERTIES_BLOCK_ID, displayTagName } from '@aleph/shared'
+import { formatPropertyName, PROPERTIES_BLOCK_ID, displayTagName, fieldMayBeOffered } from '@aleph/shared'
 import { focusRowEdge, rowFocusable, useOutlinerContext } from '../contexts/OutlinerContext.js'
 import { useBlockProperties } from '../hooks/useBlockProperties.js'
 import { useBlockCollapse } from '../hooks/useBlockCollapse.js'
@@ -24,10 +24,12 @@ import { listingRow } from '../lib/decoration.js'
 import { useTagColors } from '../hooks/useTagColors.js'
 import { useCanTick } from '../hooks/useCanTick.js'
 import { tagTintVar } from '../lib/tag-tint.js'
-import { formatPropertyName } from '../lib/property-display.js'
 import { fieldHasValue, fieldPlace } from '../lib/property-tray.js'
 import { fieldFocusKey, fieldSettingsCollapseKey, propertiesCollapseKey } from '../lib/property-keys.js'
 import { Icon } from './Icon.js'
+import { FieldOfferMark } from './FieldOfferMark.js'
+import { useFieldOffers } from '../hooks/useFieldOffers.js'
+import { offeredLeft } from '../lib/offered-first.js'
 
 export interface BlockPropertiesSectionProps {
   blockId: string
@@ -76,7 +78,26 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
   // The node's times are read only for a field whose variable may yield
   // nothing (Task done): Block created and Last edited always have a value.
   const readsTimes = properties.some(p => p.propertySetBy !== null && !fieldHasValue(p, null))
-  const { block } = useBlock(blockId, readsTimes)
+  // And its text, for the nodes it links, while an empty property may be
+  // offered them (backlog #1784): their marks are on the chips and rows.
+  const offerable = !collapsed && properties.some(fieldMayBeOffered)
+  const { block } = useBlock(blockId, readsTimes || offerable)
+  const fieldOffers = useFieldOffers(blockId, offerable ? (block?.content ?? null) : null, properties, !collapsed)
+  const markFor = (p: BlockProperty, on: 'chip' | 'row') => {
+    const offer = p.propertyId === null || !fieldMayBeOffered(p) ? undefined : fieldOffers.offers.get(p.propertyId)
+    if (offer === undefined) return undefined
+    return (
+      <FieldOfferMark
+        offer={offer}
+        propertyName={formatPropertyName(p.key)}
+        multi={p.propertyMulti}
+        recheck={fieldOffers.recheck}
+        onFill={(nodes) => fieldOffers.fill(p, nodes)}
+        size={on === 'chip' ? 12 : 16}
+        className={`field-offer-mark--${on}`}
+      />
+    )
+  }
   const holder = block === null ? null : { createdAt: block.createdAt, updatedAt: block.updatedAt, closedAt: block.closedAt ?? null }
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set())
   const open = useCallback((id: string) => {
@@ -161,13 +182,14 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
   return (
     <div className="outline-item block-properties-item">
       <DisclosureToggle expanded={!collapsed} onToggle={toggle} label="Properties" />
-      <CollapsibleBody open={!collapsed} className="outline-item-children outline-item-children--fade">
+      <CollapsibleBody open={!collapsed} className="outline-item-children outline-item-children--fade" waiting={fieldOffers.waiting}>
           {/* The tray: the fields a tag gives that wait empty, as chips, then + Add field. */}
           <div className="property-tray dashed-add-row">
               {trayFields.map((f) => (
                 <DashedAddButton
                   key={f.id}
                   onClick={() => { openFromTray(f) }}
+                  end={markFor(f, 'chip')}
                   title={f.hidden === true
                     ? `Add ${formatPropertyName(f.key)} back to this node`
                     : `Add ${formatPropertyName(f.key)} to this node`}
@@ -294,6 +316,8 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
                       ancestorIds={ancestorIds}
                       onToName={defBlock ? () => { toName(p) } : undefined}
                       focusAddRowOnMount={chipOpened === p.id}
+                      offerMark={markFor(p, 'row')}
+                      offered={offeredLeft(fieldOffers.offers.get(p.propertyId ?? ''), fieldOffers.linked, p.values.map(v => v.refBlockId))}
                       repeatable={p.propertyType === 'date' && canTick}
                     />
                   </div>

@@ -11,6 +11,14 @@ something about.
 What a package held before CH1 is not listed. Its reasons are in the
 package's own code and in `docs/spec.md`.
 
+Every third-party package the desktop app includes, gathered into a build or
+copied as a folder, has its licence text in the notices file the build writes
+(`packages/desktop/scripts/third-party-notices.ts`, backlog #1872), which the
+packaged app carries as a plain file in its `licenses` folder. A build that
+includes a package with no licence file fails and names it. Its text then goes
+in `packages/desktop/licenses/`, from the package's source repository or the
+notice in its code, and the file is named in `SUPPLIED`.
+
 All the tooling below is a root `devDependency`, version pinned: no package
 ships any of it, and a tool's rules move between releases, so a bump is a
 commit of its own that reads the new findings.
@@ -40,3 +48,4 @@ commit of its own that reads the new findings.
 | `jszip` | 3.10.1 | export, dev | Reads the .docx back in `@aleph/export`'s tests, to check the document's structure. The version `docx` already resolves, so the lockfile gains no new package. | none |
 | `typescript` | ^5.4.0 | export, dev | The type check of `@aleph/export` (`pnpm typecheck`), the range every package of the repo holds; already in the lockfile, no new package. | none |
 | `electron-updater` | 6.8.11 | `packages/desktop`, runtime | The update service (`electron/main/updates.ts`, `docs/plans/test-releases.md`): reads the releases repository's `latest-mac.yml`, downloads the zip and hands it to macOS's updater. It is the library electron-builder's own publish step writes its metadata for. The build never needs it to run: a dev build and the e2e runs leave it off. | none |
+| `highlight.js` | ^11 | shared, prod | Colours code blocks and guesses the language of one whose header names none (`@aleph/shared/code-detect`), for the Mac renderer and the phone snapshot writer alike. Moved from the desktop package, which no longer lists it; the lockfile gains no new package. | none |

@@ -25,16 +25,14 @@
 
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from 'playwright'
-import { gotoSection, launchWith, workspaceText, type Workspace } from './workspace.js'
+import { gotoSection, launchOn, workspaceText, type Workspace } from './workspace.js'
 import { colourDistance, mainColour, pixelsIn, textInk, type Ink, type Rgb } from './ink.js'
 import { drawer } from '../test-support/org-headings.js'
 import { present } from '@aleph/shared'
-import { awayFromMidnight } from '../test-support/away-from-midnight.js'
 
-// A run that crosses midnight between the runner's clock and the app's would
-// name two days: the Calendar's case waits out the minutes around midnight
-// first (test-support/away-from-midnight.ts).
-await awayFromMidnight()
+// The app's clock starts on a day of this spec's own, so the dates it reads are fixed (docs/plans/app-clock.md).
+const NOW = '2026-03-18T10:00:00'
+const launch = launchOn(NOW)
 
 const GROCERIES = 'f3000000-0000-4000-a000-000000000001'
 const TOTAL = 'f3000000-0000-4000-a000-000000000008'
@@ -69,7 +67,7 @@ const row = (page: Page, id: string) => page.locator(`.app-main .outline-item-ro
 const rest = (page: Page, id: string) => row(page, id).locator('.formula-rest')
 
 async function withTree(fn: (page: Page, ws: Workspace) => Promise<void>) {
-  const ws = await launchWith(TREE)
+  const ws = await launch(TREE)
   try {
     await gotoSection(ws.page, 'Notebook')
     await fn(ws.page, ws)
@@ -202,7 +200,7 @@ const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'Ju
 
 /** Today and another day of this month in the Calendar, today holding Groceries with its rows and a plain line. */
 function calendarTree(): string {
-  const now = new Date()
+  const now = new Date(NOW)
   const y = now.getFullYear()
   const m = now.getMonth() + 1
   const pad = (n: number) => String(n).padStart(2, '0')
@@ -223,7 +221,7 @@ ${days.map((x) => heading(x.d) + x.rows).join('')}`
 }
 
 test('in a day, @ with nothing typed lists the day’s rows and stops, never the days beside it (backlog #1510)', async () => {
-  const ws = await launchWith(calendarTree())
+  const ws = await launch(calendarTree())
   const { page } = ws
   try {
     await gotoSection(page, 'Calendar')
@@ -252,7 +250,7 @@ ${drawer('f3100000-0000-4000-a000-000000000004', FORMULA)}*** a plain line
 ${drawer('f3100000-0000-4000-a000-000000000005')}`
 
 test('a named formula out of sight is found by part of its name, and listed by @ with nothing typed after the rows beside (backlog #1513)', async () => {
-  const ws = await launchWith(FAR_TREE)
+  const ws = await launch(FAR_TREE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -514,7 +512,7 @@ ${drawer(HOURS, ':TYPE: number\n:MULTI: false\n')}*** attendees
 ${drawer(ATTENDEES, ':TYPE: free\n:VALUES: nodes\n')}`
 
 test('where a node goes the list offers THIS and a node by @; [ after REFS(node, lists every property by name, and its pick goes in with no @ (FX6)', async () => {
-  const ws = await launchWith(PEOPLE_TREE)
+  const ws = await launch(PEOPLE_TREE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')
@@ -634,7 +632,7 @@ ${drawer(HOURS, ':TYPE: number\n:MULTI: false\n')}*** attendees
 ${drawer(ATTENDEES, ':TYPE: free\n:VALUES: nodes\n')}`
 
 test('[ after SIBLINGS, and after a call that gives a list, lists every property by name; a pick or a ] on a name links it with no @, and the formula reads it across the list (FX6)', async () => {
-  const ws = await launchWith(JOBS_TREE)
+  const ws = await launch(JOBS_TREE)
   const { page } = ws
   try {
     await gotoSection(page, 'Notebook')

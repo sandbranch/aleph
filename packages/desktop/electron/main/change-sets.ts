@@ -67,8 +67,10 @@ export type ChangeSetBody = Omit<ChangeSet, 'seq' | 'from'> & {
  * own columns.
  */
 export type RawKind =
-  /** A block's own row. */
+  /** A block's own row: a column besides its edited time changed, or it came or went. */
   | 'block'
+  /** A block whose edited time moved (backlog #1910): alone, it names the block in `edited`. */
+  | 'edited'
   /** A block's kind or its PDF: a code block's links make no mention and no stand-in, a quote is a clipping. */
   | 'kind'
   /** A block whose text or kind changed: the semantic pass reads the rows under it again. */
@@ -140,6 +142,12 @@ interface Watch {
   insert?: Name[]
   update?: Name[]
   delete?: Name[]
+  /**
+   * A column whose change alone is named apart, by an `update` name of its
+   * own: an update names what every row names (`names`) only when another
+   * column changed (`whenOthersChanged`).
+   */
+  apart?: string
 }
 
 const UNDER_TAGS = (id: string) =>
@@ -155,6 +163,9 @@ const WATCHED: readonly Watch[] = [
   {
     table: 'blocks',
     names: r => [{ kind: 'block', id: `${r}.id` }],
+    // A write of the edited time alone, as a field's value written makes on
+    // its holder, names the block in `edited` and nothing else (#1910).
+    apart: 'updated_at',
     // A reload writes a row again by deleting and inserting it, so a task row
     // inserted names its parents' counts as a change of its state does.
     insert: [
@@ -171,6 +182,7 @@ const WATCHED: readonly Watch[] = [
       { kind: 'formula', id: 'old.id', when: `old.kind = '${FORMULA_KIND}'` },
     ],
     update: [
+      { kind: 'edited', id: 'new.id', when: 'old.updated_at IS NOT new.updated_at' },
       {
         kind: 'formula',
         id: 'new.id',
@@ -286,10 +298,29 @@ const WATCHED: readonly Watch[] = [
   { table: 'tag_field_settings', names: r => [{ kind: 'definition', id: `${r}.property_id` }] },
 ]
 
+/** The table's columns, as they stand at install: a column added later is read with the rest. */
+const columnsOf = (db: Database, table: string): string[] =>
+  db.prepare(`SELECT name FROM pragma_table_info(?, 'main')`).pluck().all(table) as string[]
+
+/** Whether one of `columns` changed. */
+const anyChanged = (columns: readonly string[]): string => columns.map(c => `old."${quoteIdent(c)}" IS NOT new."${quoteIdent(c)}"`).join(' OR ')
+
 /** An update's condition: a column changed. One that writes what was there records nothing. */
 function whenChanged(db: Database, table: string): string {
-  const columns = db.prepare(`SELECT name FROM pragma_table_info(?, 'main')`).pluck().all(table) as string[]
-  return `WHEN ${columns.map(c => `old."${quoteIdent(c)}" IS NOT new."${quoteIdent(c)}"`).join(' OR ')}`
+  return `WHEN ${anyChanged(columnsOf(db, table))}`
+}
+
+/** A column besides `apart` changed: what every row names, on an update of a table that names one column apart. */
+function whenOthersChanged(db: Database, table: string, apart: string): string {
+  return anyChanged(columnsOf(db, table).filter(c => c !== apart))
+}
+
+/** An update's names: what every row names, held to a column besides `apart` changing when the table names one apart. */
+function updateNames(db: Database, watch: Watch): Name[] {
+  const own = (['new', 'old'] as const).flatMap(r => watch.names(r))
+  if (watch.apart === undefined) return own
+  const others = whenOthersChanged(db, watch.table, watch.apart)
+  return own.map(n => ({ ...n, when: n.when === undefined ? others : `(${n.when}) AND (${others})` }))
 }
 
 /**
@@ -551,8 +582,40 @@ function nameWhatChanged(db: Database, raw: RawChanges): ChangeSetBody {
     related: [],
     globals: [...globals],
     ...(daysIn === null ? {} : { daysIn }),
+    ...editedNamed(db, get('edited'), blocks),
     ...mainOwn(get),
   }
+}
+
+/**
+ * Whether a list's view, the `block_views` row `v`, reads its rows' edited
+ * time: it sorts by it, or groups by, shows or pictures a field the edited
+ * time sets (#1910). The search keeper asks it of a search node's own view.
+ */
+export const VIEW_READS_EDITED =
+  "(v.sort_by = 'edited' OR EXISTS (SELECT 1 FROM property_definitions d WHERE d.set_by = 'edited' AND " +
+  '(d.id = v.group_property_id OR d.id = v.card_picture_property_id OR d.id IN (SELECT value FROM json_each(v.show_fields)))))'
+
+/** Each block's edited time, by ids bound as JSON. */
+const EDITED_TIMES = 'SELECT j.value, b.updated_at FROM json_each(?) j CROSS JOIN blocks b ON b.id = j.value'
+
+/** The lists holding one of the blocks, bound as JSON, whose view reads the edited time. */
+const EDITED_LISTS =
+  'SELECT DISTINCT p.parent_id FROM json_each(?) j CROSS JOIN placements p ON p.block_id = j.value ' +
+  `CROSS JOIN block_views v ON v.block_id = p.parent_id WHERE ${VIEW_READS_EDITED}`
+
+/**
+ * The blocks whose edited time alone moved, with their times now, and the
+ * lists whose view reads it (#1910): a block in `blocks` is read whole and
+ * brings its time, so it is left out. Two statements, and none for a change
+ * set that moved no time alone.
+ */
+function editedNamed(db: Database, recorded: ReadonlySet<string>, blocks: ReadonlySet<string>): Pick<ChangeSetBody, 'edited' | 'editedLists'> {
+  const ids = [...recorded].filter(id => !blocks.has(id))
+  if (ids.length === 0) return {}
+  const edited = statement(db, EDITED_TIMES, { raw: true }).all(list(ids)) as Array<[string, number]>
+  const editedLists = lookup(db, EDITED_LISTS, ids)
+  return { ...(edited.length > 0 && { edited }), ...(editedLists.length > 0 && { editedLists }) }
 }
 
 /** What the main process alone hears of a change set, taken off before the windows hear the rest: renames, formula rows, definitions and tag blocks (FX4). */
@@ -592,8 +655,8 @@ export class ChangeSets {
     db.exec(`CREATE TABLE IF NOT EXISTS ${TABLE} (kind TEXT NOT NULL, id TEXT NOT NULL, PRIMARY KEY (kind, id)) WITHOUT ROWID`)
     for (const watch of WATCHED) {
       for (const event of EVENTS) {
-        const rows: Row[] = event === 'insert' ? ['new'] : event === 'delete' ? ['old'] : ['new', 'old']
-        const names = [...rows.flatMap(r => watch.names(r)), ...(watch[event] ?? [])]
+        const own = event === 'insert' ? watch.names('new') : event === 'delete' ? watch.names('old') : updateNames(db, watch)
+        const names = [...own, ...(watch[event] ?? [])]
         db.exec(
           `CREATE TEMP TRIGGER IF NOT EXISTS ${triggerName(watch.table, event)} ` +
             `AFTER ${event.toUpperCase()} ON main.${quoteIdent(watch.table)} ${event === 'update' ? whenChanged(db, watch.table) : ''} ` +

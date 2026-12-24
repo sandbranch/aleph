@@ -1,7 +1,7 @@
 import type { CSSProperties, RefObject } from 'react'
 import { displayTagName, type TagColorValue } from '@aleph/shared'
 import type { TooltipState } from '../../hooks/useGraphPointerCards.js'
-import { tagTintVar } from '../../lib/tag-tint.js'
+import { tagInkVar, tagTintVar } from '../../lib/tag-tint.js'
 import { TagIcon } from '../BulletShape.js'
 import { TagChip } from '../TagChip.js'
 
@@ -19,7 +19,7 @@ export function GraphTooltip({ tooltip, tooltipElRef, tagColors }: GraphTooltipP
   // other theme's palette (primitives.css flips its colour scheme).
   const tintOf = (tag: string | null): CSSProperties | undefined => {
     const colour = tag === null ? undefined : tagColors.get(tag)
-    return colour ? ({ '--tag-tint': tagTintVar(colour) } as CSSProperties) : undefined
+    return colour ? ({ '--tag-tint': tagTintVar(colour), '--tag-ink': tagInkVar(colour) } as CSSProperties) : undefined
   }
   const tooltipTint = tintOf(tooltip.tag)
 

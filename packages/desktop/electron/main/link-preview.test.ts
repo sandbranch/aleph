@@ -22,7 +22,8 @@ function web(pages: Record<string, Page>): void {
   fetchMock.mockImplementation((input) => {
     const page = pages[input]
     if (page === undefined) return Promise.resolve(new Response('', { status: 404 }))
-    const body = page.body ?? ''
+    const raw = page.body ?? ''
+    const body = typeof raw === 'string' ? raw : new Uint8Array(raw)
     return Promise.resolve(new Response(body, { status: page.status ?? 200, headers: { 'content-type': page.type ?? 'text/html; charset=utf-8' } }))
   })
 }

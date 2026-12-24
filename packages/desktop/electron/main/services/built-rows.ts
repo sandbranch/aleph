@@ -230,13 +230,21 @@ export interface BuiltLine {
   readonly by: string | null
 }
 
-/** One row's line, as `readBuiltRowKeys` reads every row's; undefined for a row with none. */
-export function builtLineOf(db: Database, id: string): BuiltLine | undefined {
-  const row = statement(db, `SELECT r.typed, r.stopped, CASE WHEN ${TWO_FORMULA_TAGS} THEN r.tag_id END AS by FROM built_rows r WHERE r.block_id = ?`).get(
-    id,
-  ) as { typed: string; stopped: number; by: string | null } | undefined
-  if (row === undefined) return undefined
-  return { typed: row.typed, stopped: row.stopped === 1, by: row.stopped === 1 ? null : row.by }
+/**
+ * One row's line, as `readBuiltRowKeys` reads every row's, as a column of the
+ * statement that reads the block (`id` names its id there): the document
+ * reads every block at a seed, and a second statement a block for the few
+ * rows a tag builds was 9,847 more statements at an open of 9,847 blocks
+ * (macedotavares/aleph-backlog#1868). `builtLineOfColumn` reads it.
+ */
+export const builtLineSql = (id: string): string =>
+  `(SELECT json_array(r.typed, r.stopped, CASE WHEN ${TWO_FORMULA_TAGS} THEN r.tag_id END) FROM built_rows r WHERE r.block_id = ${id})`
+
+/** A row's `builtLineSql` column; undefined for a row with none. */
+export function builtLineOfColumn(column: unknown): BuiltLine | undefined {
+  if (typeof column !== 'string') return undefined
+  const [typed, stopped, by] = JSON.parse(column) as [string, number, string | null]
+  return { typed, stopped: stopped === 1, by: stopped === 1 ? null : by }
 }
 
 /** Which of `among` a tag with a text formula builds now (D8). */

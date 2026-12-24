@@ -9,9 +9,15 @@
 // nothing to show, no place left or nothing in it, is not listed, and the
 // next open drops it. The user can't see such a block, so there is nothing
 // to decide.
+//
+// A value taken out of its field names the row and the field it came from
+// (`trash.value_from`, docs/plans/restore-puts-links-back.md): the row's
+// path, ending at the row, then the field's name, both read by id now, so a
+// rename shows at the next read.
 
 import type { Database } from 'better-sqlite3'
-import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, type ListWindow, type ReferenceEntry, type TrashEntry, present } from '@aleph/shared'
+import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, type ListWindow, type ReferenceEntry, type TrashEntry, type TrashFrom, present } from '@aleph/shared'
+import { readValueFrom } from '@aleph/org'
 import { compactUnwritten } from '../org-sync/compact.js'
 import { trashEntries, trashShown } from '../org-sync/trash-render.js'
 import { BLOCK_COLUMNS, PLACEMENT_COLUMNS, toBlock, toPlacement, type BlockRow, type Ctx, type PlacementRow } from './context.js'
@@ -26,11 +32,12 @@ import { clearTemplateMarks } from './tag-replace.js'
 /**
  * An entry's path is the place it was deleted from: a page before the
  * Library or Pinned, which hold a node without being where it stands, and
- * the oldest of each. A node whose only place was the Library shows it (the
- * Trash's own decoration, `EntryPath`'s `libraryAlone`).
+ * the oldest of each, made first when two share a time, as a load's often
+ * do (`CANONICAL_ORDER`'s tie-break; #1853). A node whose only place was the
+ * Library shows it (the Trash's own decoration, `EntryPath`'s `libraryAlone`).
  */
 const ASIDE = [LIBRARY_BLOCK_ID, FAVORITES_BLOCK_ID] as const
-const PAGE_FIRST = 'ORDER BY parent_id IN (?, ?) ASC, created_at ASC'
+const PAGE_FIRST = 'ORDER BY parent_id IN (?, ?) ASC, created_at ASC, rowid ASC'
 
 /**
  * `rootId` and what is under it, through every row and through the fields
@@ -55,11 +62,19 @@ export function readTrashWindows(ctx: Ctx, windows: ReadonlyArray<readonly [star
   const groups = trashGroups(ctx)
   const blockOf = statement(db, `SELECT ${BLOCK_COLUMNS} FROM blocks WHERE id = ?`)
   const placementOf = statement(db, `SELECT ${PLACEMENT_COLUMNS} FROM placements WHERE block_id = ? ${PAGE_FIRST} LIMIT 1`)
+  const valueFromOf = statement(db, 'SELECT value_from FROM trash WHERE block_id = ? AND root_id IS NULL', { pluck: true })
+  const contentOf = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true })
+  const trashedOf = statement(db, 'SELECT 1 FROM trash WHERE block_id = ?', { pluck: true })
   return windows.map(([start, count]) => {
     const from = Math.max(0, Math.min(Math.floor(start), groups.length))
     const shown = groups.slice(from, from + Math.max(0, Math.floor(count)))
     const heads = shown.map(g => ({ block: blockOf.get(g.ids[0]) as BlockRow, placement: placementOf.get(g.ids[0], ...ASIDE) as PlacementRow }))
-    const paths = buildAncestorPaths(ctx, heads.map(h => h.placement.parent_id))
+    // A value's entry: the row and the field it came from, while the row has a block.
+    const records = shown.map(g => {
+      const record = readValueFrom((valueFromOf.get(g.ids[0]) as string | null | undefined) ?? null)
+      return record !== null && contentOf.get(record.holderId) !== undefined ? record : null
+    })
+    const paths = buildAncestorPaths(ctx, [...heads.map(h => h.placement.parent_id), ...records.map(r => r?.holderId ?? null)])
     const rows = shown.map((g, i): TrashEntry => {
       const { block, placement } = present(heads[i])
       const entry: ReferenceEntry = {
@@ -69,7 +84,18 @@ export function readTrashWindows(ctx: Ctx, windows: ReadonlyArray<readonly [star
         referenceCount: 0,
         ancestors: (placement.parent_id !== null ? paths.get(placement.parent_id) : undefined) ?? [],
       }
-      return { ids: g.ids, trashedAt: g.at, entry }
+      const record = records[i] ?? null
+      const fromRow: TrashFrom | null =
+        record === null
+          ? null
+          : {
+              ancestors: paths.get(record.holderId) ?? [],
+              rowId: record.holderId,
+              fieldId: record.fieldId,
+              field: record.fieldId !== null ? ((contentOf.get(record.fieldId) as string | undefined) ?? null) : record.key,
+              rowLive: trashedOf.get(record.holderId) === undefined,
+            }
+      return { ids: g.ids, trashedAt: g.at, entry, from: fromRow }
     })
     completeRows(ctx, rows.map(t => t.entry))
     return { length: groups.length, start: from, rows }
@@ -91,18 +117,20 @@ function trashGroups(ctx: Ctx): Array<{ ids: string[]; at: number }> {
         db,
         `SELECT j.value, b.content,
                 (SELECT parent_id FROM placements WHERE block_id = j.value ${PAGE_FIRST} LIMIT 1),
-                (SELECT COUNT(*) FROM placements WHERE parent_id = j.value)
+                (SELECT COUNT(*) FROM placements WHERE parent_id = j.value),
+                (SELECT value_from FROM trash WHERE block_id = j.value AND root_id IS NULL)
            FROM json_each(?) j JOIN blocks b ON b.id = j.value
           WHERE EXISTS (SELECT 1 FROM placements WHERE block_id = j.value)`,
         { raw: true },
-      ).all(...ASIDE, JSON.stringify(entries.map(t => t.id))) as Array<[string, string, string | null, number]>
-    ).map(([id, content, parent, children]) => [id, { content, parent, children }]),
+      ).all(...ASIDE, JSON.stringify(entries.map(t => t.id))) as Array<[string, string, string | null, number, string | null]>
+    ).map(([id, content, parent, children, from]) => [id, { content, parent, children, from }]),
   )
   const groups = new Map<string, { ids: string[]; at: number }>()
   for (const t of entries) {
     const f = facts.get(t.id)
     if (f === undefined) continue
-    const key = f.children === 0 ? `${String(f.parent)}\u0000${f.content}` : `own\u0000${t.id}`
+    // A value's entry names its row and field: two of one text from two rows stay two.
+    const key = f.children === 0 ? `${String(f.parent)}\u0000${f.content}\u0000${f.from ?? ''}` : `own\u0000${t.id}`
     const group = groups.get(key)
     if (group === undefined) groups.set(key, { ids: [t.id], at: t.at })
     else group.ids.push(t.id)

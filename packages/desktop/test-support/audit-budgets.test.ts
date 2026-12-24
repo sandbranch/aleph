@@ -261,7 +261,7 @@ describe('wholeReadsOf and check, a large table read whole (decision 8)', () => 
 describe('check, the time a gesture takes (decision 10)', () => {
   it('fails an answer or a hold past 250 ms, never the felt time, and times no wait', () => {
     expect(timesOf(made('Tags', { answer: 3, hold: 14, felt: 649 }))).toEqual({ answer: 3, hold: 14, felt: 649 })
-    const b = budgets({ Tags: budget(), undo: budget(), open: budget({ waits: 'A launch, made up.' }) })
+    const b = budgets({ Tags: budget(), undo: budget(), open: budget({ waits: { answer: 'A launch, made up.', hold: 'A launch, made up.' } }) })
     const r = check(
       b,
       run('budget-small', 10_000, [made('Tags', { felt: 2000 }), made('undo', { answer: TARGET_MS + 1 }), made('open', { answer: 900, hold: 400 })]),
@@ -271,6 +271,20 @@ describe('check, the time a gesture takes (decision 10)', () => {
     expect(r.failures.every(f => f.gesture === 'undo')).toBe(true)
     expect(r.failures.map(f => f.message).join(' ')).toMatch(/answer.*small|small.*answer/)
     expect(r.failures.map(f => f.message).join(' ')).toMatch(/hold.*grown|grown.*hold/)
+  })
+
+  it('leaves untimed only the time a wait names, times one whose reason is empty, and notes a wait no longer needed', () => {
+    const b = budgets({
+      reload: budget({ waits: { answer: 'The watch waits for quiet, made up.' } }),
+      blank: budget({ waits: { answer: ' ', hold: '' } }),
+      quick: budget({ waits: { answer: 'Made up.' } }),
+    })
+    const times = (answer: number, hold: number) => [made('reload', { answer, hold }), made('blank', { answer, hold }), made('quick', { answer: 40, hold: 10 })]
+    const r = check(b, run('budget-small', 10_000, times(480, 120)), run('budget-grown', 28_000, times(800, 300)))
+    // The reload's answer is untimed and its hold is not; the blank reasons time both.
+    expect(r.failures.map(f => [f.gesture, f.message.split(' ')[0]])).toEqual([['reload', 'hold'], ['blank', 'answer'], ['blank', 'answer'], ['blank', 'hold']])
+    expect(r.notes).toContain(`quick: its answer is within ${TARGET_MS} ms at both sizes; its wait can go`)
+    expect(r.notes.some(n => n.startsWith('reload:') && n.includes('wait can go'))).toBe(false)
   })
 })
 
@@ -321,7 +335,7 @@ describe('budgetsFrom, the file `--set` writes (decision 12)', () => {
   it('writes every ceiling as measured, keeps a count apart under grown, an empty reason for one that grows, and every reason a person wrote', () => {
     const before = budgets({
       'the Graph': budget({ grows: { statements: 'Every node, made up.' }, reads: { 'SELECT x': 'made up' } }),
-      'open, index kept': budget({ waits: 'A launch, made up.' }),
+      'open, index kept': budget({ waits: { answer: 'A launch, made up.', hold: 'A launch, made up.' } }),
     })
     before.memory = { million: 900, why: 'set by hand, made up' }
     const b = budgetsFrom(small, grown, before)
@@ -351,7 +365,7 @@ describe('budgetsOnly, the file `--set --only` writes', () => {
   const small = run('budget-small', 9_817, [made('Home', { statements: 506 }), made('a new step', { statements: 40 }), made('a new step, after', { statements: 3 }), made('Tags', { statements: 900 })])
   const grown = run('budget-grown', 28_307, [made('Home', { statements: 508 }), made('a new step', { statements: 41 }), made('a new step, after', { statements: 3 }), made('Tags', { statements: 910 })])
   const before = budgets({
-    Home: budget({ ceiling: { statements: 300 }, waits: 'made up' }),
+    Home: budget({ ceiling: { statements: 300 }, waits: { answer: 'made up' } }),
     Tags: budget({ ceiling: { statements: 700 }, reads: { 'SELECT y': 'made up' } }),
   })
   before.measured = { small: { blocks: 9_000, started: 'then' }, grown: { blocks: 27_000, started: 'then' } }
@@ -382,6 +396,6 @@ describe('budgetsOnly, the file `--set --only` writes', () => {
 
   it('leaves `--set` without --only as it was: every entry from the runs', () => {
     expect(Object.keys(budgetsFrom(small, grown, before).gestures)).toEqual(['Home', 'a new step', 'a new step, after', 'Tags'])
-    expect(budgetsFrom(small, grown, before).gestures.Home).toEqual({ ceiling: { ...COUNTS0, statements: 506 }, waits: 'made up' })
+    expect(budgetsFrom(small, grown, before).gestures.Home).toEqual({ ceiling: { ...COUNTS0, statements: 506 }, waits: { answer: 'made up' } })
   })
 })

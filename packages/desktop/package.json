@@ -16,6 +16,7 @@
     "icons": "node scripts/build-icons.mjs",
     "release": "tsx scripts/release.ts",
     "package": "node scripts/fetch-model.mjs && tsx scripts/map-world.ts && electron-vite build && electron-builder --mac --dir $(node scripts/aleph-version.mjs --builder)",
+    "package:server": "node scripts/fetch-model.mjs && tsx scripts/map-world.ts && electron-vite build && electron-builder --mac --dir --config electron-builder.server.yml $(node scripts/aleph-version.mjs --builder)",
     "postinstall": "install-electron",
     "test": "vitest run",
     "test:watch": "vitest",
@@ -44,6 +45,7 @@
   "dependencies": {
     "@aleph/embeddings": "workspace:*",
     "@aleph/export": "workspace:*",
+    "@aleph/identity": "workspace:*",
     "@aleph/org": "workspace:*",
     "@aleph/shared": "workspace:*",
     "@cosmos.gl/graph": "3.5.1",
@@ -69,7 +71,6 @@
     "d3-zoom": "^3.0.0",
     "electron-updater": "6.8.11",
     "frimousse": "0.4.0",
-    "highlight.js": "^11",
     "loro-crdt": "1.17.1",
     "maplibre-gl": "6.16.0",
     "motion": "^12.38.0",

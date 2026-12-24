@@ -5,16 +5,16 @@
 
 import type { BlockWithPlacement, FilterNode, PropertyOp, PropertyValueCount, SearchQuery, SearchRelation, SemanticHit, ShapeFilter, TaskFilterState, TypedValue } from '@aleph/shared'
 import { holderPartOfSql } from './tag-field-settings.js'
-import { ANCHOR_BLOCK_IDS, CODE_KIND, QUOTE_KIND, CONTAINER_KINDS, CONTENT_KIND_FILTERS, DEFAULT_SEARCH_LIMIT, KIND_FILTERS, MEANING_DEFAULT_COUNT, BARE_KEY_ID, TAGS_BLOCK_ID, THIS_DAY, holdsMeaningClause, meaningUnderNot, foldValueText, tagFilterParts, typedWords, present } from '@aleph/shared'
+import { ANCHOR_BLOCK_IDS, CODE_KIND, QUOTE_KIND, CONTAINER_KINDS, CONTENT_KIND_FILTERS, DEFAULT_SEARCH_LIMIT, KIND_FILTERS, MEANING_DEFAULT_COUNT, BARE_KEY_ID, TAGS_BLOCK_ID, THIS_DAY, holdsMeaningClause, meaningUnderNot, foldValueText, tagFilterParts, typedWords, present, now as clockNow, nowDate } from '@aleph/shared'
 import type { Database } from 'better-sqlite3'
 import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID } from '@aleph/org'
-import { AppError, nowMs, toBlock, toPlacement, type Ctx } from './context.js'
+import { AppError, toBlock, toPlacement, type Ctx } from './context.js'
 import { inLine } from './write-line.js'
 import { VALUE_IS_FILLED_SQL } from './filled-values.js'
 import { completeRows, tagsCsvSql } from './complete-rows.js'
 import { buildAncestorPaths, pathParentId } from './ancestor-paths.js'
 import { inOrderQuery, matchQuery } from './search-match.js'
-import { notCode } from './code-blocks.js'
+import { codeAsLine, notCode } from './code-blocks.js'
 import { DATE_END_MOMENT_SQL, DATE_FIRST_DAY_SQL, DATE_HOLDERS_ON_DAY_SQL, DATE_LAST_DAY_SQL, DATE_START_MOMENT_SQL, clauseDay } from './date-values.js'
 import { getBlockView, placeInView } from './views.js'
 import { CALENDAR_BLOCK_IDS_SQL, calendarBlockSql } from './calendar-blocks.js'
@@ -25,7 +25,8 @@ import { VALUE_BLOCKS_MENTIONING_SQL, fieldAboveArm, fieldCountSql, ownFieldsBel
 import { statement } from '../db/statements.js'
 import { getSearchQuery } from './search-queries.js'
 import { thisNodesOf, type DrawnAt } from './search-here.js'
-import { assertKindChangeAllowed, followKindChange } from './block-kind-change.js'
+import { assertKindChangeAllowed, followKindChange, followKindLabels } from './block-kind-change.js'
+import type { NamedText } from './labels.js'
 
 // ---------------------------------------------------------------------------
 // Value resolution
@@ -53,13 +54,13 @@ function formatLocalMoment(d: Date): string {
 function resolvedValue(value: TypedValue): string {
   switch (value.dateConstant) {
     case 'today':
-      return formatLocalDate(new Date())
+      return formatLocalDate(nowDate())
     case 'now':
       // PORT NOTE: chrono's `to_rfc3339` renders nanosecond precision; JS
       // only carries milliseconds. Both are UTC and both sort the same way
       // under the string comparison this feeds, so the difference is in the
       // sub-second digits only.
-      return new Date().toISOString().replace('Z', '+00:00')
+      return nowDate().toISOString().replace('Z', '+00:00')
     default:
       return value.raw
   }
@@ -728,7 +729,7 @@ function propertyCandidate(node: Extract<FilterNode, { kind: 'property' }>): Can
   // A bare key's holders, whatever its values: it has no type to read a day or a node by.
   if (node.propertyId.startsWith(BARE_KEY_ID)) return { sql: 'SELECT block_id AS id FROM block_properties WHERE property_id IS NULL AND key = ?', params: [node.propertyId.slice(BARE_KEY_ID.length)] }
   // Is a day or a moment: the holders of the values on that day (D15, #1587).
-  const day = node.op === 'eq' ? clauseDay(node.values, formatLocalDate(new Date())) : null
+  const day = node.op === 'eq' ? clauseDay(node.values, formatLocalDate(nowDate())) : null
   if (day !== null) return { sql: DATE_HOLDERS_ON_DAY_SQL, params: [day, day, day, node.propertyId] }
   const nodes = namedNodes(node)
   if (nodes !== null) return nodeValueCandidates(node.propertyId, nodes)
@@ -858,7 +859,7 @@ const DAY_MS = 24 * 60 * 60 * 1000
 /** Local midnight at the start of `date` (`YYYY-MM-DD` or `today`), or null. */
 function localDayStart(date: string | undefined): number | null {
   if (date === 'today') {
-    const now = new Date()
+    const now = nowDate()
     return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime()
   }
   const m = /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2})?$/.exec(date ?? '')
@@ -888,7 +889,7 @@ function timeComparisonSql(column: string, node: Extract<FilterNode, { kind: 'ti
   if (node.op === 'within') {
     const days = node.days ?? 0
     if (!(days > 0)) return '1=0'
-    params.push(String(Date.now() - days * DAY_MS))
+    params.push(String(clockNow() - days * DAY_MS))
     return `${column} >= CAST(? AS INTEGER)`
   }
   // Before or after a moment (a time picked, 2026-10-12): to the minute.
@@ -975,7 +976,7 @@ function dateComparisonSql(v: TypedValue, sqlOp: string, params: string[]): stri
   // "This day" left unresolved (a view's filter edited outside Aleph) names no day.
   if (v.dateConstant === THIS_DAY) return '1=0'
   const moment =
-    v.dateConstant === 'now' ? formatLocalMoment(new Date()) : v.dateConstant === undefined && v.raw.length > 10 ? v.raw.slice(0, 16) : null
+    v.dateConstant === 'now' ? formatLocalMoment(nowDate()) : v.dateConstant === undefined && v.raw.length > 10 ? v.raw.slice(0, 16) : null
   if (moment !== null) {
     switch (sqlOp) {
       case '=':
@@ -990,7 +991,7 @@ function dateComparisonSql(v: TypedValue, sqlOp: string, params: string[]): stri
         return `${DATE_END_MOMENT_SQL} ${sqlOp} ?`
     }
   }
-  const day = v.dateConstant === 'today' ? formatLocalDate(new Date()) : v.raw.slice(0, 10)
+  const day = v.dateConstant === 'today' ? formatLocalDate(nowDate()) : v.raw.slice(0, 10)
   switch (sqlOp) {
     case '=':
       params.push(day, day)
@@ -1150,17 +1151,16 @@ export function getPropertyValueCounts(ctx: Ctx, propertyId: string): PropertyVa
   return rows
 }
 
-export function setBlockKind(ctx: Ctx, blockId: string, kind: string | null): void {
-  const now = nowMs()
+/** A block's kind. `labels`: `keep` for a change a text write's relabel follows, or undo's (`followKindLabels`). */
+export function setBlockKind(ctx: Ctx, blockId: string, kind: string | null, { labels = 'now' }: { labels?: 'now' | 'keep' } = {}): void {
+  const now = clockNow()
 
   // Normalize: empty string means "clear".
   const normalized = kind !== null && kind !== '' ? kind : null
 
-  const current = ctx.db.prepare('SELECT kind FROM blocks WHERE id = ?').pluck().get(blockId) as
-    | string
-    | null
-    | undefined
-  if (current === undefined) throw AppError.notFound(blockId)
+  const was = ctx.db.prepare('SELECT content, kind FROM blocks WHERE id = ?').get(blockId) as NamedText | undefined
+  if (was === undefined) throw AppError.notFound(blockId)
+  const current = was.kind
   assertKindChangeAllowed(ctx, blockId, current, normalized)
 
   // A code block's header goes with its kind (C3).
@@ -1179,20 +1179,21 @@ export function setBlockKind(ctx: Ctx, blockId: string, kind: string | null): vo
 
   const followers = followKindChange(ctx, blockId, current, normalized, now)
 
-  // Code that leaves a code block becomes a heading's text, which is one
-  // line with no spaces at its ends: what the file holds, and what a load
-  // reads back. "Turn into text" sets the first line before it changes the
-  // kind, so undo restores the code whole; this keeps any other path honest.
+  // Code that leaves a code block becomes a heading's text, on one line
+  // (`codeAsLine`): what the file holds, and what a load reads back. "Turn
+  // into text" sets the first line before it changes the kind, so undo
+  // restores the code whole; this keeps any other path honest.
   if (current === CODE_KIND && normalized !== CODE_KIND) {
     const read = ctx.db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
     const write = ctx.db.prepare('UPDATE blocks SET content = ? WHERE id = ?')
     for (const id of [blockId, ...followers]) {
       const content = read.get(id) as string
-      const line = content.replaceAll('\n', ' ').replace(/^\s+|\s+$/gu, '')
+      const line = codeAsLine(content)
       if (line !== content) write.run(line, id)
     }
   }
 
+  followKindLabels(ctx, blockId, was, labels, now)
   ctx.requestOrgSync()
 }
 
