@@ -11,12 +11,12 @@
 // folder, keeps a report of what each step saw. Without them it runs nothing.
 
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, relative } from 'node:path'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { APP, HIDDEN_WINDOW, fileHolding, quitApp, workspaceText, writeWorkspaceText } from './workspace.js'
-import { invokeIn } from '../test-support/in-app.js'
+import { invokeIn, keyAfterLast } from '../test-support/in-app.js'
 import { madeAt } from '../test-support/org-headings.js'
 
 const SYNC = process.env['ALEPH_E2E_NCSYNC']
@@ -115,10 +115,8 @@ async function computer(name: string, dir: string, root: string): Promise<Comput
 
 const invoke = invokeIn
 
-let position = 0
 async function addRow(c: Computer, text: string): Promise<void> {
-  position += 1
-  await invoke(c.page, 'create_block', { content: text, blockType: null, parentId: PLANS, position: `z${String(position).padStart(5, '0')}` })
+  await invoke(c.page, 'create_block', { content: text, blockType: null, parentId: PLANS, position: await keyAfterLast(c.page, PLANS) })
   note(`${c.name} adds "${text}"`)
 }
 
@@ -358,4 +356,118 @@ if (SYNC !== undefined)
       }
       for (const [k, v] of Object.entries(verdict)) expect(v, k).toBe(true)
     })
+
+    // A file kept online only on one of two running computers: what the other
+    // shows meanwhile, and what a row typed in the away file's page does. The
+    // command-line client has no virtual files and would send the placeholder
+    // up as a file of its own, so the devices' records alone are carried here.
+    for (const where of ['the computer that writes the files', 'the other computer'])
+      test(`a file kept online only on ${where} loses no rows on either`, async () => {
+        test.setTimeout(30 * 60_000)
+        mkdirSync(OUT, { recursive: true })
+        const root = mkdtempSync(join(tmpdir(), 'aleph-nc-away-'))
+        const dirA = join(root, 'A')
+        const dirB = join(root, 'B')
+        mkdirSync(dirA)
+        mkdirSync(dirB)
+        note(`## online only on ${where}, at ${new Date().toISOString()}`)
+        writeWorkspaceText(dirA, ORG)
+        const rows = ['Plant the garlic before the frost', 'Order seed potatoes']
+        const open: Computer[] = []
+        let loop: { stop: () => Promise<void> } | null = null
+        let carry: ReturnType<typeof setInterval> | null = null
+        const verdict: Record<string, boolean> = {}
+        const devicesOf = (dir: string) => join(dir, '.aleph', 'devices')
+        const all = async (c: Computer) => (await Promise.all(rows.map((t) => knows(c, t)))).every(Boolean)
+        try {
+          const a = await computer('A', dirA, root)
+          open.push(a)
+          await addRow(a, rows[0] ?? '')
+          await settle('A wrote its row', async () => workspaceText(dirA).includes('Plant the garlic'), 60_000)
+          const idA = readdirSync(devicesOf(dirA))[0] ?? ''
+          sync(dirA)
+          sync(dirA)
+          sync(dirB)
+          loop = syncLoop([dirA, dirB])
+          const b = await computer('B', dirB, root)
+          open.push(b)
+          await addRow(b, rows[1] ?? '')
+          for (const c of open) {
+            expect(await settle(`${c.name} knows both rows`, () => all(c), 300_000)).toBe(true)
+            expect(await settle(`${c.name}'s files hold both rows`, async () => rows.every((t) => workspaceText(c.dir).includes(t)), 300_000)).toBe(true)
+          }
+          await loop.stop()
+          loop = null
+
+          const idB = readdirSync(devicesOf(dirB)).find((id) => id !== idA) ?? ''
+          const recordA = JSON.parse(readFileSync(join(devicesOf(dirA), idA, 'device.json'), 'utf8')) as { writes?: { yielded?: unknown } | null }
+          const aWrites = Boolean(recordA.writes) && !recordA.writes?.yielded
+          note(`A is ${idA.slice(0, 6)}, B is ${idB.slice(0, 6)}, ${aWrites ? 'A' : 'B'} writes; ${roles(dirA)}`)
+          const away = aWrites === (where === 'the computer that writes the files') ? a : b
+          const other = away === a ? b : a
+          carry = setInterval(() => {
+            for (const [id, from, to] of [
+              [idA, dirA, dirB],
+              [idB, dirB, dirA],
+            ] as const)
+              try {
+                cpSync(join(devicesOf(from), id), join(devicesOf(to), id), { recursive: true, preserveTimestamps: true })
+              } catch (e) {
+                note(`carry: ${String(e)}`)
+              }
+          }, 4000)
+
+          const file = fileHolding(away.dir, PLANS)
+          const bytes = readFileSync(file)
+          rmSync(file)
+          writeFileSync(`${file}.nextcloud`, '')
+          note(`${away.name}: ${relative(away.dir, file)} kept online only; ${other.name} has its file still`)
+          await new Promise((r) => setTimeout(r, 60_000))
+          for (const c of [away, other]) {
+            verdict[`${c === away ? 'its computer' : 'the other computer'} knows the rows while the file is away`] = await all(c)
+            note(`${c.name} knows the rows while the file is away: ${String(await all(c))}; toasts ${JSON.stringify(await toasts(c))}`)
+          }
+          note(`${other.name}'s files hold the rows: ${String(rows.every((t) => workspaceText(other.dir).includes(t)))}`)
+          await other.page.screenshot({ path: join(OUT, 'other-while-away.png') })
+
+          const typed = 'Typed while the file was away'
+          const made = await addRow(away, typed).then(
+            () => true,
+            (e: unknown) => {
+              note(`${away.name} cannot add a row to the page: ${String(e).slice(0, 300)}`)
+              return false
+            },
+          )
+          await new Promise((r) => setTimeout(r, 60_000))
+          const wrote = existsSync(file)
+          verdict['no new file is written beside the placeholder'] = !wrote
+          note(`a row was added: ${String(made)}; a new file beside the placeholder: ${String(wrote)}`)
+          if (wrote) {
+            const now = readFileSync(file, 'utf8')
+            writeFileSync(join(OUT, 'written-beside-placeholder.org'), now)
+            note(`it is ${now.length} bytes against ${bytes.length}, and holds ${JSON.stringify([...rows, typed].filter((t) => now.includes(t)))}`)
+          }
+          for (const c of [away, other]) note(`${c.name} after the typing: the rows ${String(await all(c))}, the typed row ${String(await knows(c, typed))}`)
+
+          rmSync(`${file}.nextcloud`)
+          writeFileSync(file, bytes)
+          note(`${away.name}: the file is back as it was`)
+          await new Promise((r) => setTimeout(r, 60_000))
+          for (const c of [away, other]) {
+            const who = c === away ? 'its computer' : 'the other computer'
+            verdict[`${who} knows the rows once the file is back`] = await all(c)
+            if (made) verdict[`${who} knows the typed row once the file is back`] = await knows(c, typed)
+          }
+          verdict['the file is still in the folder, with its rows'] = existsSync(file) && rows.every((t) => readFileSync(file, 'utf8').includes(t))
+          writeFileSync(join(OUT, 'away-results.json'), JSON.stringify(verdict, null, 2))
+          note(JSON.stringify(verdict))
+        } finally {
+          if (carry !== null) clearInterval(carry)
+          await loop?.stop()
+          for (const c of open) await c.close().catch(() => undefined)
+          if (process.env['ALEPH_E2E_NC_KEEP'] !== '1') rmSync(root, { recursive: true, force: true })
+          else note(`kept ${root}`)
+        }
+        for (const [k, v] of Object.entries(verdict)) expect(v, k).toBe(true)
+      })
   })
