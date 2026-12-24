@@ -243,6 +243,8 @@ if (SYNC !== undefined)
         renameSync(held, `${held}.nextcloud`)
         writeFileSync(`${held}.nextcloud`, '')
         note(`B: ${rel} replaced by ${rel}.nextcloud (empty), as a virtual file kept online only`)
+        // Past the watch's wait (WATCH_SETTLE_MS): asked at once, B answers from before it has looked.
+        await new Promise((r) => setTimeout(r, 10_000))
         results['B still knows A’s first row with its file online only'] = await settle(
           'B still knows "Plant the garlic" with its file online only',
           () => knows(b, 'Plant the garlic before the frost'),
