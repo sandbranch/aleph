@@ -31,10 +31,10 @@ machine's checkout.
 
 **A stage** is one PR, planned in `docs/plans/<stage>.md` before code. The commit
 that ships it marks it `(✅ shipped <date>)` in the roadmap, moves its write-up to
-`docs/archive/roadmap-shipped.md`, raises the root `package.json`'s version to
-`0.phase.stage`, gets a local tag `v0.phase.stage`, and writes into `docs/engine.md`
-what it changed in the engine; its items are ticked right after. `docs/archive/` is
-frozen history, never current guidance.
+`docs/archive/roadmap-shipped.md` and writes into `docs/engine.md` what it changed in
+the engine; its items are ticked right after. A stage sets no version and no tag: a
+release's own commit raises `package.json`'s version (`docs/plans/test-releases.md`).
+`docs/archive/` is frozen history, never current guidance.
 
 ## The backlog
 
