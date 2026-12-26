@@ -19,11 +19,14 @@ export function installLayoutLocal(run: GraphRun): () => void {
   const { layer, layout, saved, roomy, tuningRef, pictureEndsRef, applyTuningRef, reflowRef, restRef } = run
 
   // A drag takes hold: a run of the whole graph's stops where it stands,
-  // its places read back; a neighbourhood's settle stops where its last
-  // tick put the nodes.
+  // its places read back, and a glide goes on to them; a neighbourhood's
+  // settle stops where its last tick, or its glide, put the nodes.
   function holdLayout() {
     if (run.moving === 'whole') layout.hold()
-    else if (run.moving === 'local') stopLocal()
+    else if (run.moving === 'local') {
+      stopLocal()
+      run.glide = null
+    }
   }
   run.holdLayout = holdLayout
 
@@ -33,17 +36,21 @@ export function installLayoutLocal(run: GraphRun): () => void {
     run.settleHeld = null
     run.settleFree = null
     run.settleTick = null
-    run.settleGlide = null
     if (run.moving === 'local') run.moving = null
   }
   run.stopLocal = stopLocal
   // A neighbourhood's settle (lib/graph-settle.ts): the `freed` nodes,
   // each drawn back to where it stands by its weight, among the shown
   // nodes within the repulsion's reach and their neighbours, held. With
-  // `glides`, the drawing reaches each tick's places on a spring.
+  // `glides` (a whole movement's finish), the settle starts from the
+  // glide's targets, where the run left the places, and the drawing goes on
+  // gliding to each tick's.
   function localRun(freed: Map<number, number>, alpha: number, fast = false, glides = false) {
     if (run.moving === 'whole') return
     stopLocal()
+    const glide = glides ? (run.glide ?? newGlide(scene)) : null
+    run.glide = glide
+    const from = glide === null ? scene : { x: glide.tx, y: glide.ty }
     if (freed.size === 0) {
       if (run.restAt !== null) run.endMoving()
       return
@@ -54,7 +61,7 @@ export function installLayoutLocal(run: GraphRun): () => void {
     const free = [...freed.keys()]
     const linked = new Set<number>()
     for (const i of free) eachNeighbour(i, (j) => linked.add(j))
-    const nodes = settleNodes(scene.x, scene.y, scene.hidden, free, forces.distanceMax, linked)
+    const nodes = settleNodes(from.x, from.y, scene.hidden, free, forces.distanceMax, linked)
     const at = new Map<number, number>()
     nodes.forEach((i, k) => at.set(i, k))
     // The shown links among them, and each node's shown links in the
@@ -73,11 +80,10 @@ export function installLayoutLocal(run: GraphRun): () => void {
     }
     const isFree = new Uint8Array(nodes.length)
     for (const i of free) isFree[Number(at.get(i))] = 1
-    const x = Float64Array.from(nodes, (i) => Number(scene.x[i]))
-    const y = Float64Array.from(nodes, (i) => Number(scene.y[i]))
+    const x = Float64Array.from(nodes, (i) => Number(from.x[i]))
+    const y = Float64Array.from(nodes, (i) => Number(from.y[i]))
     run.settleHeld = nodes
     run.settleFree = isFree
-    run.settleGlide = glides ? newGlide(nodes.length) : null
     run.moving = 'local'
     run.stopSettle = settleAway(
       {
@@ -102,8 +108,9 @@ export function installLayoutLocal(run: GraphRun): () => void {
     )
   }
   run.localRun = localRun
-  // A settle's last tick, drawn: its places, or, gliding, a frame's way
-  // toward them, the tick kept for the next frame until the nodes land.
+  // A settle's last tick, drawn: its places, or, gliding, the glide's
+  // targets and a frame's way toward them, the tick kept for the next frame
+  // until the nodes land.
   function applySettleTick(now: number) {
     const tick = present(run.settleTick, 'a settle tick')
     run.settleTick = null
@@ -111,34 +118,46 @@ export function installLayoutLocal(run: GraphRun): () => void {
     const nodes = run.settleHeld
     const free = run.settleFree
     if (nodes === null || free === null) return
-    const glide = run.settleGlide
+    const glide = run.glide
+    const to = glide === null ? scene : { x: glide.tx, y: glide.ty }
+    for (let k = 0; k < nodes.length; k++) {
+      if (free[k] === 0) continue
+      to.x[Number(nodes[k])] = Number(tick.x[k])
+      to.y[Number(nodes[k])] = Number(tick.y[k])
+    }
     let landed = true
     if (glide === null) {
-      for (let k = 0; k < nodes.length; k++) {
-        if (free[k] === 0) continue
-        scene.x[Number(nodes[k])] = Number(tick.x[k])
-        scene.y[Number(nodes[k])] = Number(tick.y[k])
-      }
+      placesMoved()
+      layer.placesChanged()
+      run.ticked = true
     } else {
-      landed = glideFrame(glide, now, { nodes, free }, scene, tick)
+      landed = glideStep(now)
     }
-    placesMoved()
-    layer.placesChanged()
-    run.ticked = true
     if (!landed) {
       run.settleTick = tick
-      run.requestFrame()
       return
     }
     if (tick.done) {
       run.stopSettle = null
       run.settleHeld = null
       run.settleFree = null
-      run.settleGlide = null
       run.endMoving()
     }
   }
   run.applySettleTick = applySettleTick
+  // A frame of the movement's glide: the drawn places a frame's way to the
+  // layout's latest, and the next frame asked while they haven't landed.
+  // Says whether they have.
+  function glideStep(now: number): boolean {
+    const step = glideFrame(present(run.glide, 'a glide'), now, scene)
+    if (step === 'rest') return true
+    placesMoved()
+    layer.placesChanged()
+    run.ticked = true
+    if (step === 'moving') run.requestFrame()
+    return step === 'landed'
+  }
+  run.glideStep = glideStep
 
   // A local graph opens (EA14e): a new focus lays its neighbourhood out
   // fresh around it, and a depth or a switch re-settles it gently, from

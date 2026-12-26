@@ -238,8 +238,14 @@ interface RunState {
   settleHeld: Int32Array | null
   settleFree: Uint8Array | null
   settleTick: SettleTick | null
-  /** A finish's settle, its ticks reached by the drawing on a spring (lib/graph-glide.ts); null for a settle drawn tick by tick. */
-  settleGlide: Glide | null
+  /**
+   * A whole movement's glide (lib/graph-glide.ts): the layout's places, its
+   * run's reads and then its finish's ticks, are the glide's targets, and the
+   * scene's places follow them a frame at a time. Null for places drawn as
+   * they land: reduced motion, a graph past the finish's full forces, a
+   * neighbourhood's settle.
+   */
+  glide: Glide | null
   /** How many nodes have a saved place. */
   savedCount: number
   /** When a whole layout began, for the badge; 0 for none. */
@@ -288,6 +294,7 @@ interface RunSlots {
   handleNodeClick: (i: number) => void
   applyHover: (h: number) => void
   advanceFades: (now: number) => boolean
+  enterShown: (wasHidden: Uint8Array, wasEdgeHidden: Uint8Array) => void
   showTooltip: (i: number) => void
   setHovered: (i: number) => void
   // The camera.
@@ -311,6 +318,7 @@ interface RunSlots {
   stopLocal: () => void
   localRun: (freed: Map<number, number>, alpha: number, fast?: boolean, glides?: boolean) => void
   applySettleTick: (now: number) => void
+  glideStep: (now: number) => boolean
   shownCount: () => number
 }
 
@@ -348,6 +356,7 @@ function unsetSlots(): RunSlots {
     handleNodeClick: unset('handleNodeClick'),
     applyHover: unset('applyHover'),
     advanceFades: unset('advanceFades'),
+    enterShown: unset('enterShown'),
     showTooltip: unset('showTooltip'),
     setHovered: unset('setHovered'),
     settleZoomFloor: unset('settleZoomFloor'),
@@ -367,6 +376,7 @@ function unsetSlots(): RunSlots {
     stopLocal: unset('stopLocal'),
     localRun: unset('localRun'),
     applySettleTick: unset('applySettleTick'),
+    glideStep: unset('glideStep'),
     shownCount: unset('shownCount'),
   }
 }
@@ -403,7 +413,7 @@ function startState(paints: GraphPaints, savedCount: number): RunState {
     settleHeld: null,
     settleFree: null,
     settleTick: null,
-    settleGlide: null,
+    glide: null,
     savedCount,
     layoutBegan: 0,
     finishProgress: 0,

@@ -2,18 +2,16 @@
 //
 // cosmos.gl's simulation (`GraphSimulation`: its forces, with no drawing of
 // its own) runs on the drawing's own WebGL2 context, so its places reach the
-// drawing by a GPU pass and never leave the GPU for it (`GraphLayer.
-// placesFromLayout`). From 100,000 nodes up a step takes longer than a frame
-// (23 ms at 100,000, 201 ms at a million), and the GPU runs one queue, so a
-// frame waits behind a step: each step runs as a queue of jobs, cosmos.gl's
-// passes called in its own order, the repulsion's last pass (115 ms at a
-// million) drawn in bands of the nodes, a busy node's links walked a range
-// at a time (a tag's 112,728 at a million, 75 ms in one pass), and each
-// frame takes the jobs its budget holds. Fences keep the GPU's queue to two
-// frames of them: a frame whose jobs of two frames back the GPU hasn't
-// finished runs none. (With one
-// frame, at a million every other frame waited: a frame's jobs and drawing
-// end on the GPU during the next.)
+// drawing by a GPU pass (`GraphLayer.copyLayoutPlaces`). From 100,000 nodes
+// up a step takes longer than a frame (23 ms at 100,000, 201 ms at a
+// million), and the GPU runs one queue, so a frame waits behind a step: each
+// step runs as a queue of jobs, cosmos.gl's passes called in its own order,
+// the repulsion's last pass (115 ms at a million) drawn in bands of the
+// nodes, a busy node's links walked a range at a time (a tag's 112,728 at a
+// million, 75 ms in one pass), and each frame takes the jobs its budget
+// holds. Fences keep the GPU's queue to two frames of them: a frame whose
+// jobs of two frames back the GPU hasn't finished runs none. (With one frame,
+// at a million every other frame waited.)
 //
 // The jobs reach into cosmos.gl's inner parts (`passesOf`), pinned at 3.5.1
 // at your word (2026-11-11). An update that moves them is caught here, and
@@ -24,7 +22,8 @@
 // back after a frame that moved them; while reads land between frames the
 // drawing shows a read's places as it lands, so nodes and labels move together
 // (your report of 2026-12-25), and a frame that moves them while a read is late
-// draws them at once. Reads slower than two frames (E27) keep 4 a second.
+// draws them at once. Reads slower than two frames (E27) keep 4 a second. A
+// gliding run lands its reads as targets the scene follows (`into`, graph-glide.ts).
 //
 // A run's data is built on a thread of its own (lib/graph-load.ts, EA14d part
 // 4b): cosmos.gl built it on the window's, 710 to 860 ms at a million nodes
@@ -509,8 +508,7 @@ export class GpuLayout {
     private readonly gl: WebGL2RenderingContext,
     private readonly layer: GraphLayer,
     private readonly scene: GraphScene,
-  ) {
-  }
+  ) {}
 
   /** A run under way: steps left, or its last read still to land. */
   get running(): boolean {
@@ -525,6 +523,8 @@ export class GpuLayout {
     return Math.min(1, Math.max(0, Math.log(from / Math.max(store.alpha, ALPHA_MIN)) / Math.log(from / ALPHA_MIN)))
   }
 
+  /** Where a read lands the run's places: a glide's targets, set before `start`; null for the scene. */
+  into: { x: Float64Array; y: Float64Array } | null = null
   /** Whether the drawing's places come from the GPU while a run moves them (else from the window's copy). */
   get drawsPlaces(): boolean {
     return this.run !== null && this.copies
@@ -551,7 +551,7 @@ export class GpuLayout {
     this.map = layoutMap(this.scene.x, this.scene.y, run.nodes, this.maxSide())
     const index = new Int32Array(this.scene.count).fill(-1)
     for (let k = 0; k < run.nodes.length; k++) index[Number(run.nodes[k])] = k
-    this.copies = this.layer.layoutNodes(index)
+    this.copies = this.into === null && this.layer.layoutNodes(index)
     const version = this.version
     void this.simulation(this.map.side).then(sim => {
       if (sim === null || this.disposed || version !== this.version) return
@@ -957,14 +957,15 @@ export class GpuLayout {
     }
   }
 
-  /** Places read from the GPU into the scene, for the run's nodes. */
+  /** Places read from the GPU into the scene, or a glide's targets, for the run's nodes. */
   private land(out: Float32Array, run: LayoutRun): void {
     const { scale, side, cx, cy } = this.map
     const inv = 1 / scale
+    const to = this.into ?? this.scene
     for (let k = 0; k < run.nodes.length; k++) {
       const i = Number(run.nodes[k])
-      this.scene.x[i] = (Number(out[2 * k]) - side / 2) * inv + cx
-      this.scene.y[i] = (Number(out[2 * k + 1]) - side / 2) * inv + cy
+      to.x[i] = (Number(out[2 * k]) - side / 2) * inv + cx
+      to.y[i] = (Number(out[2 * k + 1]) - side / 2) * inv + cy
     }
     this.onPlaces?.()
   }
@@ -996,5 +997,4 @@ export class GpuLayout {
     this.gaps.push(gap)
     if (this.gaps.length > 180) this.gaps.shift()
   }
-
 }

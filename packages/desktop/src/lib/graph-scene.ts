@@ -40,6 +40,13 @@ export interface LineMark {
   name: number
 }
 
+/** Nodes and edges fading in, by index, and how far in they are, 0 to 1. */
+interface Entering {
+  nodes: Set<number>
+  edges: Set<number>
+  t: number
+}
+
 export interface GraphScene {
   // Nodes.
   count: number
@@ -110,6 +117,12 @@ export interface GraphScene {
   focusedNode: number
   /** The search's matches, or null while not searching. */
   matches: Set<number> | null
+  /**
+   * What a switch just showed, fading in (motion rule 4: entrances take
+   * `base`): the nodes and edges by index, and how far in they are, 0 to 1;
+   * null once in.
+   */
+  entering: Entering | null
   /** The tuning panel's values. */
   fadeZoom: number
   nodeSize: number
@@ -145,6 +158,7 @@ export function createScene(count: number, edgeCount: number, fadeZoom: number):
     stopAHi: new Uint16Array(edgeCount),
     stopBHi: new Uint16Array(edgeCount),
     dim: 0,
+    entering: null,
     raisedNodes: new Map(),
     raisedEdges: new Map(),
     litNode: -1,

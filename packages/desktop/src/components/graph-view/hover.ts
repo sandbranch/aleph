@@ -149,10 +149,40 @@ export function installHover(run: GraphRun): () => void {
     run.markLines()
   }
   run.applyHover = applyHover
+  // What a switch shows fades in over `base` (motion rule 4): its nodes,
+  // their edges and their labels, from where they stand, as the layout's
+  // glide carries them on. Under reduced motion `base` is `quick` (rule 7).
+  // Shown again while fading in, a node starts from nothing.
+  let enterTween: Tween | null = null
+  function enterShown(wasHidden: Uint8Array, wasEdgeHidden: Uint8Array) {
+    const nodes = new Set<number>()
+    for (let i = 0; i < n; i++) if (wasHidden[i] !== 0 && scene.hidden[i] === 0) nodes.add(i)
+    const edges = new Set<number>()
+    for (let e = 0; e < m; e++) if (wasEdgeHidden[e] !== 0 && scene.edgeHidden[e] === 0) edges.add(e)
+    if (nodes.size === 0 && edges.size === 0) return
+    scene.entering = { nodes, edges, t: 0 }
+    enterTween = { from: 0, to: 1, start: performance.now(), duration: run.paints.motionBase }
+    run.layer.visibilityChanged()
+    run.requestFrame()
+  }
+  run.enterShown = enterShown
+  function advanceEnter(now: number): boolean {
+    const entering = scene.entering
+    if (enterTween === null || entering === null) return false
+    if (now - enterTween.start >= enterTween.duration) {
+      scene.entering = null
+      enterTween = null
+      run.layer.visibilityChanged()
+      return false
+    }
+    entering.t = tweenValue(enterTween, now)
+    run.layer.enterChanged()
+    return true
+  }
   // Moves every fade on; true while any still runs. Once the veils are
   // gone, what rose and went out goes back under them.
   function advanceFades(now: number): boolean {
-    let running = false
+    let running = advanceEnter(now)
     if (dimTween !== null) {
       if (now - dimTween.start >= dimTween.duration) {
         scene.dim = dimTween.to

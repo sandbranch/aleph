@@ -1,5 +1,6 @@
 import type { D3DragEvent } from 'd3-drag'
 import { loosenedBy as dropLoosens } from '../../lib/graph-drop.js'
+import { setDown } from '../../lib/graph-glide.js'
 import { nodeAt } from '../../lib/graph-hit.js'
 import { LOCAL_MOST, nodeRadius } from '../../lib/graph-runs.js'
 import { placesSaved, SAVE_BATCH, type SavedAs } from '../../lib/graph-saves.js'
@@ -99,6 +100,8 @@ export function installDrag(run: GraphRun): () => void {
       if (!didMove) return
       scene.x[i] = wx
       scene.y[i] = wy
+      // A whole movement's glide holds it under the pointer as the rest glide on.
+      if (run.glide !== null) setDown(run.glide, i, wx, wy)
       layer.placesChanged()
       run.ticked = true
       run.requestFrame()
@@ -118,6 +121,7 @@ export function installDrag(run: GraphRun): () => void {
         run.applyHover(i)
         scene.x[i] = wx
         scene.y[i] = wy
+        if (run.glide !== null) setDown(run.glide, i, wx, wy)
         layer.placesChanged()
         // The dragged node is saved now; the rest save where they settle.
         savePlaces([i])

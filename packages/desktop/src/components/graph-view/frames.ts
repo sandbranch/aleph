@@ -154,10 +154,14 @@ export function installFrames(run: GraphRun): () => void {
     // Hidden, nothing is painted; the show paints what changed meanwhile.
     if (!run.alive || !shownRef.current) return
     // The layout's jobs this frame (lib/graph-layout.ts), and the last
-    // tick of a neighbourhood's settle.
+    // tick of a neighbourhood's settle or a finish's.
     let laying = false
     if (run.moving === 'whole' && !layout.held) laying = layout.frame(now)
     if (run.settleTick !== null) run.applySettleTick(now)
+    // A whole movement's glide (lib/graph-glide.ts) between its finish's ticks:
+    // to the run's latest read, through a drag's hold, and from the run's
+    // end to the finish's first tick.
+    else if (run.glide !== null) run.glideStep(now)
     if (run.ticked) {
       run.ticked = false
       // A run on the GPU hands the drawing its places itself, as a read

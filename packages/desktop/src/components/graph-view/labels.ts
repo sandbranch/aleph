@@ -270,8 +270,11 @@ export function installLabels(run: GraphRun): () => void {
   run.zoomOfNode = zoomOfNode
   applySwitchesRef.current = () => {
     const abandoned = run.abandonLevels()
+    const wasHidden = scene.hidden.slice()
+    const wasEdgeHidden = scene.edgeHidden.slice()
     applyVisibility()
     layer.visibilityChanged()
+    run.enterShown(wasHidden, wasEdgeHidden)
     placeLabels()
     // The rest of a first layout in levels, run whole under the new
     // switches: from the seed, a first layout's run, if the order hadn't

@@ -112,7 +112,10 @@ export function paintOverlay(
   const nodeAlpha = (i: number): number => (searching && !matches.has(i) ? SEARCH_NODE_ALPHA : 1)
   const isMarked = (i: number): boolean => (searching && matches.has(i)) || scene.focusedNode === i
   const markWidth = (i: number): number => (searching && matches.has(i) ? MATCH_WIDTH : FOCUS_WIDTH) * s
-  const labelAlphaOf = (i: number): number => labelOpacity(k, Number(scene.labelZoom[i]), scene.fadeZoom)
+  // A label fades in with the node a switch just showed (`scene.entering`).
+  const entering = scene.entering
+  const labelAlphaOf = (i: number): number =>
+    labelOpacity(k, Number(scene.labelZoom[i]), scene.fadeZoom) * (entering?.nodes.has(i) === true ? entering.t : 1)
   const onScreen = (i: number, sx: number, sy: number, sr: number, labelAlpha: number): boolean => {
     const halfW = Math.max(sr, (Number(scene.width[i]) * labelScale) / 2)
     const bottom = sy + sr + (labelAlpha > 0 ? (LABEL_GAP_EM + (scene.lines[i]?.length ?? 0) * LABEL_LINE_EM) * px : 0)

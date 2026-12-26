@@ -1,7 +1,9 @@
 // The drawing's whole-screen passes and its programs (lib/graph-gl.ts): the
 // veil and the groups' coverage, the kept picture, the layout's places copied
-// from cosmos.gl's texture, and a program's compile and its uniforms, each
-// looked up once.
+// from cosmos.gl's texture, a target cleared for the edges, whether two cameras
+// are one, and a program's compile and its uniforms, each looked up once.
+
+import type { GraphCamera } from './graph-scene.js'
 
 // A whole-screen triangle: a veil, or a group's coverage laid down in its colour.
 export const SCREEN_VS = `#version 300 es
@@ -81,6 +83,19 @@ void main() {
   vec4 p = texelFetch(uFrom, ivec2(j % uSide, j / uSide), 0);
   o = vec4(p.x * uMap.x + uMap.y, p.y * uMap.x + uMap.z, 0.0, 1.0);
 }`
+
+/** The bound target cleared to transparent, blending set to premultiplied alpha, `places` bound to unit 0. */
+export function clearForEdges(gl: WebGL2RenderingContext, places: WebGLTexture): void {
+  gl.clearColor(0, 0, 0, 0)
+  gl.clear(gl.COLOR_BUFFER_BIT)
+  gl.enable(gl.BLEND)
+  gl.blendEquation(gl.FUNC_ADD)
+  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
+  gl.activeTexture(gl.TEXTURE0)
+  gl.bindTexture(gl.TEXTURE_2D, places)
+}
+
+export const sameCamera = (a: GraphCamera, b: GraphCamera): boolean => a.k === b.k && a.x === b.x && a.y === b.y
 
 export interface Program {
   program: WebGLProgram

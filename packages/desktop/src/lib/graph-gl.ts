@@ -47,7 +47,7 @@ import {
 import type { ColorChannels, GraphPaints, Rgba } from './graph-paints.js'
 import { edgeOrder, type EdgeGroup } from './graph-edge-order.js'
 import { NO_PAINT, screenMeasures, type GraphCamera, type GraphScene, type GraphViewport } from './graph-scene.js'
-import { compile, LAYOUT_COPY_FS, PICTURE_FS, SCREEN_FS, SCREEN_VS, uniform, type Program } from './graph-gl-passes.js'
+import { clearForEdges, compile, sameCamera, LAYOUT_COPY_FS, PICTURE_FS, SCREEN_FS, SCREEN_VS, uniform, type Program } from './graph-gl-passes.js'
 
 /** The dim a veil gives what is under it: the edge veil's and the node veil's. */
 const EDGE_VEIL = 0.7
@@ -209,10 +209,12 @@ function edgeStrip(): Float32Array {
 const HIDDEN = 1
 const RAISED = 2
 const MATCH = 4
+const ENTER = 8 // shown by a switch a moment ago, fading in at `uEnter` (scene.entering)
 // An edge's: the kept picture keeps a raised edge, which the canvas above
 // draws again over the veil, so a hover doesn't draw the picture again.
 const EDGE_HIDDEN = 1
 const EDGE_RAISED = 2
+const EDGE_ENTER = 4
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -241,6 +243,7 @@ uniform float uWidth;
 uniform float uSearching;
 uniform uint uSkipMask;
 uniform vec2 uFade;
+uniform float uEnter;
 out vec4 vColA;
 out vec4 vColB;
 out float vAlong;
@@ -287,7 +290,7 @@ void main() {
   vLen = curve;
   vDashed = aDashed;
   vFade = fade;
-  vAlpha = (uSearching > 0.5 ? ${f(SEARCH_EDGE_ALPHA)} : aDashed != 0u ? ${f(DASHED_ALPHA)} : 1.0) * fade;
+  vAlpha = (uSearching > 0.5 ? ${f(SEARCH_EDGE_ALPHA)} : aDashed != 0u ? ${f(DASHED_ALPHA)} : 1.0) * fade * ((aSkip & ${EDGE_ENTER}u) != 0u ? uEnter : 1.0);
 }`
 
 const EDGE_FS = `#version 300 es
@@ -343,6 +346,7 @@ uniform int uFocused;
 uniform float uSearching;
 uniform float uS;
 uniform vec4 uAccent;
+uniform float uEnter;
 out vec2 vOff;
 out float vR;
 out float vW;
@@ -399,7 +403,7 @@ void main() {
   vW = w;
   vReach = reach;
   vCol = col;
-  vAlpha = searching && !match ? ${f(SEARCH_NODE_ALPHA)} : 1.0;
+  vAlpha = (searching && !match ? ${f(SEARCH_NODE_ALPHA)} : 1.0) * ((flags & ${ENTER}u) != 0u ? uEnter : 1.0);
   vRing = uMode == 0 ? 0 : 1;
   vPoint = uPoints;
 }`
@@ -425,19 +429,6 @@ void main() {
   float a = vCol.a * vAlpha * cover;
   o = vec4(vCol.rgb * a, a);
 }`
-
-/** The bound target cleared to transparent, blending set to premultiplied alpha, `places` bound to unit 0. */
-function clearForEdges(gl: WebGL2RenderingContext, places: WebGLTexture): void {
-  gl.clearColor(0, 0, 0, 0)
-  gl.clear(gl.COLOR_BUFFER_BIT)
-  gl.enable(gl.BLEND)
-  gl.blendEquation(gl.FUNC_ADD)
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_2D, places)
-}
-
-const sameCamera = (a: GraphCamera, b: GraphCamera): boolean => a.k === b.k && a.x === b.x && a.y === b.y
 
 const TEX_WIDTH = 2048
 // Per edge in the instance buffer: its ends (2 × u32), its two colours
@@ -862,6 +853,11 @@ export class GraphLayer {
     this.flagsDue = true
   }
 
+  /** What a switch showed has faded further in (`scene.entering`): the kept picture is drawn again. */
+  enterChanged(): void {
+    this.version++
+  }
+
   /** How many times the places the drawing reads have changed, for probes: the frames on which the nodes moved. */
   get placesDrawn(): number {
     return this.placesVersion
@@ -940,6 +936,8 @@ export class GraphLayer {
     for (const i of scene.raisedNodes.keys()) nodeFlags[i] = Number(nodeFlags[i]) | RAISED
     for (let e = 0; e < scene.edgeCount; e++) this.edgeSkip[Number(this.slotOfEdge[e])] = scene.edgeHidden[e] !== 0 ? EDGE_HIDDEN : 0
     for (const e of scene.raisedEdges.keys()) this.edgeSkip[Number(this.slotOfEdge[e])] = Number(this.edgeSkip[Number(this.slotOfEdge[e])]) | EDGE_RAISED
+    for (const i of scene.entering?.nodes ?? []) nodeFlags[i] = Number(nodeFlags[i]) | ENTER
+    for (const e of scene.entering?.edges ?? []) this.edgeSkip[Number(this.slotOfEdge[e])] = Number(this.edgeSkip[Number(this.slotOfEdge[e])]) | EDGE_ENTER
     this.flaggedNodes = new Set(scene.raisedNodes.keys())
     this.flaggedEdges = new Set(scene.raisedEdges.keys())
     this.matches = matches
@@ -1093,6 +1091,7 @@ export class GraphLayer {
     this.cameraUniforms(np, camera, view)
     gl.uniform1f(uniform(gl, np, 'uS'), m.s)
     gl.uniform1f(uniform(gl, np, 'uSearching'), searching ? 1 : 0)
+    gl.uniform1f(uniform(gl, np, 'uEnter'), this.scene.entering?.t ?? 1)
     gl.uniform1i(uniform(gl, np, 'uHovered'), scene.hoveredNode)
     gl.uniform1i(uniform(gl, np, 'uFocused'), scene.focusedNode)
     gl.uniform1f(uniform(gl, np, 'uPointMost'), pointMost)
@@ -1171,6 +1170,7 @@ export class GraphLayer {
     gl.uniform1f(uniform(gl, ep, 'uCoverOnly'), 0)
     gl.uniform1ui(uniform(gl, ep, 'uSkipMask'), skip)
     gl.uniform2f(uniform(gl, ep, 'uFade'), fade.start, fade.end)
+    gl.uniform1f(uniform(gl, ep, 'uEnter'), this.scene.entering?.t ?? 1)
   }
 
   /**
