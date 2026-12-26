@@ -22,7 +22,7 @@ import { app, Menu, shell, type MenuItemConstructorOptions } from 'electron'
 
 const isMac = IS_MAC
 
-/** The View menu's Writing Mode item, whose tick follows the window in front (`writing-mode.ts`). */
+/** The View menu's Writing Mode item, whose tick and grey follow the window in front (`writing-mode.ts`). */
 export const WRITING_MODE_ITEM = 'writing-mode'
 
 export interface MenuActions {
@@ -123,7 +123,7 @@ export function buildAppMenu(actions: MenuActions): void {
       { role: 'zoomOut' },
       { type: 'separator' },
       // No key here: the person gives it one in Settings › Shortcuts, which the
-      // window reads. The tick follows the window in front (`writing-mode.ts`).
+      // window reads. The tick and the grey follow the window in front (`writing-mode.ts`).
       { id: WRITING_MODE_ITEM, label: 'Writing Mode', type: 'checkbox', checked: false, click: () => { actions.writingMode() } },
       { role: 'togglefullscreen' },
     ],

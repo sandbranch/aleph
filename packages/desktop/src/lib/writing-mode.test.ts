@@ -8,9 +8,10 @@ const block = (blockId: string): AppView => ({ type: 'block', rootId: 'root', bl
 const here = { pastVersion: false, unread: false }
 
 describe('pageTakesWritingMode', () => {
-  it('takes the Notebook and no other section', () => {
+  it('takes the Notebook and Today, which the Calendar’s section shows, and no other section', () => {
     expect(pageTakesWritingMode(section('home'), null, here)).toBe(true)
-    for (const name of ['calendar', 'library', 'tags', 'properties', 'graph', 'map', 'trash'] as const) {
+    expect(pageTakesWritingMode(section('calendar'), null, here)).toBe(true)
+    for (const name of ['library', 'tags', 'properties', 'graph', 'map', 'trash'] as const) {
       expect(pageTakesWritingMode(section(name), null, here)).toBe(false)
     }
   })
@@ -20,7 +21,7 @@ describe('pageTakesWritingMode', () => {
     expect(pageTakesWritingMode(block('a'), { id: 'a', kind: 'search' }, here)).toBe(false)
   })
 
-  it('does not take the Calendar itself', () => {
+  it('does not take the list of years', () => {
     expect(pageTakesWritingMode(block(DAYS_BLOCK_ID), { id: DAYS_BLOCK_ID, kind: null }, here)).toBe(false)
   })
 

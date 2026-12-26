@@ -26,7 +26,7 @@ function inTextPlace(el: Element | null): boolean {
 /**
  * Writing mode's command (docs/plans/writing-mode.md, part 1): the palette's
  * entry and the key a person gives it in Settings (both through the action
- * registry), the View menu's item and its tick, leaving when the page is one
+ * registry), the View menu's item, its tick and its grey, leaving when the page is one
  * the mode doesn't take, Escape with no row in the edit, and the window's
  * buttons, hidden until the pointer reaches the top edge.
  */
@@ -73,16 +73,19 @@ export function useWritingModeCommand(): void {
     () =>
       onWritingModeMenu(() => {
         toggle.current()
-        tellWritingMode(latest.current.on)
+        tellWritingMode(latest.current.on, latest.current.on || latest.current.canEnter)
       }),
     [],
   )
   useEffect(() => {
-    tellWritingMode(on)
-    return () => {
-      tellWritingMode(false)
-    }
-  }, [on])
+    tellWritingMode(on, on || canEnter)
+  }, [on, canEnter])
+  useEffect(
+    () => () => {
+      tellWritingMode(false, false)
+    },
+    [],
+  )
 
   // Escape with no row in the edit. Escape in a row ends the edit, as everywhere
   // (the row calls preventDefault), so from the text it takes two presses. With

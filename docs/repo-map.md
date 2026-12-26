@@ -253,6 +253,7 @@ Showing 60 of 2284, most imported first.
 - `bridgeBump` (function) packages/desktop/src/services/data-version-bridge.ts, 11 files
 - `invoke` (function) packages/desktop/src/lib/ipc.ts, 11 files
 - `useSelectionContext` (function) packages/desktop/src/contexts/SelectionContext.tsx, 11 files
+- `useWritingMode` (function) packages/desktop/src/contexts/WritingModeContext.tsx, 11 files
 - `ContextMenu` (function) packages/desktop/src/components/ContextMenu.tsx, 10 files
 - `ExpansionDepthBoundary` (function) packages/desktop/src/contexts/ExpansionDepthContext.tsx, 10 files
 - `GraphShape` (interface) packages/desktop/src/lib/held-graph.ts, 10 files
@@ -265,4 +266,3 @@ Showing 60 of 2284, most imported first.
 - `GraphScene` (interface) packages/desktop/src/lib/graph-scene.ts, 9 files
 - `TagChip` (function) packages/desktop/src/components/TagChip.tsx, 9 files
 - `TagName` (function) packages/desktop/src/components/TagName.tsx, 9 files
-- `assetUrl` (function) packages/desktop/src/lib/render-links.ts, 9 files

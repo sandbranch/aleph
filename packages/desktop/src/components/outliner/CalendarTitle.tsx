@@ -12,6 +12,7 @@ import { CalendarDatePicker } from '../CalendarDatePicker.js'
 import { Icon } from '../Icon.js'
 import { PageViewButton } from '../PageViewButton.js'
 import { usePageViewOptions } from '../../contexts/PageViewOptions.js'
+import { useWritingMode } from '../../contexts/WritingModeContext.js'
 import { TodayMarker } from '../TodayMarker.js'
 import { WeekReviewButton } from '../WeekReviewButton.js'
 
@@ -110,9 +111,11 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
     titleText = 'Calendar'
   }
 
+  // Writing mode leaves the title its words alone, as a node's (docs/plans/writing-mode.md).
+  const writing = useWritingMode().on
   // Show navigation at every calendar level. Day view gets prev/next day
   // around the Today button; higher levels (root/year/month) just get Today.
-  const showNav = onNavigateToDate && calendarDepth >= 0 && calendarDepth <= 3
+  const showNav = !writing && onNavigateToDate && calendarDepth >= 0 && calendarDepth <= 3
 
   return (
     <div>
@@ -125,7 +128,7 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
           {titleText || '\u00a0'}
         </div>
         {isViewingToday && <TodayMarker />}
-        {isDay && <PageViewButton blockId={hoistedBlockId} view={hoistedBlock?.view} />}
+        {isDay && !writing && <PageViewButton blockId={hoistedBlockId} view={hoistedBlock?.view} />}
       </div>
       {hasMenu && (
         <BlockMenu

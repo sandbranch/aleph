@@ -92,7 +92,7 @@ declare global {
       onPasteAsClones(callback: () => void): () => void
       triggerPaste(): Promise<void>
       onWritingMode(callback: () => void): () => void
-      writingModeState(on: boolean): void
+      writingModeState(on: boolean, takes: boolean): void
       windowButtons(visible: boolean): void
       getOrgPath(): Promise<string>
       getWorkspaceStatus(): Promise<{ path: string | null; dir: string | null; status: string }>

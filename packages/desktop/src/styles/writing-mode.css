@@ -60,26 +60,33 @@
    drag runs, and while the hook has taken `data-writing-dim` off (a scroll by
    hand, no row with the caret). A dimmed row is still read and clicked. The
    title dims through its children: the wrapper's own opacity belongs to its
-   arrival (`HoistTitle` animates it inline). */
+   arrival (`HoistTitle` animates it inline). A day's title and a section's hold
+   no caret, and neither does a day of the continuous Calendar with no rows yet,
+   until its + is pressed. */
 body:not(.outliner-dnd-active)
   .app-layout[data-writing-mode][data-writing-dim]:not(:has(.outline-item-row.is-selected))
-  :is(.outline-item-row:not(:focus-within, [data-writing-caret]), .hoist-title-wrapper:not(:focus-within, [data-writing-caret]) > *) {
+  :is(
+    .outline-item-row:not(:focus-within, [data-writing-caret]),
+    .hoist-title-wrapper:not(:focus-within, [data-writing-caret]) > *,
+    .section-title-wrapper > *,
+    .day-stream-day.is-empty:not(:focus-within),
+    .day-stream-ahead,
+    .day-stream-pick:not(:focus-visible)
+  ) {
   opacity: var(--writing-dim);
 }
 
-/* How long a change of the dimming takes: `base` as it comes, lifts or goes,
-   `quick` as it passes from one row to the next (`data-writing-fade`). */
-.app-layout[data-writing-fade] :is(.outline-item-row, .hoist-title-wrapper > *) {
-  transition: opacity var(--motion-quick) var(--ease-out);
-}
-
-.app-layout[data-writing-fade='base'] :is(.outline-item-row, .hoist-title-wrapper > *) {
-  transition: opacity var(--motion-base) var(--ease-out);
+/* Every change of the dimming is a fade to be seen (backlog #2095): `slow`, as
+   it passes from one row to the next and as it comes, lifts or goes. The curve
+   starts slowly: `--ease-out` over `quick` made over half the change in the
+   first frame, which read as a jump. */
+.app-layout[data-writing-fade] :is(.outline-item-row, .hoist-title-wrapper > *, .section-title-wrapper > *, .day-stream-day.is-empty, .day-stream-ahead, .day-stream-pick) {
+  transition: opacity var(--motion-slow) var(--ease-in-out);
 }
 
 /* Reduced motion: all at once. */
 @media (prefers-reduced-motion: reduce) {
-  .app-layout[data-writing-fade] :is(.outline-item-row, .hoist-title-wrapper > *) {
+  .app-layout[data-writing-fade] :is(.outline-item-row, .hoist-title-wrapper > *, .section-title-wrapper > *, .day-stream-day.is-empty, .day-stream-ahead, .day-stream-pick) {
     transition: none;
   }
 }

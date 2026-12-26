@@ -218,8 +218,8 @@ const api = {
     return () => ipcRenderer.removeListener('aleph:writing-mode', listener)
   },
 
-  /** Tell the main process whether this window is in writing mode, for the menu's tick. */
-  writingModeState: (on: boolean): void => { ipcRenderer.send('aleph:writing-mode-state', on) },
+  /** Tell the main process whether this window is in writing mode, and whether its page takes it: the menu's tick and grey. */
+  writingModeState: (on: boolean, takes: boolean): void => { ipcRenderer.send('aleph:writing-mode-state', on, takes) },
 
   /** Show or hide the window's three buttons (the Mac's): writing mode hides them until the pointer reaches the top edge. */
   windowButtons: (visible: boolean): void => { ipcRenderer.send('aleph:window-buttons', visible) },
