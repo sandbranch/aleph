@@ -48,7 +48,7 @@ export interface GraphSwitches {
   showOptions: boolean
   showUntagged: boolean
   showDays: boolean
-  showLinks: boolean
+  showProperties: boolean
 }
 export const DEFAULT_SWITCHES: GraphSwitches = {
   panelOpen: true,
@@ -61,8 +61,8 @@ export const DEFAULT_SWITCHES: GraphSwitches = {
   showUntagged: true,
   // The calendar's days, on until you leave them out (your Inbox, 2026-10-28).
   showDays: true,
-  // The lines a link in the text or a placement draws, and no property does (docs/plans/graph-line-names.md).
-  showLinks: true,
+  // The lines the properties draw; those of links in the text always show (backlog #2093).
+  showProperties: true,
 }
 export const SWITCHES_KEY = 'graph-switches'
 export function loadSwitches(): GraphSwitches {

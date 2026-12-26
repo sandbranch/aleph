@@ -124,13 +124,16 @@ test('zoomed in, the lines on screen say their field with nothing hovered; zoome
   }
 })
 
-test('a property unticked and Show links off take their lines, move no node, and stay so after a relaunch', async () => {
+/** The card's row by its whole label. */
+const cardRow = (page: Page, label: string) =>
+  page.locator('.graph-control-row').filter({ has: page.locator('.graph-control-label', { hasText: new RegExp(`^${label}$`) }) })
+
+test('a property unticked takes its lines, moves no node, and stays so after a relaunch', async () => {
   const ws = await launchWith(ORG)
   try {
     let { page } = ws
     const hidden = (source: string, target: string) => expect.poll(async () => (await line(page, source, target)).hidden)
-    const properties = () => page.locator('.graph-control-row', { hasText: 'Properties' }).locator('.settings-row-value')
-    const links = () => page.locator('.graph-control-row', { hasText: 'Show links' }).locator('.switch')
+    const properties = () => cardRow(page, 'Properties').locator('.settings-row-value')
     await gotoSection(page, 'Graph')
     await waitForGraph(page)
     const before = await atRest(page)
@@ -147,10 +150,6 @@ test('a property unticked and Show links off take their lines, move no node, and
     await expect(properties()).toContainText('2 of 3')
     await page.keyboard.press('Escape')
     await expect(items).toHaveCount(0)
-
-    await links().click()
-    await hidden(PAINT, VERA).toBe(true)
-    await hidden(MOVE, VERA).toBe(false)
     expect(await worldPositions(page)).toEqual(before)
     // A highlight goes by the lines that show: Acme lights the move, not the painting.
     await pointAt(page, ACME)
@@ -161,10 +160,69 @@ test('a property unticked and Show links off take their lines, move no node, and
     await gotoSection(page, 'Graph')
     await waitForGraph(page)
     await hidden(PAINT, ACME).toBe(true)
-    await hidden(PAINT, VERA).toBe(true)
     await hidden(MOVE, ACME).toBe(false)
     await expect(properties()).toContainText('2 of 3')
-    await expect(links()).toHaveAttribute('aria-checked', 'false')
+  } finally {
+    await ws.close()
+  }
+})
+
+test('Show properties takes every property’s lines and the Properties row, keeps the links and the ticks, and stays off after a relaunch', async () => {
+  // The painting's text links to Acme too: that line is a link's as well as a property's.
+  const ws = await launchWith(ORG.replace('*** Paint the hall with', `*** Paint the hall of ${link(ACME, 'Acme')} with`))
+  try {
+    let { page } = ws
+    const hidden = (source: string, target: string) => expect.poll(async () => (await line(page, source, target)).hidden)
+    const value = () => cardRow(page, 'Properties').locator('.settings-row-value')
+    const toggle = () => cardRow(page, 'Show properties').locator('.switch')
+    await gotoSection(page, 'Graph')
+    // Show links kept off by an earlier version: links draw all the same.
+    await page.evaluate(() => {
+      localStorage.setItem('graph-switches', JSON.stringify({ showLinks: false }))
+    })
+    page = await ws.relaunch()
+    await gotoSection(page, 'Graph')
+    await waitForGraph(page)
+    await expect(cardRow(page, 'Show links')).toHaveCount(0)
+    await expect(toggle()).toHaveAttribute('aria-checked', 'true')
+    await hidden(PAINT, VERA).toBe(false)
+    await value().click()
+    await page.locator('.picker-popover .picker-item', { hasText: 'lead' }).click()
+    await hidden(MOVE, VERA).toBe(true)
+    await page.keyboard.press('Escape')
+    const before = await atRest(page)
+    await pointAt(page, ACME)
+    await zoomTo(page, 2)
+    await pointAt(page, ACME)
+    await named(page, PAINT, ACME).toBe('Jobs')
+
+    await toggle().click()
+    await expect(value()).toHaveCount(0)
+    await hidden(MOVE, ACME).toBe(true)
+    await hidden(MOVE, VERA).toBe(true)
+    await hidden(PAINT, VERA).toBe(false)
+    // The line that is a link's too stays, and says no property.
+    await hidden(PAINT, ACME).toBe(false)
+    await pointAt(page, ACME)
+    await expect.poll(async () => (await line(page, PAINT, ACME)).lit).toBe(true)
+    await expect.poll(async () => (await line(page, PAINT, ACME)).says).toBeNull()
+    expect(await worldPositions(page)).toEqual(before)
+
+    page = await ws.relaunch()
+    await gotoSection(page, 'Graph')
+    await waitForGraph(page)
+    await expect(toggle()).toHaveAttribute('aria-checked', 'false')
+    await expect(value()).toHaveCount(0)
+    await hidden(MOVE, ACME).toBe(true)
+
+    await toggle().click()
+    await expect(value()).toContainText('2 of 3')
+    await hidden(MOVE, ACME).toBe(false)
+    await hidden(MOVE, VERA).toBe(true)
+    await pointAt(page, ACME)
+    await zoomTo(page, 2)
+    await pointAt(page, ACME)
+    await named(page, PAINT, ACME).toBe('Jobs')
   } finally {
     await ws.close()
   }
@@ -176,7 +234,7 @@ test('the card’s Properties value reads on its label’s line, at its size, in
     const { page } = ws
     await gotoSection(page, 'Graph')
     await waitForGraph(page)
-    const row = page.locator('.graph-control-row', { hasText: 'Properties' })
+    const row = cardRow(page, 'Properties')
     const label = row.locator('.graph-control-label')
     const value = row.locator('.settings-row-value')
     await expect(value).toHaveCSS('font-size', await label.evaluate((el) => getComputedStyle(el).fontSize))

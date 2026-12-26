@@ -38,7 +38,7 @@ export function useGraphSettings({ sceneLocalRef, localWhyRef, pictureRef }: Gra
   const [showOptions, setShowOptions] = useState(() => persistedGraphState.showOptions)
   const [showUntagged, setShowUntagged] = useState(() => persistedGraphState.showUntagged)
   const [showDays, setShowDays] = useState(() => persistedGraphState.showDays)
-  const [showLinks, setShowLinks] = useState(() => persistedGraphState.showLinks)
+  const [showProperties, setShowProperties] = useState(() => persistedGraphState.showProperties)
   const [searchQuery, setSearchQuery] = useState(() => persistedGraphState.searchQuery)
   // The tuning sliders (lib/graph-tuning.ts). The
   // build effect reads the values through the ref and exposes the two
@@ -60,14 +60,14 @@ export function useGraphSettings({ sceneLocalRef, localWhyRef, pictureRef }: Gra
   // into localStorage for the next launch (module comment above). Camera
   // transform is mirrored from inside the d3-zoom handler in the build effect.
   useEffect(() => {
-    const switches: GraphSwitches = { panelOpen, showTags, showOptions, showUntagged, showDays, showLinks }
+    const switches: GraphSwitches = { panelOpen, showTags, showOptions, showUntagged, showDays, showProperties }
     Object.assign(persistedGraphState, switches)
     try {
       localStorage.setItem(SWITCHES_KEY, JSON.stringify(switches))
     } catch {
       // why: nowhere to keep them; the session still has them.
     }
-  }, [panelOpen, showTags, showOptions, showUntagged, showDays, showLinks])
+  }, [panelOpen, showTags, showOptions, showUntagged, showDays, showProperties])
   useEffect(() => {
     persistedGraphState.searchQuery = searchQuery
   }, [searchQuery])
@@ -100,8 +100,8 @@ export function useGraphSettings({ sceneLocalRef, localWhyRef, pictureRef }: Gra
     setShowUntagged,
     showDays,
     setShowDays,
-    showLinks,
-    setShowLinks,
+    showProperties,
+    setShowProperties,
     searchQuery,
     setSearchQuery,
     tuning,

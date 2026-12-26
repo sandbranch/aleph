@@ -27,7 +27,7 @@ function graph(lines: Map<number, GraphLine>) {
           l.fields.map((f) => f.id),
           l.linked,
           off,
-          filter.links,
+          filter.properties,
         ),
       )
       .map(([slot]) => slot)
@@ -68,7 +68,7 @@ const LINES = () =>
   ])
 
 describe('LineFilter', () => {
-  it('hides by the fields unticked and Show links, and reads nothing with nothing left out', async () => {
+  it('hides by the fields unticked and Show properties, never a link’s line, and reads nothing with nothing left out', async () => {
     const g = graph(LINES())
     g.filter.set(new Set(), true)
     g.store.changed([0])
@@ -79,7 +79,11 @@ describe('LineFilter', () => {
     expect(g.hidden()).toEqual([0])
     g.filter.set(new Set(['company']), false)
     await g.settle()
-    expect(g.hidden()).toEqual([0, 2, 3])
+    expect(g.hidden()).toEqual([0, 1])
+    // On again, the ticks are as they were.
+    g.filter.set(new Set(['company']), true)
+    await g.settle()
+    expect(g.hidden()).toEqual([0])
     g.filter.set(new Set(), true)
     expect(g.hidden()).toEqual([])
   })

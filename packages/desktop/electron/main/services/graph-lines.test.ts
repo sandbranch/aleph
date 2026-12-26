@@ -153,7 +153,7 @@ describe('the lines asked', () => {
 describe('the lines whole', () => {
   it('count each field’s lines, by name', () => {
     settleGraph(db)
-    expect(readLinesWhole(db, { fields: [], links: true })).toEqual({
+    expect(readLinesWhole(db, { fields: [], properties: true })).toEqual({
       fields: [
         { id: CLIENT, name: 'client', count: 1 },
         { id: COMPANY, name: 'company', count: 2 },
@@ -166,29 +166,35 @@ describe('the lines whole', () => {
     })
   })
 
-  it('hide a line once every field on it is off, and a link in text with Show links', () => {
-    const hidden = (fields: string[], links: boolean) => readLinesWhole(db, { fields, links }).hidden
+  it('hide a line once every field on it is off, every field’s with Show properties off, and never one a link in text joins', () => {
+    const hidden = (fields: string[], properties: boolean) => readLinesWhole(db, { fields, properties }).hidden
     const move = present(slotOf(MOVE, ACME))
     const paint = present(slotOf(PAINT, ACME))
     const note = present(slotOf(NOTE, ACME))
     expect(hidden([COMPANY], true)).toEqual([])
     expect(hidden([COMPANY, CLIENT], true)).toEqual([move])
-    expect(hidden([], false)).toEqual([note])
-    expect(hidden([COMPANY], false)).toEqual([paint, note].sort((a, b) => a - b))
+    const off = hidden([], false)
+    expect(off).toContain(move)
+    expect(off).not.toContain(paint)
+    expect(off).not.toContain(note)
+    // Five lines hold a field, and one of them a link too.
+    expect(off).toHaveLength(4)
+    expect(hidden([COMPANY], false)).toEqual(off)
   })
 
   it('say which of the filter’s fields are gone for good, one in the trash not among them', () => {
     trashBlock(ctx, CONTACT)
-    expect(readLinesWhole(db, { fields: [CONTACT, id(99), 'key:nowhere'], links: true }).gone).toEqual([id(99), 'key:nowhere'])
+    expect(readLinesWhole(db, { fields: [CONTACT, id(99), 'key:nowhere'], properties: true }).gone).toEqual([id(99), 'key:nowhere'])
   })
 
   it('read the same on the search thread', async () => {
     process.env['ALEPH_TSX_WORKER_ENTRY'] = resolve(import.meta.dirname, '../search-worker.ts')
     const runs = startSearchRuns({ workerPath: resolve(import.meta.dirname, '../../../test-support/tsx-worker.mjs'), indexPath: join(dir, DB_FILENAME) })
     try {
-      const filter = { fields: [COMPANY], links: false }
+      const filter = { fields: [COMPANY], properties: false }
       const whole = await runs.graphLines(filter)
-      expect(whole?.hidden).toHaveLength(2)
+      expect(whole?.hidden).toEqual(readLinesWhole(db, filter).hidden)
+      expect(whole?.hidden).not.toEqual([])
       expect(await graphLinesWhole(ctx, filter)).toEqual(whole)
       expect(await graphLinesWhole({ ...ctx, graphLines: () => Promise.resolve(whole) }, filter)).toBe(whole)
     } finally {
@@ -204,11 +210,12 @@ describe('lineHidden', () => {
     [['a', 'b'], false, true, true],
     [['a', 'c'], false, true, false],
     [['a'], true, true, false],
-    [['a'], true, false, true],
+    [['a'], true, false, false],
+    [['c'], false, false, true],
     [['c'], true, false, false],
-    [[], true, false, true],
+    [[], true, false, false],
     [[], true, true, false],
-  ])('fields %j, linked %j, Show links %j: hidden %j', (fields, linked, links, hidden) => {
-    expect(lineHidden(fields, linked, off, links)).toBe(hidden)
+  ])('fields %j, linked %j, Show properties %j: hidden %j', (fields, linked, properties, hidden) => {
+    expect(lineHidden(fields, linked, off, properties)).toBe(hidden)
   })
 })

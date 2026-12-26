@@ -135,7 +135,7 @@ interface RunScene {
   readonly mutedEdge: Uint8Array
   readonly optionEdge: Uint8Array
   readonly dayEdge: Uint8Array
-  /** 1 for a line the card leaves out: a property unticked, or Show links off. */
+  /** 1 for a line the card leaves out: a property unticked, or Show properties off. */
   readonly lineOff: Uint8Array
   /** The view's size, read live: the window may have been resized since the build. */
   readonly viewSize: () => { w: number; h: number }

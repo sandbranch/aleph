@@ -145,9 +145,9 @@ export function GraphView({ focusBlockId = null, shown = true }: GraphViewProps 
   const localGraph = useLocalGraph({ names, data, sceneLocalRef, localWhyRef, pictureRef, selectionRef, returnToRef })
   const { localOn, localFocus, setLocalFocus, localDepth, localOnRef, focusOn, focusOnSlotRef } = localGraph
   useGraphSettingsApplied({ settings, applySwitchesRef })
-  // The lines the card leaves out: a property unticked, or Show links off.
+  // The lines the card leaves out: a property unticked, or every one with Show properties off.
   // The scene hides them where it stands, no node moved.
-  const lineFilter = useGraphLineFilter({ lines, showLinks: settings.showLinks, sceneLocalRef, localWhyRef, pictureRef })
+  const lineFilter = useGraphLineFilter({ lines, showProperties: settings.showProperties, sceneLocalRef, localWhyRef, pictureRef })
   const { linesRef } = lineFilter
 
   // A whole layout under way, for the badge: how far it has come in percent,

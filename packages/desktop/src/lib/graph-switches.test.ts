@@ -138,6 +138,14 @@ describe('loadSwitches', () => {
     expect(loadSwitches()).toEqual({ ...DEFAULT_SWITCHES, showTags: true, panelOpen: false })
   })
 
+  it('ignores Show links kept off by an earlier version, and keeps Show properties off', () => {
+    localStorage.setItem(SWITCHES_KEY, JSON.stringify({ showLinks: false }))
+    expect(loadSwitches()).toEqual(DEFAULT_SWITCHES)
+    expect(DEFAULT_SWITCHES.showProperties).toBe(true)
+    localStorage.setItem(SWITCHES_KEY, JSON.stringify({ showProperties: false }))
+    expect(loadSwitches().showProperties).toBe(false)
+  })
+
   it('hands out a copy, so a change leaves the defaults alone', () => {
     const switches = loadSwitches()
     switches.showTags = !DEFAULT_SWITCHES.showTags

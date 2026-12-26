@@ -39,6 +39,8 @@ export interface LineMark {
   /** The fades, 0 to 1: the arrowhead's since its line was read, the name's as it finds room and loses it. */
   head: number
   name: number
+  /** On its way out while its line stays: Show properties went off on a line a link joins too. */
+  leaving?: boolean
 }
 
 export interface GraphScene {

@@ -114,10 +114,10 @@ export interface GraphLines {
   lines: Array<GraphLine | null>
 }
 
-/** What the Graph's card leaves out of the lines: the fields unticked, by id, and the links in text with Show links off. */
+/** What the Graph's card leaves out of the lines: the fields unticked, by id, and every field's with Show properties off. */
 export interface GraphLineFilter {
   fields: string[]
-  links: boolean
+  properties: boolean
 }
 
 /** The lines read whole: each field that draws one with how many, by name, the edge slots `GraphLineFilter` hides, ascending, and which of the filter's fields are gone for good. */
@@ -131,12 +131,13 @@ export interface GraphLinesWhole {
 export const GRAPH_LINES_MOST = 2_000
 
 /**
- * Whether the card's filter hides a line: every field on it is unticked, and
- * no link in text shows it, with Show links off or none joining the pair.
+ * Whether the card's filter hides a line: no link in text joins the pair,
+ * since links always show, and every field on it is unticked, or Show
+ * properties is off.
  */
-export function lineHidden(fields: readonly string[], linked: boolean, off: ReadonlySet<string>, links: boolean): boolean {
-  if (linked && links) return false
-  return fields.every((id) => off.has(id))
+export function lineHidden(fields: readonly string[], linked: boolean, off: ReadonlySet<string>, properties: boolean): boolean {
+  if (linked) return false
+  return !properties || fields.every((id) => off.has(id))
 }
 
 /**

@@ -117,7 +117,7 @@ export function readLinesWhole(db: Database, filter: GraphLineFilter): GraphLine
       fields.push(field)
       counts.set(field, (counts.get(field) ?? 0) + 1)
     }
-    if (lineHidden(fields, by.has(null), off, filter.links)) hidden.push(slot)
+    if (lineHidden(fields, by.has(null), off, filter.properties)) hidden.push(slot)
   }
   const names = fieldNames(db, counts.keys())
   const fields = [...counts].map(([id, count]) => ({ id, name: names.get(id) ?? '', count }))

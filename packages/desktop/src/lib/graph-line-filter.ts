@@ -1,6 +1,6 @@
 // Which lines the Graph's card leaves out (docs/plans/graph-line-names.md):
-// a property unticked, and Show links off. A line hides when every field on it
-// is unticked and no link in text shows it (`lineHidden`). The lines hidden
+// a property unticked, and every one with Show properties off. A line a link in
+// text joins too always shows (`lineHidden`). The lines hidden
 // are read whole when the filter changes, off the main process's thread, and
 // kept with the graph after that: a change set's lines are read again, by
 // slot, and each hides or shows by the same rule. With nothing left out,
@@ -13,7 +13,7 @@ const NONE: ReadonlySet<number> = new Set()
 
 export class LineFilter {
   private off: ReadonlySet<string> = new Set()
-  private links = true
+  private properties = true
   private held: ReadonlySet<number> = NONE
   /** Each whole read's number: only the last asked lands. */
   private asked = 0
@@ -31,7 +31,7 @@ export class LineFilter {
   ) {}
 
   private get active(): boolean {
-    return this.off.size > 0 || !this.links
+    return this.off.size > 0 || !this.properties
   }
 
   /** Watches the graph's changes until the answer is called. */
@@ -44,10 +44,10 @@ export class LineFilter {
     })
   }
 
-  /** The fields unticked, and whether links in text show. */
-  set(off: ReadonlySet<string>, links: boolean): void {
+  /** The fields unticked, and whether any field's lines show. */
+  set(off: ReadonlySet<string>, properties: boolean): void {
     this.off = off
-    this.links = links
+    this.properties = properties
     if (this.active) {
       void this.read()
       return
@@ -63,7 +63,7 @@ export class LineFilter {
     this.reading = true
     this.meanwhile.clear()
     try {
-      const answer = await this.whole({ fields: [...this.off], links: this.links })
+      const answer = await this.whole({ fields: [...this.off], properties: this.properties })
       if (asked !== this.asked) return null
       this.reading = false
       this.land(answer.hidden.length === 0 ? NONE : new Set(answer.hidden))
@@ -91,7 +91,7 @@ export class LineFilter {
           line.fields.map((f) => f.id),
           line.linked,
           this.off,
-          this.links,
+          this.properties,
         )
       if (hidden) next.add(slot)
       else next.delete(slot)

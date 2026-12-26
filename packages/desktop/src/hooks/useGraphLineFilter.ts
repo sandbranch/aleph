@@ -9,7 +9,7 @@ import { workspaceService } from '../services/workspace-service.js'
 
 interface GraphLineFilterArgs {
   lines: GraphLines
-  showLinks: boolean
+  showProperties: boolean
   sceneLocalRef: MutableRefObject<boolean>
   localWhyRef: MutableRefObject<LocalWhy>
   pictureRef: MutableRefObject<'quick' | 'slow' | null>
@@ -20,23 +20,26 @@ const EMPTY: ReadonlySet<number> = new Set()
 /** The lines left out as the scene reads them, and what applies a change of them to it (`graph-view/line-marks.ts`). */
 export interface LinesLeftOut {
   hidden: ReadonlySet<number>
+  /** Show properties: off, a line a link joins too stays and says no property. */
+  properties: boolean
   apply: (() => void) | null
 }
 
 /**
  * The lines the Graph's card leaves out (docs/plans/graph-line-names.md): the
- * properties unticked, kept for the workspace on this computer, and Show
- * links. `hidden` holds their edge slots. The map stays where it is as lines
+ * properties unticked, kept for the workspace on this computer, and all of them
+ * with Show properties off, the ticks kept. `hidden` holds their edge slots. The map stays where it is as lines
  * go and come; a local graph, which walks the lines that show, settles again.
  */
-export function useGraphLineFilter({ lines, showLinks, sceneLocalRef, localWhyRef, pictureRef }: GraphLineFilterArgs) {
+export function useGraphLineFilter({ lines, showProperties, sceneLocalRef, localWhyRef, pictureRef }: GraphLineFilterArgs) {
   const [off, setOff] = useState<ReadonlySet<string>>(() => new Set())
   const [hidden, setHidden] = useState(EMPTY)
-  const linesRef = useRef<LinesLeftOut>({ hidden, apply: null })
+  const linesRef = useRef<LinesLeftOut>({ hidden, properties: showProperties, apply: null })
   linesRef.current.hidden = hidden
+  linesRef.current.properties = showProperties
   useEffect(() => {
     linesRef.current.apply?.()
-  }, [hidden])
+  }, [hidden, showProperties])
   const [fields, setFields] = useState<GraphLinesWhole['fields'] | null>(null)
   const workspaceRef = useRef<string | null>(null)
   // The person's own change under way, not a write's: a local graph settles again for it.
@@ -72,8 +75,8 @@ export function useGraphLineFilter({ lines, showLinks, sceneLocalRef, localWhyRe
   )
   useEffect(() => filter.watch(), [filter])
   useEffect(() => {
-    filter.set(off, showLinks)
-  }, [filter, off, showLinks])
+    filter.set(off, showProperties)
+  }, [filter, off, showProperties])
 
   useEffect(() => {
     let current = true
@@ -99,13 +102,13 @@ export function useGraphLineFilter({ lines, showLinks, sceneLocalRef, localWhyRe
     if (!next.delete(id)) next.add(id)
     change(next)
   }
-  /** Show links flipped on the card. */
-  const linksFlipped = () => {
+  /** Show properties flipped on the card. */
+  const propertiesFlipped = () => {
     flippedRef.current = true
   }
   /** The properties that draw a line now, with how many each. */
   const readFields = async () => (await filter.read())?.fields ?? []
-  return { off, hidden, linesRef, fields, toggleField, linksFlipped, readFields }
+  return { off, hidden, linesRef, fields, toggleField, propertiesFlipped, readFields }
 }
 
 export type GraphLineFilterState = ReturnType<typeof useGraphLineFilter>

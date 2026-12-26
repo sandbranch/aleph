@@ -34,10 +34,12 @@ export function installLineMarks(run: GraphRun): () => void {
     const line = lines.line(Number(shape.edgeSlots[e]))
     // Read again meanwhile: what it said stands till the answer lands.
     if (line === undefined) return was
+    // With Show properties off, a line a link joins too stays, as a link's: what it said fades.
+    if (line.linked && !run.linesRef.current.properties) return was !== undefined && was.head > 0 ? { ...was, leaving: true } : undefined
     const own = lineName(line, false)
     if (own === '') return undefined
     const other = lineName(line, true)
-    if (was?.own === own && was.other === other) return was
+    if (was?.own === own && was.other === other && was.leaving !== true) return was
     return { own, ownWidth: widthOf(run, own), other, otherWidth: widthOf(run, other), room: false, head: was?.head ?? 0, name: was?.name ?? 0 }
   }
 
@@ -92,15 +94,7 @@ export function installLineMarks(run: GraphRun): () => void {
     return moveFades(scene, step)
   }
 
-  // The lines the card leaves out changed: they fade where they are, no node moved, and a highlight goes by the lines that show.
-  let applied = run.linesRef.current.hidden
-  run.linesRef.current.apply = () => {
-    if (applied === run.linesRef.current.hidden) return
-    applied = run.linesRef.current.hidden
-    run.showSwitched()
-    markLines(true)
-    if (scene.raisedNodes.get(scene.litNode)?.lit === true) run.applyHover(scene.litNode)
-  }
+  followLeftOut(run)
 
   run.forgetMarks = () => {
     scene.lineMarks.clear()
@@ -113,6 +107,25 @@ export function installLineMarks(run: GraphRun): () => void {
   return () => {
     offForget()
     run.linesRef.current.apply = null
+  }
+}
+
+/**
+ * The lines the card leaves out changed: they fade where they are, no node
+ * moved, and a highlight goes by the lines that show. Show properties alone
+ * changes what a line says, before the lines it hides are read.
+ */
+function followLeftOut(run: GraphRun): void {
+  const { scene, linesRef } = run
+  let applied = { ...linesRef.current }
+  linesRef.current.apply = () => {
+    const { hidden, properties } = linesRef.current
+    if (applied.hidden === hidden && applied.properties === properties) return
+    const same = applied.hidden === hidden
+    applied = { ...linesRef.current }
+    if (!same) run.showSwitched()
+    run.markLines(true)
+    if (!same && scene.raisedNodes.get(scene.litNode)?.lit === true) run.applyHover(scene.litNode)
   }
 }
 
@@ -129,11 +142,12 @@ function moveFades(scene: GraphScene, step: number): boolean {
     const lifting = scene.raisedEdges.get(e)
     const whole = lifting !== undefined && lifting.t < 0.5
     const up = (t: number) => (whole ? 1 : Math.min(1, t + step))
-    const head = up(mark.head)
-    const name = mark.room ? up(mark.name) : Math.max(0, mark.name - step)
+    const head = mark.leaving === true ? Math.max(0, mark.head - step) : up(mark.head)
+    const name = mark.room && mark.leaving !== true ? up(mark.name) : Math.max(0, mark.name - step)
     if (head !== mark.head || name !== mark.name) running = true
     mark.head = head
     mark.name = name
+    if (mark.leaving === true && head === 0 && name === 0) scene.lineMarks.delete(e)
   }
   return running
 }

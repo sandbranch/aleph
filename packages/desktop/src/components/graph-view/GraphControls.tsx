@@ -159,10 +159,29 @@ function GraphSwitchRows({ settings }: { settings: GraphSettings }) {
   )
 }
 
-/** Show links, and the properties whose lines show: neither moves a node, so nothing reflows. */
+/** Show properties, and while it's on, which of them show their lines: neither moves a node, so nothing reflows. */
 function GraphLineRows({ settings, lineFilter }: { settings: GraphSettings; lineFilter: GraphLineFilterState }) {
-  const { showLinks, setShowLinks } = settings
-  const { off, fields, toggleField, linksFlipped, readFields } = lineFilter
+  const { showProperties, setShowProperties } = settings
+  return (
+    <>
+      <label className="graph-control-row">
+        <span className="graph-control-label">Show properties</span>
+        <Switch
+          checked={showProperties}
+          onChange={(on) => {
+            lineFilter.propertiesFlipped()
+            setShowProperties(on)
+          }}
+        />
+      </label>
+      {showProperties && <GraphPropertiesRow lineFilter={lineFilter} />}
+    </>
+  )
+}
+
+/** The properties whose lines show, and their picker. */
+function GraphPropertiesRow({ lineFilter }: { lineFilter: GraphLineFilterState }) {
+  const { off, fields, toggleField, readFields } = lineFilter
   // Set while the picker is open.
   const [row, setRow] = useState<HTMLButtonElement | null>(null)
   const ticked = fields === null ? 0 : fields.filter((f) => !off.has(f.id)).length
@@ -184,16 +203,6 @@ function GraphLineRows({ settings, lineFilter }: { settings: GraphSettings; line
     )
   return (
     <>
-      <label className="graph-control-row">
-        <span className="graph-control-label">Show links</span>
-        <Switch
-          checked={showLinks}
-          onChange={(on) => {
-            linksFlipped()
-            setShowLinks(on)
-          }}
-        />
-      </label>
       <div className="graph-control-row graph-control-row--still">
         <span className="graph-control-label">Properties</span>
         <button
