@@ -4,6 +4,7 @@ import { CalendarDatePicker } from './CalendarDatePicker.js'
 import { Icon } from './Icon.js'
 import type { DayStreamHandle } from './DayStream.js'
 import { Button } from './buttons/Button.js'
+import { WeekReviewButton } from './WeekReviewButton.js'
 import { nowDate } from '@aleph/shared/clock'
 
 // The continuous calendar's day controls (VZ2, docs/plans/virtualization.md),
@@ -65,6 +66,7 @@ export function DayControls({ stream }: { stream: RefObject<DayStreamHandle | nu
       >
         <Icon name="calendar_ltr" size={16} />
       </Button>
+      <WeekReviewButton day={() => stream.current?.current() ?? null} />
       {pickerAnchor && (
         <CalendarDatePicker
           anchorRect={pickerAnchor}

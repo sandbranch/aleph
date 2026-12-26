@@ -22,9 +22,9 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
-import { generateKeyBetween, present, type EntriesWindowRead } from '@aleph/shared'
+import { FAVORITES_BLOCK_ID, generateKeyBetween, present, type EntriesWindowRead } from '@aleph/shared'
 import { SCENARIOS } from '../../../test-support/scenarios.js'
-import { DIRECTOR, FILM, HOME, PERSON, SOURCE, STATUS, TODO, WRITE, seeded, walkOps } from '../../../test-support/writer-workspace.js'
+import { DIRECTOR, FILM, HOME, PERSON, SOURCE, STATUS, TODO, WRITE, seeded, valueBlockOf, walkOps } from '../../../test-support/writer-workspace.js'
 import { throughLine, throughLineAt } from '../../../test-support/through-line.js'
 import { flatBetween } from '../../../test-support/counted.js'
 import { NAMED, namedSource } from '../../../test-support/named-node.js'
@@ -42,6 +42,7 @@ import { fieldGroups, namedSections, readHolders } from './holders.js'
 import { HolderKeeper, holderColumns, type HolderColumns } from './holders-kept.js'
 import { settleLabels } from './labels.js'
 import { getBlockReferences, getInverseRelations } from './references.js'
+import { createPlacement, removePlacement } from './placement-edits.js'
 import { positionAfterLast } from './positions.js'
 import { fieldRowId } from './tag-fields.js'
 import { setTagFieldSetting } from './tag-field-settings.js'
@@ -89,7 +90,8 @@ function session(late = false, on: Database = db) {
     if (body === null) return
     holders.take(ctx, body, body.followers ?? [])
   }
-  return { ctx, whole, holders, step, builds: () => builds }
+  const drain = () => present(changes.drain())
+  return { ctx, whole, holders, step, drain, builds: () => builds }
 }
 
 /** Every node a value names, or a value block mentions, now. */
@@ -374,6 +376,51 @@ describe('a kept list in the large and the concurrent', () => {
     expect(await s.holders.ready(s.ctx, TODO)).toBe(true)
     expect(s.holders.keptOf(TODO)).toEqual(readHolders(s.whole, TODO))
   })
+
+  /**
+   * A film's director mentioning Todo beside other words, Todo named by as
+   * many values as the app keeps a list from, and a keeper with that bound.
+   */
+  async function mentionedByAValue(write: (ctx: Ctx, director: string) => void = () => {}) {
+    const s = session()
+    const director = valueBlockOf(db, FILM)
+    updateBlock(s.ctx, director, `Directed by [[id:${TODO}][Todo]]`, null)
+    holdTodo(s.ctx, 500)
+    write(s.ctx, director)
+    s.step()
+    const holders = new HolderKeeper()
+    const ctx: Ctx = { ...s.whole, holders }
+    const taken = async () => {
+      const body = s.drain()
+      holders.take(ctx, body, body.followers ?? [])
+      expect(await holders.ready(ctx, TODO)).toBe(true)
+      expect(holders.keptOf(TODO)).toEqual(readHolders(s.whole, TODO))
+    }
+    const listsFilm = () => holders.keptOf(TODO)?.some((e) => e.holder === FILM)
+    expect(await holders.ready(ctx, TODO)).toBe(true)
+    return { ctx, director, taken, listsFilm }
+  }
+
+  it('a value’s node that takes its first place takes its holder off the list (#1959)', async () => {
+    const r = await mentionedByAValue()
+    expect(r.listsFilm()).toBe(true)
+    // No write in the value first: placing it is all the change set carries.
+    createPlacement(r.ctx, r.director, HOME, positionAfterLast(db, HOME))
+    await r.taken()
+    expect(r.listsFilm()).toBe(false)
+  }, 60_000)
+
+  // A pin: a place taken off again leaves the node with none, where a row under Home leaves it filed in the Library.
+  it('a value’s node unpinned brings its holder back to the list (#1959)', async () => {
+    let pin = ''
+    const r = await mentionedByAValue((ctx, director) => {
+      pin = createPlacement(ctx, director, FAVORITES_BLOCK_ID, positionAfterLast(db, FAVORITES_BLOCK_ID)).id
+    })
+    expect(r.listsFilm()).toBe(false)
+    removePlacement(r.ctx, pin)
+    await r.taken()
+    expect(r.listsFilm()).toBe(true)
+  }, 60_000)
 
   it('more than 16 holders coming in one write are merged in, and as many leaving are taken out in one pass', async () => {
     const s = session()

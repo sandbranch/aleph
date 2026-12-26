@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
 import { pressKeys, type PaletteAction } from '../lib/actions.js'
 import { readActions, useProvideActions } from '../lib/action-registry.js'
-import { catalogAction } from '../lib/action-catalog.js'
-import { currentOverrides, eventMatches, isRecordingKeys, loadKeymap } from '../lib/keymap.js'
+import { currentOverrides, defaultKeys, eventMatches, isRecordingKeys, loadKeymap } from '../lib/keymap.js'
 import { formattingEditor, hasTextSelection, runTextCommand, takesLinks, type TextCommand } from '../lib/text-commands.js'
 import { collapseAll, collapseOthers } from '../lib/collapse-all.js'
 
@@ -37,7 +36,7 @@ export function useCustomShortcuts(): void {
         return
       }
       for (const id of ids) {
-        const given = catalogAction(id)?.keys
+        const given = defaultKeys(id)
         if (given === undefined || id === 'app.palette' || !eventMatches(given, e)) continue
         e.preventDefault()
         e.stopImmediatePropagation()

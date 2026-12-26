@@ -275,8 +275,7 @@ function ValuesField({
     <div
       className="property-field-values"
       ref={valuesRef}
-      // The field's address, for a value dropped onto it (useOutlinerDnD).
-      data-field-id={property.id}
+      // The field's block and definition, which the e2e specs find it by.
       data-field-block-id={property.blockId}
       data-field-property-id={property.propertyId ?? undefined}
     >

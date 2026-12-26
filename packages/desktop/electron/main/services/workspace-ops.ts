@@ -42,14 +42,15 @@ type Db = Ctx['db']
 export function resolveRef(db: Db, ref: string, named: Map<string, string>, aliases: Readonly<Record<string, string>> = {}): string {
   if (ref.startsWith('$')) {
     const id = named.get(ref.slice(1))
-    if (id === undefined) throw new Error(`no row named ${ref} earlier in the batch`)
+    if (id === undefined) throw new Error(`no node named ${ref} earlier in the batch`)
     return id
   }
   const list = aliases[ref]
   if (list !== undefined) return list
-  if (ref.length < 8) throw new Error(`“${ref}” is too short for an id`)
+  if (ref.length < 8) throw new Error(`“${ref}” is too short for an id: give 8 characters or more.`)
   const ids = db.prepare('SELECT id FROM blocks WHERE id LIKE ?').pluck().all(`${ref}%`) as string[]
-  if (ids.length !== 1) throw new Error(`${ids.length === 0 ? 'no row' : 'more than one row'} with an id starting ${ref}`)
+  if (ids.length === 0) throw new Error(`no node has an id starting “${ref}”.`)
+  if (ids.length > 1) throw new Error(`more than one node has an id starting “${ref}”: give more of it.`)
   return present(ids[0])
 }
 
@@ -88,7 +89,7 @@ function localTime(when: string): number {
 
 export function definitionNamed(ctx: Ctx, field: string) {
   const def = getPropertyDefinitions(ctx).find((d) => d.name === field)
-  if (def === undefined) throw new Error(`no field named “${field}”`)
+  if (def === undefined) throw new Error(`no property named “${field}”`)
   return def
 }
 
@@ -134,7 +135,7 @@ export function addFieldValue(ctx: Ctx, blockId: string, field: string, given: F
           .prepare('SELECT b.id FROM placements p JOIN blocks b ON b.id = p.block_id WHERE p.parent_id = ? AND b.content = ?')
           .pluck()
           .get(container, value) as string | undefined) ?? null)
-    if (ref === null) throw new Error(`“${value}” is none of ${field}'s options`)
+    if (ref === null) throw new Error(`“${value}” is none of ${field}’s options`)
   } else {
     // Text, or a Date's: its own block, as the field's editor makes it, so a window showing the field draws it.
     if (!def.multi) clearField(ctx, blockId, def.id)
@@ -198,12 +199,12 @@ function applyDefine(run: OpRun, op: OpOf<'define'>): string {
   const { ctx } = run
   // What a new field in a tag's Fields makes: its definition under
   // Properties, its Options when its values are fixed, and the binding.
-  if (getPropertyDefinitions(ctx).some((d) => d.name === op.field)) throw new Error(`a field named “${op.field}” exists already`)
+  if (getPropertyDefinitions(ctx).some((d) => d.name === op.field)) throw new Error(`a property named “${op.field}” exists already`)
   const def = newProperty(ctx, op.field, op.type ?? 'free', op.multi ?? false).id
   if (op.options !== undefined) {
     updatePropertyDefinition(ctx, def, { valuesMode: 'fixed' })
     const container = getOptionsContainer(ctx, def)
-    if (container === null) throw new Error(`a ${op.type ?? 'free'} field takes no options`)
+    if (container === null) throw new Error(`a ${op.type ?? 'free'} property takes no options`)
     for (const name of op.options) createBlock(ctx, name, null, container, positionAfterLast(ctx.db, container))
   }
   if (op.tag === undefined) return `defined ${op.field}: ${def}`

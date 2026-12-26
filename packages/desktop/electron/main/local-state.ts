@@ -7,7 +7,7 @@ import Sqlite from 'better-sqlite3'
 import type { Database } from 'better-sqlite3'
 import { existsSync, renameSync } from 'node:fs'
 import { join } from 'node:path'
-import { LIBRARY_BLOCK_ID } from '@aleph/org'
+import { LIBRARY_BLOCK_ID, joinFolder, namedByLayout, scanSections } from '@aleph/org'
 import { present } from '@aleph/shared'
 import { DB_FILENAME, indexFiles, openDatabase, removeIndex } from './db/index.js'
 import { keepCalendarBlocks, readCalendarBlocks } from './services/calendar-blocks.js'
@@ -15,6 +15,7 @@ import { settleCalendarTags } from './services/calendar-tags.js'
 import { keepLayout, layoutById } from './services/graph-kept.js'
 import { readRecords, recordFile, type LocalCopies } from './workspace-files.js'
 import { placeholders, quoteIdent } from './db/sql.js'
+import type { Dropped } from './document/triggers.js'
 
 /** What a load can't rebuild: the graph's node positions and image rows'
  *  resized widths (A2), with the record of the folder's files (V2, EA4);
@@ -36,10 +37,16 @@ export interface LocalState extends LocalCopies {
   layout?: Array<[id: string, x: number, y: number]>
   /** The files it held back (EA13b, `org_files_ahead`); none from an index made before them. */
   ahead?: string[]
+  /** The org files it recorded (`org_files`): a rebuild reads Aleph's copy of one the folder lacks (#2019). None from an index without the record. */
+  orgFiles: readonly string[]
+  /** The blocks it held: a rebuild names for the shared record those the new index lacks (#2031). None from no old index. */
+  blocks?: readonly string[]
+  /** Whether it held an edit the files lack (`org_file_state.dirty`), as a crash within a second of a write leaves it. */
+  dirty?: boolean
 }
 
 /** No old index, or one that can't be read: the folder's copies alone. */
-export const NO_LOCAL_STATE: LocalState = { positions: [], assetWidths: [], coverPositions: [], settings: [], records: new Map(), placements: [] }
+export const NO_LOCAL_STATE: LocalState = { positions: [], assetWidths: [], coverPositions: [], settings: [], records: new Map(), placements: [], orgFiles: [] }
 
 export function readLocalState(db: Database): LocalState | null {
   try {
@@ -52,6 +59,9 @@ export function readLocalState(db: Database): LocalState | null {
       placements: db.prepare('SELECT id, block_id, parent_id FROM placements').all() as LocalState['placements'],
       layout: readLayoutIfAny(db),
       ahead: readAheadIfAny(db),
+      orgFiles: readOrgFilesIfAny(db),
+      blocks: db.prepare('SELECT id FROM blocks').pluck().all() as string[],
+      dirty: readDirtyIfAny(db),
     }
   } catch (err) {
     console.error('[startup] the old index could not be read; its graph positions and widths come from the folder alone:', err)
@@ -81,6 +91,68 @@ function readSettingsIfAny(db: Database): LocalState['settings'] {
 export function readAheadIfAny(db: Database): string[] {
   const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'org_files_ahead'").pluck().get() !== undefined
   return has ? (db.prepare('SELECT path FROM org_files_ahead').pluck().all() as string[]) : []
+}
+
+/** The org files an index recorded, when it is one that records them (#2019). */
+function readOrgFilesIfAny(db: Database): string[] {
+  const has = db.prepare("SELECT 1 FROM pragma_table_info('org_files') WHERE name = 'path'").pluck().get() !== undefined
+  return has ? (db.prepare('SELECT path FROM org_files').pluck().all() as string[]) : []
+}
+
+/** Whether an index held an edit the files lack, when it is one that records it (`org_file_state`). */
+function readDirtyIfAny(db: Database): boolean {
+  const has = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'org_file_state'").pluck().get() !== undefined
+  return has && db.prepare('SELECT dirty FROM org_file_state WHERE id = 1').pluck().get() === 1
+}
+
+/**
+ * What the index `db`, built again, holds none of among the blocks the
+ * index before it held (`was.blocks`), with the lists they stood in there:
+ * what the rebuild dropped, which the shared record then drops too, as a
+ * write's triggers would have named it (#2016, #2031). `written`, when
+ * given, keeps it to the blocks Aleph's last write of the files held: the
+ * rebuild can't vouch for the rest (`lastWriteIds`).
+ */
+export function droppedBy(db: Database, was: Pick<LocalState, 'blocks' | 'placements'>, written: ReadonlySet<string> | null = null): Dropped {
+  const before = was.blocks ?? []
+  if (before.length === 0) return { blocks: [], lists: [] }
+  const held = new Set(db.prepare('SELECT id FROM blocks').pluck().all() as string[])
+  const blocks = before.filter((id) => !held.has(id) && (written === null || written.has(id)))
+  const gone = new Set(blocks)
+  const lists = [...new Set(was.placements.flatMap((p) => (gone.has(p.block_id) && p.parent_id !== null ? [p.parent_id] : [])))]
+  return { blocks, lists }
+}
+
+/** The blocks an open index holds and their placements: what `droppedBy` reads of the index a swap lets go (#2031). */
+export function heldBy(db: Database): Pick<LocalState, 'blocks' | 'placements'> {
+  return {
+    blocks: db.prepare('SELECT id FROM blocks').pluck().all() as string[],
+    placements: db.prepare('SELECT id, block_id, parent_id FROM placements').all() as LocalState['placements'],
+  }
+}
+
+/** The ids of the headings a folder's joined text writes with a drawer: what Aleph's last write of the files held. */
+export function idsIn(text: string): Set<string> {
+  return new Set(scanSections(text).byId.keys())
+}
+
+/**
+ * Aleph's last write of the files, as `idsIn` reads it, when the rebuild
+ * can't vouch that what the old index held and the new one lacks left the
+ * files: the old index held an edit the files lack (a crash), or a file it
+ * recorded was loaded from neither the folder nor Aleph's copy. Null when
+ * it can, and when the caller gave the text (`loaded` null: a reload's
+ * merge holds the index's render). #2031.
+ */
+export function lastWriteIds(
+  local: Pick<LocalState, 'orgFiles' | 'dirty'>,
+  loaded: ReadonlyMap<string, string> | null,
+  copies: { readAll(paths: Iterable<string>): Map<string, string> },
+): ReadonlySet<string> | null {
+  if (loaded === null) return null
+  const missed = local.orgFiles.some((path) => namedByLayout(path) && !loaded.has(path))
+  if (local.dirty !== true && !missed) return null
+  return idsIn(joinFolder(copies.readAll(local.orgFiles)).text)
 }
 
 /** The local state of an index at another version, opened read-only as it is. */

@@ -11,6 +11,9 @@ import { ReadOnlyRows } from '../contexts/OutlinerContext.js'
 import { ListFilterContext } from '../contexts/ListFilterContext.js'
 import { DrawnRowsProvider } from '../hooks/useDrawnTemplate.js'
 import { LaidOutChildren, NoLayouts, openFromCard } from './LaidOutChildren.js'
+import { RowNumber } from './outline-item/RowNumber.js'
+import { NumberedRows } from '../contexts/RowNumberContext.js'
+import { calendarListNumbers } from '../lib/row-number.js'
 import { TaskCheckbox } from './TaskCheckbox.js'
 import { nodeIconMark } from './NodeIcon.js'
 import { useNodeIcon } from '../contexts/NodeIconsContext.js'
@@ -257,6 +260,7 @@ function OutlineItemRow(props: OutlineItemProps) {
   const {
     childDocument,
     childListLayout,
+    childNumbers,
     childKeys,
     entries,
     fillChildren,
@@ -276,6 +280,7 @@ function OutlineItemRow(props: OutlineItemProps) {
   // a day as "Friday, 8 May", a year or a month as its content.
   if (isCalendarBlock) {
     const displayLabel = decoration.contentLabel ?? item.block.content
+    const calendarNumbers = calendarListNumbers(item, children, structure, childDocument)
     return (
       <>
         <BlockRowShell
@@ -317,9 +322,12 @@ function OutlineItemRow(props: OutlineItemProps) {
             />
           }
           content={
-            <div className="block-editor-input calendar-label" data-task-count={taskCountLabel}>
-              {displayLabel}
-            </div>
+            <>
+              {props.numbered === true && <RowNumber placementId={item.placement?.id} />}
+              <div className="block-editor-input calendar-label" data-task-count={taskCountLabel}>
+                {displayLabel}
+              </div>
+            </>
           }
           note={noteSlot}
           collapsed={collapsed}
@@ -327,23 +335,31 @@ function OutlineItemRow(props: OutlineItemProps) {
             hasChildren ? (
               <>
                 <RowList rank={[RANK.children]} keys={childKeys} fill={fillChildren} />
-                {children.map((child, index) => (
-                  <OutlineItem
-                    key={child.block.id}
-                    item={child}
-                    parentBlockId={item.block.id}
-                    parentKind={item.block.kind}
-                    tagContext={childTagContext}
-                    parentPlacementId={item.placement?.id}
-                    grandparentBlockId={parentBlockId}
-                    siblings={children}
-                    selfIndex={index}
-                    ancestorIds={[...ancestorIds, item.block.id]}
-                    onHoist={onHoist}
-                    parentIsCalendarBlock
-                    disableMorph={!decoration.motion}
-                  />
-                ))}
+                <NumberedRows
+                  list={calendarNumbers}
+                  rows={children.map((child, index) => ({
+                    key: child.block.id,
+                    placementId: child.placement.id,
+                    row: (counts: boolean) => (
+                      <OutlineItem
+                        key={child.block.id}
+                        item={child}
+                        parentBlockId={item.block.id}
+                        parentKind={item.block.kind}
+                        tagContext={childTagContext}
+                        parentPlacementId={item.placement?.id}
+                        grandparentBlockId={parentBlockId}
+                        siblings={children}
+                        selfIndex={index}
+                        ancestorIds={[...ancestorIds, item.block.id]}
+                        onHoist={onHoist}
+                        parentIsCalendarBlock
+                        disableMorph={!decoration.motion}
+                        numbered={counts}
+                      />
+                    ),
+                  }))}
+                />
                 {showMore}
               </>
             ) : null
@@ -378,7 +394,13 @@ function OutlineItemRow(props: OutlineItemProps) {
   // to: the same `OutlineItem` either way (rule §10). Its siblings are the
   // list as the file holds it, so what a gesture writes keeps its place
   // among them all; the row above it is the one drawn there.
-  const drawChild = (child: BlockWithPlacement, index: number, prev: BlockWithPlacement | null | undefined, drawn?: BlockWithPlacement[]): ReactNode => {
+  const drawChild = (
+    child: BlockWithPlacement,
+    index: number,
+    prev: BlockWithPlacement | null | undefined,
+    drawn?: BlockWithPlacement[],
+    numbers = false,
+  ): ReactNode => {
     // Cycle guard: a block already up the ancestor chain would
     // otherwise recurse forever. Render it with a per-occurrence
     // collapse key (cycle:…) that defaults to collapsed. The user
@@ -421,6 +443,7 @@ function OutlineItemRow(props: OutlineItemProps) {
         parentIsCalendarBlock={role.role === 'calendar'}
         collapseKey={childCollapseKey}
         disableMorph={childDisableMorph}
+        numbered={numbers}
       />
     )
     // A tag's Template drawn from no block reads read-only, and is
@@ -513,6 +536,7 @@ function OutlineItemRow(props: OutlineItemProps) {
         }
         content={
           <>
+            {props.numbered === true && <RowNumber placementId={item.placement?.id} />}
             {/* A task's box (O8) and the node's icon (docs/plans/page-icons-and-covers.md), each mounted only when the row has one. */}
             {taskState !== null && <TaskCheckbox blockId={item.block.id} state={taskState} onToggle={taskActions.click} />}
             {nodeIconMark(nodeIcon, 'node-icon--row')}
@@ -858,6 +882,7 @@ function OutlineItemRow(props: OutlineItemProps) {
                     listedChildren={listedChildren}
                     firstRun={firstRun}
                     showMore={showMore}
+                    numbers={childNumbers}
                     drawGroup={(group) => (
                       <GroupHead group={group} parentBlockId={item.block.id} ancestorIds={[...ancestorIds, item.block.id]} onHoist={onHoist} />
                     )}

@@ -27,6 +27,7 @@ export const PAINTS: GraphPaints = {
   ruleStrong: 'rgba(40, 40, 40, 0.22)',
   accent: 'rgb(60, 110, 230)',
   tints: new Map(),
+  inks: new Map(),
   family: 'system-ui',
   semibold: '600',
   motionQuick: 120,

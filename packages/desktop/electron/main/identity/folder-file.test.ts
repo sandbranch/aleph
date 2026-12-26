@@ -88,15 +88,21 @@ describe('the identity folder’s reader', () => {
     expect(readFileAt(path)?.text).toHaveLength(FILE_LIMIT)
   })
 
-  it('answers an absent file as missing, and iCloud’s placeholder beside it as a placeholder', () => {
-    const { root } = places()
-    const path = removalPath(root)
-    expect(fileAt(path)).toEqual({ kind: 'missing' })
-    mkdirSync(join(path, '..'), { recursive: true })
-    writeFileSync(join(path, '..', `.${DEVICE}.json.icloud`), '')
-    expect(fileAt(path).kind).toBe('placeholder')
-    expect(readFileAt(path)).toBeNull()
-  })
+  // iCloud's `.<name>.icloud` (macOS 13), and Nextcloud's `<name>.nextcloud` (#1942).
+  for (const [service, placeholder, code] of [
+    ['iCloud', `.${DEVICE}.json.icloud`, 'CLOUD_ONLY'],
+    ['Nextcloud', `${DEVICE}.json.nextcloud`, 'NEXTCLOUD_ONLY'],
+  ] as const) {
+    it(`answers an absent file as missing, and ${service}’s placeholder beside it as a placeholder with ${code}`, () => {
+      const { root } = places()
+      const path = removalPath(root)
+      expect(fileAt(path)).toEqual({ kind: 'missing' })
+      mkdirSync(join(path, '..'), { recursive: true })
+      writeFileSync(join(path, '..', placeholder), ' ')
+      expect(fileAt(path)).toMatchObject({ kind: 'placeholder', code })
+      expect(readFileAt(path)).toBeNull()
+    })
+  }
 })
 
 describe('the identity folder’s writer', () => {

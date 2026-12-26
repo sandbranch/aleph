@@ -1,6 +1,9 @@
+import { useContext, useState } from 'react'
 import { motion } from 'motion/react'
 import type { PropertyDefinition } from '@aleph/shared'
 import { formatPropertyName } from '@aleph/shared'
+import { DataVersionContext } from '../contexts/DataVersion.js'
+import { primedSearchPanel } from '../hooks/search-panel-read.js'
 import { useBlockCollapse } from '../hooks/useBlockCollapse.js'
 import { usePropertyDefinitions } from '../hooks/usePropertyDefinitions.js'
 import { useSearchFields } from '../hooks/useSearchFields.js'
@@ -36,8 +39,13 @@ export function SearchSetupPanel({ blockId, placementId, source, bare = false }:
     ? `searchpanel:${blockId}:${placementId}`
     : `searchpanel:${blockId}`
   const { collapsed, toggle } = useBlockCollapse(collapseKey)
-  const definitions = useSearchFields(usePropertyDefinitions().definitions)
-  const { draft, setDraft, updateClause, reorderClauses, removeClause, addClause } = useSearchDraft(blockId, source, definitions)
+  // What the page read ahead of a search node's panel, which it draws from in its first frame.
+  // The context itself: reading a version needs no render at every bump.
+  const { getVersion } = useContext(DataVersionContext)
+  const [readAhead] = useState(() => (source === undefined ? primedSearchPanel(blockId, getVersion) : null))
+  const live = usePropertyDefinitions()
+  const definitions = useSearchFields(live.definitions, live.loaded, readAhead?.fields)
+  const { draft, setDraft, updateClause, reorderClauses, removeClause, addClause } = useSearchDraft(blockId, source, definitions, readAhead)
   const constraints = useSearchConstraints(draft, setDraft, definitions)
   const drag = useClauseDrag(reorderClauses)
   // "This day" is a search node's: a view's filter (`source`) doesn't offer it (#1587, D9).

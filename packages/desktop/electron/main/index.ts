@@ -30,8 +30,8 @@ import { writeStartupError } from './startup-log.js'
 import { startUpdates } from './update-ipc.js'
 import { startIdentity, stopIdentity } from './identity-ipc.js'
 import { startWritingMode } from './writing-mode.js'
-import { resolveAssetPath } from './services/assets.js'
-import { CARD_THUMBS_DIR, cardThumbFile } from './services/card-thumbs.js'
+import { assetFileFor } from './services/asset-arrival.js'
+import { CARD_THUMBS_DIR } from './services/card-thumbs.js'
 import { pathToFileURL } from 'node:url'
 import {
   createWorkspaceSession,
@@ -591,7 +591,8 @@ void app.whenReady().then(async () => {
   // The packaged app answers aleph:// links (./url-scheme.ts).
   registerUrlScheme()
   // aleph-asset://workspace/assets/NAME → the open workspace's assets/.
-  // `resolveAssetPath` is the gate: nothing outside that folder is served.
+  // `resolveAssetPath`, inside `assetFileFor`, is the gate: nothing outside
+  // that folder is served.
   // Handled here because a protocol handler can only be set once the app
   // is ready; the scheme's privileges were claimed above, before it.
   // aleph-asset://thumb/assets/NAME → a card's picture, small: its copy in
@@ -601,11 +602,9 @@ void app.whenReady().then(async () => {
     if (dir === null) return new Response(null, { status: 404 })
     const url = new URL(req.url)
     const relPath = decodeURIComponent(url.pathname).replace(/^\//, '')
-    const thumb = url.host === 'thumb' ? cardThumbFile(path.join(app.getPath('userData'), CARD_THUMBS_DIR), dir, relPath) : undefined
-    // A copy not yet drawn: the window draws one and asks again.
-    if (thumb === 'wanted' || thumb === null) return new Response(null, { status: 404 })
-    const file = thumb?.file ?? resolveAssetPath(dir, relPath)
-    if (file === null || !existsSync(file)) return new Response(null, { status: 404 })
+    // One iCloud keeps online only is asked for, and answered once it lands (./services/asset-arrival.ts).
+    const file = await assetFileFor(path.join(app.getPath('userData'), CARD_THUMBS_DIR), dir, relPath, url.host === 'thumb')
+    if (file === null || session?.getFolder() !== dir) return new Response(null, { status: 404 })
     // The request's headers go with it: audio and video seek by Range (MD1).
     const res = await net.fetch(pathToFileURL(file).toString(), { headers: req.headers })
     const headers = new Headers(res.headers)

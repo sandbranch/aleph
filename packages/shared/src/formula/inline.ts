@@ -17,6 +17,8 @@
 
 import { inlineFormulaSpans, linkEndAt } from '../link-spans.js'
 import { isPost, isPre, isSpace, ZWSP, ZWSP_RE } from '../org-code.js'
+import { present } from '../present'
+import { firstFrom, LinkScan } from '../text-scan.js'
 import type { FormulaOptions } from '../types/formula.js'
 import { canonicalFormula, displayFormula } from './canonical.js'
 import { withoutEscapes } from './stored.js'
@@ -25,9 +27,10 @@ import { withoutEscapes } from './stored.js'
 function mapBody(body: string, text: (stretch: string) => string, link: (written: string) => string): string {
   let out = ''
   let at = 0
+  const scan = new LinkScan(body)
   let i = body.indexOf('[[')
   while (i >= 0) {
-    const end = linkEndAt(body, i)
+    const end = linkEndAt(body, i, scan)
     if (end === null) {
       i = body.indexOf('[[', i + 1)
       continue
@@ -81,25 +84,36 @@ interface Span {
 
 type Spans = ReadonlyArray<readonly [number, number]>
 
-/** The end of the span of `spans` that holds `i`, or -1. */
+/** The end of the span of `spans`, in order and apart, that holds `i`, or -1. */
 function endOver(spans: Spans, i: number): number {
-  for (const [start, end] of spans) if (i >= start && i < end) return end
-  return -1
+  let low = 0
+  let high = spans.length
+  while (low < high) {
+    const mid = (low + high) >>> 1
+    if (present(spans[mid])[0] <= i) low = mid + 1
+    else high = mid
+  }
+  const span = spans[low - 1]
+  return span !== undefined && i < span[1] ? span[1] : -1
 }
 
 const sameSpan = (a: Span, b: Span): boolean => a.open === b.open && a.close === b.close
 
 /**
  * A text and how it is read. `atoms` are kept whole: no marker inside one
- * opens or closes a span. `aleph` picks the reader. Emacs's (false) runs code
+ * opens or closes a span. `covering` gives the end of the one that holds a
+ * place, or -1. `aleph` picks the reader. Emacs's (false) runs code
  * over an atom, since it reads a link inside verbatim as characters. Aleph's
  * (true, the rule of `org-inline.ts`) ends code before the next atom, and
  * reads `==highlight==` and a pair of backticks, which Emacs takes for text.
  */
 interface Reading {
   s: string
-  atoms: Spans
+  covering: (i: number) => number
   aleph: boolean
+  /** Where each marker closes, listed at its first opener, and the places an atom holds. */
+  closers: Map<string, number[]>
+  covered: number[] | null
 }
 
 /** A stretch of the text, `[from, to)`: the whole of it, or what an emphasis holds (`nested`), whose edges count as a line's. */
@@ -122,29 +136,49 @@ function closesAt(s: string, j: number, within: Stretch, mark: string): boolean 
   return (within.nested && j + width === within.to) || isPost(s[j + width])
 }
 
+/** The places of `r` outside every atom where `mark` closes, by what stands around it. */
+function closersOf(r: Reading, mark: string): number[] {
+  let places = r.closers.get(mark)
+  if (places === undefined) {
+    const anywhere: Stretch = { from: 0, to: r.s.length, nested: false }
+    places = []
+    for (let j = r.s.indexOf(mark); j >= 0; j = r.s.indexOf(mark, j + 1)) if (r.covering(j) < 0 && closesAt(r.s, j, anywhere, mark)) places.push(j)
+    r.closers.set(mark, places)
+  }
+  return places
+}
+
+/** The first place at or after `from` that an atom holds. */
+function coveredFrom(r: Reading, from: number): number {
+  if (r.covered === null) {
+    r.covered = []
+    for (let i = 0; i < r.s.length; i++) if (r.covering(i) >= 0) r.covered.push(i)
+  }
+  return r.covered[firstFrom(r.covered, from)] ?? Infinity
+}
+
 /** The last character of the marker that closes the span `mark` opens at `i` in `within`; -1 when none opens there. */
 function closeOf(r: Reading, i: number, within: Stretch, mark: string): number {
-  const { s, atoms, aleph } = r
   const width = mark.length
-  if (!opensAt(s, i, within, width)) return -1
-  const endsAtAtom = aleph && isRaw(mark)
-  for (let j = i + width + 1; j + width <= within.to; j++) {
-    const over = endOver(atoms, j)
-    if (over < 0) {
-      if (closesAt(s, j, within, mark)) return j + width - 1
-    } else if (endsAtAtom) return -1
-    else j = over - 1
-  }
-  return -1
+  if (!opensAt(r.s, i, within, width)) return -1
+  const at = i + width + 1
+  // Code, as Aleph reads it, ends before the next atom.
+  const before = r.aleph && isRaw(mark) ? coveredFrom(r, at) : Infinity
+  const places = closersOf(r, mark)
+  const found = places[firstFrom(places, at)]
+  if (found !== undefined && found + width <= within.to) return found < before ? found + width - 1 : -1
+  // An emphasis's contents end as a line does, whatever follows them.
+  const last = within.to - width
+  const ends = within.nested && last >= at && last < before && r.covering(last) < 0 && closesAt(r.s, last, within, mark)
+  return ends ? last + width - 1 : -1
 }
 
 /** The backtick that closes the code the one at `i` opens, as Aleph reads a pair; -1 when none does. */
 function backtickOf(r: Reading, i: number, to: number): number {
-  const { s, atoms } = r
+  const { s } = r
   const j = s.indexOf('`', i + 1)
   if (j < 0 || j >= to || j === i + 1 || isSpace(s[i + 1]) || isSpace(s[j - 1])) return -1
-  for (let k = i + 1; k < j; k++) if (endOver(atoms, k) >= 0) return -1
-  return j
+  return coveredFrom(r, i + 1) < j ? -1 : j
 }
 
 /** The span that opens at `i` in `within`: where it closes, and the stretch read inside it, null for code; null when none opens. */
@@ -164,38 +198,41 @@ function spanAt(r: Reading, i: number, within: Stretch): { close: number; inner:
   return { close, inner: isRaw(mark) ? null : { from: i + 1, to: close, nested: true } }
 }
 
-/** The spans of `within` and of what each holds, onto `found` in reading order. */
-function readSpans(r: Reading, within: Stretch, found: Span[]): void {
-  let i = within.from
-  while (i < within.to) {
-    const over = endOver(r.atoms, i)
-    const span = over < 0 ? spanAt(r, i, within) : null
-    if (over >= 0) i = over
-    else if (span === null) i++
+/**
+ * The spans Org's rule finds in `s`, in reading order, with atoms kept whole.
+ * Emphasis is read for what it holds; code and verbatim are not. The stretches
+ * inside stretches are on a list, so no depth of them runs the engine's out.
+ */
+function spansOf(s: string, covering: (i: number) => number, aleph: boolean): Span[] {
+  const r: Reading = { s, covering, aleph, closers: new Map(), covered: null }
+  const found: Span[] = []
+  const open: Array<Stretch & { i: number }> = [{ from: 0, to: s.length, nested: false, i: 0 }]
+  for (let st = open[open.length - 1]; st !== undefined; st = open[open.length - 1]) {
+    const i = st.i
+    if (i >= st.to) {
+      open.pop()
+      continue
+    }
+    const over = covering(i)
+    const span = over < 0 ? spanAt(r, i, st) : null
+    if (over >= 0) st.i = over
+    else if (span === null) st.i++
     else {
       found.push({ open: i, close: span.close })
-      if (span.inner !== null) readSpans(r, span.inner, found)
-      i = span.close + 1
+      st.i = span.close + 1
+      if (span.inner !== null) open.push({ ...span.inner, i: span.inner.from })
     }
   }
-}
-
-/**
- * The spans Org's rule finds in `s`, in reading order, with `atoms` kept
- * whole. Emphasis is read for what it holds; code and verbatim are not.
- */
-function spansOf(s: string, atoms: Spans, aleph: boolean): Span[] {
-  const found: Span[] = []
-  readSpans({ s, atoms, aleph }, { from: 0, to: s.length, nested: false }, found)
   return found
 }
 
 /** The id, file and web links of `s`, each `[start, end)`. */
 function linksOf(s: string): Array<[number, number]> {
   const links: Array<[number, number]> = []
+  const scan = new LinkScan(s)
   let i = s.indexOf('[[')
   while (i >= 0) {
-    const end = linkEndAt(s, i)
+    const end = linkEndAt(s, i, scan)
     if (end !== null) links.push([i, end])
     i = s.indexOf('[[', end ?? i + 1)
   }
@@ -204,7 +241,14 @@ function linksOf(s: string): Array<[number, number]> {
 
 /** What Aleph reads in `s`: its spans, with links and formulas kept whole. */
 function alephSpans(s: string): Span[] {
-  return spansOf(s, [...linksOf(s), ...inlineFormulaSpans(s)], true)
+  const links = linksOf(s)
+  const formulas = inlineFormulaSpans(s)
+  // A link inside a formula is stepped over first, and the formula after it.
+  const covering = (i: number) => {
+    const link = endOver(links, i)
+    return link >= 0 ? link : endOver(formulas, i)
+  }
+  return spansOf(s, covering, true)
 }
 
 /** What Org takes after `^` or `_` for a superscript or a subscript (`org-match-substring-regexp`); a brace or a parenthesis counts without its pair. */
@@ -218,17 +262,21 @@ function opensScript(s: string, i: number): boolean {
   return SCRIPT.test(s)
 }
 
-/** The place of the bracket that closes the `{` or `(` at `i`, counting its own kind; `i` itself for any other character or with no pair. */
-function groupEnd(s: string, i: number): number {
-  const opening = s[i]
-  if (opening !== '{' && opening !== '(') return i
-  const closing = opening === '{' ? '}' : ')'
-  let depth = 0
-  for (let j = i; j < s.length; j++) {
-    if (s[j] === opening) depth++
-    else if (s[j] === closing && --depth === 0) return j
+/** The place of the bracket that closes the `{` or `(` at each place, counting its own kind; the place itself for any other character or with no pair. */
+function groupEnds(s: string): (i: number) => number {
+  const ends = new Map<number, number>()
+  const braces: number[] = []
+  const parentheses: number[] = []
+  for (let j = 0; j < s.length; j++) {
+    const c = s[j]
+    if (c === '{') braces.push(j)
+    else if (c === '(') parentheses.push(j)
+    else if (c === '}' || c === ')') {
+      const opened = (c === '}' ? braces : parentheses).pop()
+      if (opened !== undefined) ends.set(opened, j)
+    }
   }
-  return i
+  return (i) => ends.get(i) ?? i
 }
 
 /** Where a zero-width space would go, and the span or the mark it is for. */
@@ -264,24 +312,33 @@ interface EmacsReading {
   spans: readonly Span[]
 }
 
+/** What a text's script marks are looked up in: its code and verbatim, its spans' openers and its brackets' pairs. */
+interface ScriptMarks {
+  raw: Spans
+  opened: ReadonlySet<number>
+  groupEnd: (i: number) => number
+}
+
 /**
  * Whether the `^` or `_` at `i` is one Org reads as a superscript's or a
  * subscript's mark in a formula, or with a formula in its braces or
  * parentheses. Code and verbatim hold none, and a `_` that opens an
  * underline is that.
  */
-function isScriptMark(s: string, i: number, emacs: EmacsReading, raw: Spans): boolean {
-  if (!opensScript(s, i) || endOver(raw, i) >= 0 || emacs.spans.some((sp) => sp.open === i)) return false
-  return endOver(emacs.formulas, i) >= 0 || endOver(emacs.formulas, groupEnd(s, i + 1)) >= 0
+function isScriptMark(s: string, i: number, emacs: EmacsReading, marks: ScriptMarks): boolean {
+  const { raw, opened, groupEnd } = marks
+  if (!opensScript(s, i) || endOver(raw, i) >= 0 || opened.has(i)) return false
+  return endOver(emacs.formulas, i) >= 0 || endOver(emacs.formulas, groupEnd(i + 1)) >= 0
 }
 
 /** The next superscript or subscript Org would read from a formula, with the space after its mark that stops it; null when none is left. */
 function scriptEscape(s: string, emacs: EmacsReading, isLeft: (sp: Span) => boolean): Escape | null {
   const raw: Spans = emacs.spans.filter((sp) => isRaw(s.charAt(sp.open))).map((sp) => [sp.open, sp.close + 1] as const)
+  const marks: ScriptMarks = { raw, opened: new Set(emacs.spans.map((sp) => sp.open)), groupEnd: groupEnds(s) }
   for (let i = 1; i < s.length; i++) {
     const over = endOver(emacs.links, i)
     if (over >= 0) i = over - 1
-    else if (isScriptMark(s, i, emacs, raw) && !isLeft({ open: i + 1, close: i + 1 })) return { at: i + 1, open: i + 1, close: i + 1 }
+    else if (isScriptMark(s, i, emacs, marks) && !isLeft({ open: i + 1, close: i + 1 })) return { at: i + 1, open: i + 1, close: i + 1 }
   }
   return null
 }
@@ -294,7 +351,7 @@ function scriptEscape(s: string, emacs: EmacsReading, isLeft: (sp: Span) => bool
 function nextEscape(s: string, left: readonly Span[]): Escape | null {
   const links = linksOf(s)
   const formulas = inlineFormulaSpans(s)
-  const spans = spansOf(s, links, false)
+  const spans = spansOf(s, (i) => endOver(links, i), false)
   const isLeft = (sp: Span) => left.some((l) => sameSpan(l, sp))
   return spanEscape(s, spans, formulas, isLeft) ?? scriptEscape(s, { links, formulas, spans }, isLeft)
 }

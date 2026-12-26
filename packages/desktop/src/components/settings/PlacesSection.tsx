@@ -1,19 +1,17 @@
 import { useEffect, useState } from 'react'
 import type { MapKept } from '@aleph/shared'
 import { useMapSettings } from '../../hooks/useMapSettings.js'
-import { readPlaceNow, useLocationState, type LocationState } from '../../hooks/usePlaceReadings.js'
-import { errorWords } from '../../lib/error-words.js'
+import { locationWords, useLocationState } from '../../hooks/usePlaceReadings.js'
 import { useFeatures } from '../../lib/features.js'
-import { clearMapKept, getNamedPlaces, getPlaces, mapKept, namePlaceHere, openLocationSettings, setPlaceQuiet, setPlaces, type PlacesSettings } from '../../lib/ipc.js'
+import { clearMapKept, getPlaces, mapKept, openLocationSettings, setPlaces, type PlacesSettings } from '../../lib/ipc.js'
 import { LOCATION_SETTINGS, SYSTEM_NAME } from '../../lib/platform.js'
 import { MAP_DETAIL_WORDS } from '../../lib/map/detail-words.js'
-import { showToast } from '../../lib/toast.js'
 import { SegmentedControl } from '../buttons/SegmentedControl.js'
 import { Switch } from '../buttons/Switch.js'
-import { SettingsEmpty, SettingsFold, SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout.js'
+import { SettingsFold, SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout.js'
 import { Icon } from '../Icon.js'
-import { TextInput } from '../buttons/TextInput.js'
 import { Button } from '../buttons/Button.js'
+import { YourPlaces } from './YourPlaces.js'
 
 // Settings › Places (docs/plans/where-made.md): whether each node records
 // where it was made, off until you turn it on, this Mac's; how finely; and
@@ -33,59 +31,18 @@ const PRECISIONS = [
   { id: 'city', label: 'City' },
 ] as const
 
-/** What the location row says for each state: the system's settings named where it can open them. */
-function locationWords(state: LocationState): string {
-  const where = LOCATION_SETTINGS === null ? 'in your system’s location settings' : `under ${LOCATION_SETTINGS}`
-  switch (state.kind) {
-    case 'found':
-      return `Aleph knows where you are, to within about ${Math.max(10, Math.round(state.accuracy / 10) * 10).toLocaleString('en')} metres.`
-    case 'denied':
-      return `${SYSTEM_NAME} doesn’t let Aleph read your location. Allow Aleph ${where}.`
-    case 'unavailable':
-      return `${SYSTEM_NAME} couldn’t tell where you are. Check that location services are on ${where}.`
-    default:
-      return 'Reading where you are…'
-  }
-}
-
 /** `initial` is what the pane read as it switched here, so the page draws whole; without it the page reads its own. */
 export function PlacesSection({ initial }: { initial?: PlacesSettings | null | undefined }) {
   const features = useFeatures()
   const [settings, setSettings] = useState<PlacesSettings | null>(initial ?? null)
-  const [named, setNamed] = useState<Array<{ id: string; name: string; radius: number; quiet: boolean }>>([])
-  const [naming, setNaming] = useState<string | null>(null)
-  const [busy, setBusy] = useState(false)
   const location = useLocationState()
-  const refresh = () => void getNamedPlaces().then(setNamed, () => { setNamed([]) })
   useEffect(() => {
     if (initial === undefined) void getPlaces().then(setSettings)
-    refresh()
   }, [initial])
   if (settings === null) return null
   const set = async (patch: Partial<PlacesSettings>) => {
     setSettings(await setPlaces(patch))
     window.dispatchEvent(new Event('aleph:places-changed'))
-  }
-  // A place named where you stand waits for a fresh reading: the last one may be gone or stale.
-  const name = async () => {
-    const text = naming?.trim() ?? ''
-    if (text === '' || busy) return
-    setBusy(true)
-    try {
-      const where = await readPlaceNow()
-      if (where.kind !== 'found') {
-        showToast(locationWords(where))
-      } else {
-        await namePlaceHere(text)
-        setNaming(null)
-        refresh()
-      }
-    } catch (err) {
-      // why: the toast below tells the person.
-      showToast(errorWords(err, 'The location wasn’t named.'))
-    } finally {
-      setBusy(false)
-    }
   }
   const blocked = location.kind === 'denied' || location.kind === 'unavailable'
   return (
@@ -110,38 +67,7 @@ export function PlacesSection({ initial }: { initial?: PlacesSettings | null | u
         </SettingsFold>
       </SettingsGroup>
       <SettingsFold open={settings.on} of="group">
-      <SettingsGroup
-        title="Your places"
-        note="A node made inside one of your locations links to it, ahead of the neighbourhood around it. Turn one off, and nodes made there record nothing."
-        actions={
-          naming === null ? (
-            <Button disabled={!settings.on} onClick={() => { setNaming('') }}>
-              Name where you are…
-            </Button>
-          ) : (
-            <>
-              <TextInput autoFocus aria-label="The place's name" placeholder="Name this location…" value={naming} onChange={(e) => { setNaming(e.target.value) }} onKeyDown={(e) => e.key === 'Enter' && void name()} />
-              <Button disabled={busy} onClick={() => void name()}>
-                {busy ? 'Reading where you are…' : 'Name it'}
-              </Button>
-              <Button variant="ghost" onClick={() => { setNaming(null) }}>
-                Cancel
-              </Button>
-            </>
-          )
-        }
-      >
-        {named.length === 0 && <SettingsEmpty>No locations yet. Name where you are to add one.</SettingsEmpty>}
-        {named.map((p) => (
-          <SettingsRow key={p.id} label={p.name} description={p.quiet ? 'Nodes made here record no location.' : 'Nodes made here link to it.'}>
-            <Switch
-              checked={!p.quiet}
-              onChange={(on) => void setPlaceQuiet(p.id, !on).then(refresh)}
-              label={`Link notes made at ${p.name}`}
-            />
-          </SettingsRow>
-        ))}
-      </SettingsGroup>
+        <YourPlaces on={settings.on} />
       </SettingsFold>
       {/* The Map's own, gone while it's off on this computer (Settings › Features). */}
       {features.map && <MapGroup />}

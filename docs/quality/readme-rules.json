@@ -6,9 +6,52 @@
     ]
   },
   {
+    "folder": "packages/api/src/db",
+    "forbids": [
+      "packages/api/src/routers",
+      "packages/api/src/services",
+      "packages/desktop"
+    ]
+  },
+  {
+    "folder": "packages/api/src/db/migrations",
+    "forbids": [
+      "packages/api/src/routers",
+      "packages/api/src/services",
+      "packages/desktop"
+    ]
+  },
+  {
+    "folder": "packages/api/src/http",
+    "forbids": [
+      "packages/api/src/db",
+      "packages/desktop"
+    ]
+  },
+  {
+    "folder": "packages/api/src/pages",
+    "forbids": [
+      "packages/api/src/db",
+      "packages/api/src/routers",
+      "packages/desktop"
+    ]
+  },
+  {
+    "folder": "packages/api/src/routers",
+    "forbids": [
+      "packages/api/src/db"
+    ]
+  },
+  {
     "folder": "packages/api/src/services",
     "forbids": [
       "packages/api/src/routers"
+    ]
+  },
+  {
+    "folder": "packages/api/src/test-support",
+    "forbids": [
+      "packages/desktop"
     ]
   },
   {
@@ -265,6 +308,16 @@
     "folder": "packages/shared/src/formula/oracle",
     "forbids": [
       "packages/shared/src/types"
+    ]
+  },
+  {
+    "folder": "packages/shared/src/instance-api",
+    "forbids": [
+      "packages/api",
+      "packages/desktop",
+      "packages/embeddings",
+      "packages/identity",
+      "packages/org"
     ]
   },
   {

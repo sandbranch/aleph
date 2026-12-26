@@ -59,7 +59,7 @@ import { mirrorBlockTexts } from './dom-writes.js'
 import { flushTextEdit, rebaseTextEdit } from './text-edit-coalesce.js'
 import type { Command } from './types.js'
 import { bridgeBump } from '../data-version-bridge.js'
-import { FAVORITES_BLOCK_ID } from '@aleph/shared'
+import { FAVORITES_BLOCK_ID, LAST_POSITION } from '@aleph/shared'
 
 /**
  * Decorates a raw LocalDataService and pushes typed history commands for each
@@ -138,6 +138,7 @@ export class RecordedLocalDataService implements LocalDataService {
   findPropertyOwner(blockId: string) { return this.raw.findPropertyOwner(blockId) }
   readTrashWindows(windows: ReadonlyArray<readonly [number, number]>) { return this.raw.readTrashWindows(windows) }
   onWorkspaceReloaded(callback: (reload: WorkspaceReload) => void) { return this.raw.onWorkspaceReloaded(callback) }
+  onTrashChange(callback: (named: ReadonlySet<string> | null) => void) { return this.raw.onTrashChange(callback) }
   onWorkspaceLeftOut(callback: (files: string[]) => void) { return this.raw.onWorkspaceLeftOut(callback) }
   onWorkspaceUnread(callback: (files: UnreadFile[]) => void) { return this.raw.onWorkspaceUnread(callback) }
   onLongWrite(callback: (progress: LongWriteProgress) => void) { return this.raw.onLongWrite(callback) }
@@ -381,6 +382,7 @@ export class RecordedLocalDataService implements LocalDataService {
   // Restore is the inverse of trash; only the history replay should call it.
   restoreBlock(blockId: string) { return this.raw.restoreBlock(blockId) }
   takeAwayMade(blockId: string) { return this.raw.takeAwayMade(blockId) }
+  takeValuesBack(valueIds: readonly string[]) { return this.raw.takeValuesBack(valueIds) }
   restoreTemplateDeclines(blockId: string, sources: readonly string[]) { return this.raw.restoreTemplateDeclines(blockId, sources) }
   // Non-trivial inverse — single callsite wraps in a manual batch + record.
   convertToClone(containerPlacementId: string, referencedBlockId: string, asReference?: boolean) {
@@ -490,7 +492,7 @@ export class RecordedLocalDataService implements LocalDataService {
       placementId: result.id,
       blockId,
       parentId,
-      position,
+      position: position === LAST_POSITION ? result.position : position,
       ...(isReference !== undefined ? { isReference } : {}),
     }
     push(cmd, blockId)

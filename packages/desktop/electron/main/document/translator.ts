@@ -32,6 +32,8 @@ import { mergeList, mergeRecord, mergeRows } from './three-way.js'
 import type { DocumentChanges } from './triggers.js'
 import { statement } from '../db/statements.js'
 import { readWaiting } from './waiting.js'
+import { KeptLists, type KeptList } from './kept-lists.js'
+import { IndexLists, type IndexListCounts } from './index-lists.js'
 
 /**
  * A record's hash, as its projection keeps it: the same read from the index
@@ -194,48 +196,137 @@ export function withWaiting(cur: readonly DocumentEntry[], target: readonly Docu
 }
 
 /**
+ * How many entries stand at a list's slots, summed over the slots before
+ * one in a logarithmic number of steps (a Fenwick tree). `setList` asks it
+ * where an entry stands now: before, it searched the list from its start
+ * for every entry, which cost a page of 100,000 rows some 30 s of the main
+ * process at each Enter (backlog #1955, E46).
+ */
+class SlotCounts {
+  private readonly tree: Int32Array
+  constructor(size: number) {
+    this.tree = new Int32Array(size + 1)
+  }
+  add(slot: number, by: number): void {
+    for (let i = slot + 1; i < this.tree.length; i += i & -i) this.tree[i] = (this.tree[i] ?? 0) + by
+  }
+  /** The entries standing at the slots before `slot`. */
+  before(slot: number): number {
+    let sum = 0
+    for (let i = slot; i > 0; i -= i & -i) sum += this.tree[i] ?? 0
+    return sum
+  }
+}
+
+/**
  * A movable list set to `target`, in order, by the fewest deletes, inserts
  * and moves. A new entry takes what `moved` gives it: where it came from.
+ * With `start`, `had` and `target` are a stretch of the list from there
+ * (`stretchOf`), and the list's entries around it stay where they are.
+ *
+ * The walk keeps the entries placed so far at the list's front, each new
+ * one just after the one before it (`prev`), and leaves every entry not yet
+ * placed where it stood, in its order. So an entry's index now is the count
+ * of entries at the slots before its own, where slot 0 holds the entries
+ * placed before the walk kept any where it stood, and slot `o + 1` the entry
+ * that stood at `o`, with the entries placed after it once it was kept.
+ *
+ * `had` is the list as it stands, when the caller read it already or kept
+ * it (`KeptLists`). The answer is `target` as written, each entry as the
+ * list now holds it: with what `moved` gave it, or the stamps it kept.
  */
-export function setList(list: Loro.LoroMovableList, target: readonly DocumentEntry[], moved: (b: string) => Partial<DocumentEntry> | null): void {
+export function setList(
+  list: Loro.LoroMovableList,
+  target: readonly DocumentEntry[],
+  moved: (b: string) => Partial<DocumentEntry> | null,
+  had: readonly DocumentEntry[] = list.toArray() as unknown as DocumentEntry[],
+  start = 0,
+): DocumentEntry[] {
   const want = new Set(target.map((e) => e.b))
-  const cur = list.toArray() as unknown as DocumentEntry[]
-  for (let i = cur.length - 1; i >= 0; i--) {
-    if (!want.has(present(cur[i]).b)) {
-      list.delete(i, 1)
-      cur.splice(i, 1)
-    }
-  }
+  const all = had
+  for (let i = all.length - 1; i >= 0; i--) if (!want.has(present(all[i]).b)) list.delete(start + i, 1)
+  const cur = all.filter((e) => want.has(e.b))
+  // Where each block first stood; a block twice in the list is found at its first, as a search from the start finds it.
+  const stood = new Map<string, number>()
+  cur.forEach((e, o) => {
+    if (!stood.has(e.b)) stood.set(e.b, o)
+  })
+  const counts = new SlotCounts(cur.length + 1)
+  for (let o = 0; o < cur.length; o++) counts.add(o + 1, 1)
   // A reference's mark set where it changed.
-  const mark = (at: number, r: 1 | undefined) => {
-    if ((present(cur[at]).r ?? 0) === (r ?? 0)) return
-    const entry: DocumentEntry = { ...present(cur[at]) }
+  const mark = (o: number, at: number, r: 1 | undefined) => {
+    if ((present(cur[o]).r ?? 0) === (r ?? 0)) return
+    const entry: DocumentEntry = { ...present(cur[o]) }
     if (r === 1) entry.r = 1
     else delete entry.r
-    list.set(at, entry as unknown as Loro.Value)
-    cur[at] = entry
+    list.set(start + at, entry as unknown as Loro.Value)
+    cur[o] = entry
   }
   let prev = -1
+  let slot = 0
+  const out: DocumentEntry[] = []
   for (const e of target) {
-    const j = cur.findIndex((c) => c.b === e.b)
-    if (j === -1) {
+    const o = stood.get(e.b)
+    if (o === undefined) {
       const entry: DocumentEntry = { ...e, ...moved(e.b) }
-      list.insert(prev + 1, entry as unknown as Loro.Value)
-      cur.splice(prev + 1, 0, entry)
+      list.insert(start + prev + 1, entry as unknown as Loro.Value)
+      counts.add(slot, 1)
       prev++
+      out.push(entry)
       continue
     }
+    stood.delete(e.b)
+    const j = counts.before(o + 1)
     if (j > prev) {
-      mark(j, e.r)
+      mark(o, j, e.r)
       prev = j
-      continue
+      slot = o + 1
+    } else {
+      // Before the previous entry: moved down to just after it.
+      list.move(start + j, start + prev)
+      counts.add(o + 1, -1)
+      counts.add(slot, 1)
+      mark(o, prev, e.r)
     }
-    // Before the previous entry: moved down to just after it.
-    list.move(j, prev)
-    const [moving] = cur.splice(j, 1)
-    cur.splice(prev, 0, present(moving))
-    mark(prev, e.r)
+    out.push(present(cur[o]))
   }
+  return out
+}
+
+/** Where a list and its target differ: from `start`, the list's `had` set to `target`, with `after` entries past it alike in both. */
+export interface Stretch {
+  start: number
+  had: readonly DocumentEntry[]
+  target: readonly DocumentEntry[]
+  after: number
+}
+
+/** Two entries alike: the same block, marked a reference or not alike. */
+const alike = (x: DocumentEntry, y: DocumentEntry): boolean => x.b === y.b && (x.r ?? 0) === (y.r ?? 0)
+
+/**
+ * The stretch where a list and its target differ, both holding each block
+ * once (backlog #1978): the entries before it and after it are alike in
+ * both. The whole walk leaves those where they stand and writes nothing for
+ * them, and no block of the stretch stands outside it in either, so
+ * `setList` given the stretch alone writes the whole walk's operations, in
+ * its order (`set-list.test.ts`). A list that holds a block twice has no
+ * such stretch: a block there can stand both inside and outside it.
+ *
+ * `basis`, when given, is the copy of the index's list `had` was written
+ * from, which holds `had`'s blocks entry by entry. The copy keeps each entry
+ * it didn't change as the same object, so an entry of the target that is the
+ * copy's own there is alike with no compare of its block: a page of 100,000
+ * rows compared by their blocks cost about 5 ms a write.
+ */
+export function stretchOf(had: readonly DocumentEntry[], target: readonly DocumentEntry[], basis: readonly DocumentEntry[] | null = null): Stretch {
+  const same = (i: number, j: number) => (basis !== null && basis[i] === target[j]) || alike(present(had[i]), present(target[j]))
+  const most = Math.min(had.length, target.length)
+  let start = 0
+  while (start < most && same(start, start)) start++
+  let after = 0
+  while (after < most - start && same(had.length - 1 - after, target.length - 1 - after)) after++
+  return { start, had: had.slice(start, had.length - after), target: target.slice(start, target.length - after), after }
 }
 
 /** The movable list of `parent` in its bucket; made only when it will hold entries. */
@@ -316,7 +407,7 @@ export interface Beside {
 function againstWas(
   beside: Beside,
   was: NonNullable<Beside['was']>,
-  read: { records: Map<string, BlockRecord | null>; lists: Map<string, DocumentEntry[]>; settings: Array<[SettingsTable, string, SettingsRow[]]> },
+  read: { records: Map<string, BlockRecord | null>; lists: Map<string, readonly DocumentEntry[]>; settings: Array<[SettingsTable, string, SettingsRow[]]> },
   docOf: (id: string) => Loro.LoroDoc,
 ): void {
   for (const [id, rec] of read.records) {
@@ -345,7 +436,32 @@ function againstWasRecord(
   return merged.value
 }
 
+/** Where a list is written: its bucket, the bucket's version before this pass, and whether it is the copy from before a take's import. */
+interface ListSlot {
+  doc: Loro.LoroDoc
+  frontiers: Loro.OpId[]
+  before: boolean
+}
+
+/**
+ * A list to write: as it stands (`had`), the stretch the write walks, whether
+ * its target holds each block once, and the index's copy it is written from.
+ */
+interface ListPlan {
+  parent: string
+  list: Loro.LoroMovableList
+  slot: ListSlot
+  had: readonly DocumentEntry[]
+  stretch: Stretch
+  once: boolean
+  basis: readonly DocumentEntry[] | null
+}
+
 export class Translator {
+  /** The long lists as this translator wrote them last (#1955). */
+  private readonly kept = new KeptLists()
+  /** The long lists as the index holds them, kept by change (#1978). */
+  private readonly indexLists: IndexLists
   /** The rows whose text holds a mention of a block with a given label. */
   private readonly mentioning: Statement
   /** The trails with an end naming a block with a given label. */
@@ -374,6 +490,7 @@ export class Translator {
     /** When a move's entry says it was made. */
     private readonly now: () => number = clockNow,
   ) {
+    this.indexLists = new IndexLists(db, reader)
     this.mentioning = db
       .prepare(
         `SELECT l.source_id FROM block_links l JOIN blocks b ON b.id = l.source_id
@@ -398,6 +515,11 @@ export class Translator {
         "SELECT DISTINCT bp.block_id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE v.ref_block_id = ? AND v.value != ''",
       )
       .pluck()
+  }
+
+  /** What the index's copies of long lists spared, counted (`IndexLists.counts`): for tests. */
+  indexListCounts(): IndexListCounts {
+    return this.indexLists.counts()
   }
 
   /**
@@ -569,8 +691,8 @@ export class Translator {
       if (at === undefined || had === undefined) readWhole(id)
       else if (had !== at) stamped.set(id, at)
     }
-    const lists = new Map<string, DocumentEntry[]>()
-    for (const parent of listed) if (parent !== LIBRARY_BLOCK_ID) lists.set(parent, reader.list(parent))
+    const lists = new Map<string, readonly DocumentEntry[]>()
+    for (const parent of listed) if (parent !== LIBRARY_BLOCK_ID) lists.set(parent, this.indexLists.read(parent))
     const settings: Array<[SettingsTable, string, SettingsRow[]]> = []
     for (const table of SETTINGS) {
       const of =
@@ -599,7 +721,7 @@ export class Translator {
       setUpdated(doc, id, at)
       projections.set(id, { hash: recordHash(present(recordIn(doc, id))), names: this.store.projection(id)?.names ?? reader.names(id) })
     }
-    this.writeLists(lists, (parent) => docFor(parent, 'list'))
+    this.writeLists(lists, (parent) => present(touched.get(slotFor(parent, 'list'))))
     for (const [table, owner, rows] of settings) writeSettings(docFor(owner, 'settings', table.table), table, owner, rows)
 
     // The commits, and what each bucket keeps.
@@ -632,6 +754,7 @@ export class Translator {
         t.from.free()
       }
     })
+    this.kept.settle()
     const loaded = this.store.loads - loadsBefore
     this.store.trim()
     return { buckets: changed, loaded }
@@ -645,33 +768,29 @@ export class Translator {
    * place too is from before: it is a clone's now, and loses its stamp, so
    * no merge reads the two as one row moved two ways.
    */
-  private writeLists(lists: ReadonlyMap<string, DocumentEntry[]>, docFor: (id: string) => Loro.LoroDoc): void {
-    const plans: Array<{ parent: string; list: Loro.LoroMovableList; target: DocumentEntry[] }> = []
+  private writeLists(lists: ReadonlyMap<string, readonly DocumentEntry[]>, slotOf: (id: string) => ListSlot): void {
+    this.kept.begin()
     const left = new Map<string, { parent: string; origin: string }>()
-    // The blocks a list waits for, which no import has brought yet: their entries stay (#111).
-    const awaited = readWaiting(this.store).blocks
-    const held = statement(this.db, 'SELECT 1 FROM blocks WHERE id = ?', { pluck: true })
-    const waits = (b: string) => awaited.has(b) && held.get(b) === undefined
-    for (const [parent, index] of lists) {
-      const list = listOf(docFor(parent), parent, index.length > 0)
-      if (list === undefined) continue
-      // A parent the index still holds keeps the entries waiting for their block.
-      const target =
-        awaited.size === 0 || (parent !== DOCUMENT_ROOTS && held.get(parent) === undefined) ? index : withWaiting(listIn(docFor(parent), parent), index, waits)
-      const want = new Set(target.map((e) => e.b))
-      for (const e of list.toArray() as unknown as DocumentEntry[]) if (!want.has(e.b)) left.set(e.b, { parent, origin: entryOrigin(e, parent) })
-      plans.push({ parent, list, target })
-    }
+    const plans = this.listPlans(lists, slotOf, left)
     const stamp = { t: this.now(), p: this.device }
     const moved = new Map<string, { to: string; origin: string }>()
-    for (const { parent, list, target } of plans) {
+    for (const { parent, list, slot, had, stretch, once, basis } of plans) {
       try {
-        setList(list, target, (b) => {
-          const from = left.get(b)
-          if (from === undefined) return null
-          moved.set(b, { to: parent, origin: from.origin })
-          return from.origin === from.parent ? { from: from.parent, ...stamp } : { from: from.parent, o: from.origin, ...stamp }
-        })
+        const set = setList(
+          list,
+          stretch.target,
+          (b) => {
+            const from = left.get(b)
+            if (from === undefined) return null
+            moved.set(b, { to: parent, origin: from.origin })
+            return from.origin === from.parent ? { from: from.parent, ...stamp } : { from: from.parent, o: from.origin, ...stamp }
+          },
+          stretch.had,
+          stretch.start,
+        )
+        const written = stretch.start === 0 && stretch.after === 0 ? set : had.slice(0, stretch.start).concat(set, had.slice(had.length - stretch.after))
+        // A block twice in the list or the target leaves no stretch to walk: such a list is read again.
+        this.kept.wrote(parent, slot.doc, slot.before || !once || list.length !== written.length ? null : written, basis)
       } finally {
         list.free()
       }
@@ -679,19 +798,66 @@ export class Translator {
     for (const [b, { to, origin }] of moved) {
       for (const parent of this.parents.all(b) as string[]) {
         if (parent === to || parent === LIBRARY_BLOCK_ID) continue
-        const list = listOf(docFor(parent), parent, false)
+        const { doc } = slotOf(parent)
+        const list = listOf(doc, parent, false)
         if (list === undefined) continue
         try {
           const entries = list.toArray() as unknown as DocumentEntry[]
           const i = entries.findIndex((e) => e.b === b)
           const e = entries[i]
-          if (e?.from !== undefined && entryOrigin(e, parent) === origin) list.set(i, (e.r === 1 ? { b, r: 1 } : { b }) as unknown as Loro.Value)
+          if (e?.from === undefined || entryOrigin(e, parent) !== origin) continue
+          list.set(i, (e.r === 1 ? { b, r: 1 } : { b }) as unknown as Loro.Value)
+          this.kept.wrote(parent, doc, null)
         } finally {
           list.free()
         }
       }
     }
   }
+  /**
+   * Each list to write, with its target and the list as it stands: kept from
+   * the translator's last write while its bucket stands where that left it,
+   * read from the bucket otherwise. The entries leaving each list join `left`.
+   */
+  private listPlans(
+    lists: ReadonlyMap<string, readonly DocumentEntry[]>,
+    slotOf: (id: string) => ListSlot,
+    left: Map<string, { parent: string; origin: string }>,
+  ): ListPlan[] {
+    const plans: ListPlan[] = []
+    // The blocks a list waits for, which no import has brought yet: their entries stay (#111).
+    const awaited = readWaiting(this.store).blocks
+    const held = statement(this.db, 'SELECT 1 FROM blocks WHERE id = ?', { pluck: true })
+    const waits = (b: string) => awaited.has(b) && held.get(b) === undefined
+    for (const [parent, index] of lists) {
+      const slot = slotOf(parent)
+      const list = listOf(slot.doc, parent, index.length > 0)
+      if (list === undefined) continue
+      // A parent the index still holds keeps the entries waiting for their block.
+      const target =
+        awaited.size === 0 || (parent !== DOCUMENT_ROOTS && held.get(parent) === undefined) ? index : withWaiting(listIn(slot.doc, parent), index, waits)
+      const kept = this.kept.read(parent, slot.frontiers)
+      const had = kept?.entries ?? (list.toArray() as unknown as DocumentEntry[])
+      // The index's own list, as its copy holds it: each block once (#1978).
+      const basis = target === index && this.indexLists.holds(parent, index) ? index : null
+      const stretch = stretchFor(kept, had, target, basis)
+      const want = new Set(stretch.target.map((e) => e.b))
+      for (const e of stretch.had) if (!want.has(e.b)) left.set(e.b, { parent, origin: entryOrigin(e, parent) })
+      plans.push({ parent, list, slot, had, stretch, once: want.size === stretch.target.length, basis })
+    }
+    return plans
+  }
+}
+
+/**
+ * What of a list a write walks (#1978). A list the translator kept holds each
+ * block once, and so does the index's copy of a list (`basis`): between the
+ * two, the stretch where they differ, which a write under a long list keeps
+ * to the rows it changed. Any other list is walked whole.
+ */
+function stretchFor(kept: KeptList | null, had: readonly DocumentEntry[], target: readonly DocumentEntry[], basis: readonly DocumentEntry[] | null): Stretch {
+  if (kept === null || basis === null) return { start: 0, had, target, after: 0 }
+  return stretchOf(had, basis, kept.basis?.length === had.length ? kept.basis : null)
 }
 
 /**

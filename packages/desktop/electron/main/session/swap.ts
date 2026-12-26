@@ -13,10 +13,13 @@ import { OrgWriter } from '../org-sync/org-writer.js'
 import { sendEverything, setChangeSource } from '../ipc/graph-changed.js'
 import { ChangeSets } from '../change-sets.js'
 import { carryLocalState, replaceIndex } from '../open-workspace.js'
+import { droppedBy, heldBy, idsIn } from '../local-state.js'
+import type { Dropped } from '../document/triggers.js'
 import { LOAD_STAMP } from '../org-sync/load-version.js'
-import { holdsBack, readIndexZone, readOrgFileRecords } from '../org-file-state.js'
+import { holdsBack, readIndexZone, readOrgFileRecords, readOrgFileState, recordOrgFiles } from '../org-file-state.js'
 import { ORG_FLUSH_DEBOUNCE_MS, type SessionOpen } from './context.js'
 import { installBesideIndex } from './copies.js'
+import { nameRebuilt } from './document.js'
 
 /** How long the swap of an index built behind the window waits before it asks again whether a large write has ended (EA15b part 3). */
 const SWAP_RETRY_MS = 100
@@ -159,6 +162,7 @@ export function installSwap(s: SessionOpen): void {
       removeIndex(s.dir, name)
       return
     }
+    let dropped: Dropped
     try {
       const liveId = s.db.prepare('SELECT id FROM placements WHERE block_id = ? AND parent_id = ?').pluck()
       const caught = reloadByHeading(
@@ -172,6 +176,8 @@ export function installSwap(s: SessionOpen): void {
       )
       if (!caught.ok) throw new Error(caught.reason)
       carryLocalState(fresh, s.db)
+      // What the built index lacks of what the kept one holds goes from the record too (#2031): read while both are open, the session's own days carried first. An index still holding an edit the files lack names only what Aleph's last write held.
+      dropped = droppedBy(fresh, heldBy(s.db), readOrgFileState(s.db)?.dirty === true ? idsIn(s.lastText()) : null)
       fresh.close()
     } catch (err) {
       try {
@@ -185,16 +191,7 @@ export function installSwap(s: SessionOpen): void {
     }
     // Built from what the folder's files hold: without the role, or with
     // files held back, they lack edits the document holds (EA13b).
-    const intoIndex = !s.role.writing || holdsBack(s.db)
-    s.releaseIndex()
-    replaceIndex(s.dir, name)
-    try {
-      s.takeIndex(openDatabase(s.dir), intoIndex)
-    } catch (err) {
-      console.error('[org] the index failed to open after the swap; nothing more is written this session:', err)
-      s.stopped = true
-      return
-    }
+    if (!swapIn(s, name, !s.role.writing || holdsBack(s.db), dropped)) return
     s.indexLoad = LOAD_STAMP
     // What the new load's passes changed reaches the files, and the record
     // names this load from here.
@@ -217,16 +214,45 @@ export function installSwap(s: SessionOpen): void {
 }
 
 /**
+ * The index built behind the window takes the kept one's place: built from
+ * what the folder's files hold, it lacks, without the role or with files held
+ * back, edits the document holds (`intoIndex`, EA13b). What the kept index
+ * held that the built one lacks goes from the record too, unless the document
+ * is read into it (#2016, #2031). False when the built index would not open.
+ */
+function swapIn(s: SessionOpen, name: string, intoIndex: boolean, dropped: Dropped): boolean {
+  s.releaseIndex()
+  replaceIndex(s.dir, name)
+  try {
+    s.takeIndex(openDatabase(s.dir), intoIndex)
+  } catch (err) {
+    console.error('[org] the index failed to open after the swap; nothing more is written this session:', err)
+    s.stopped = true
+    return false
+  }
+  nameRebuilt(s, dropped, !intoIndex)
+  return true
+}
+
+/**
  * The save after the swap, which lands at once and so asks the folder
  * nothing: a file changed outside Aleph since the swap's last read of the
  * folder, as long ago as its catch-up took, is read in by heading first, and
- * the merge saved (LR1, backlog #89).
+ * the merge saved (LR1, backlog #89). The record names the load first,
+ * marked until a save lands, since this one may not: a computer that doesn't
+ * write the files records none (#2063), and a write can fail (#2069). A
+ * failure is logged and the swap goes on; the edit waits for the next save.
  */
 function saveAfterSwap(s: SessionOpen): void {
-  if (s.role.writing && s.outsideAmong([...readOrgFileRecords(s.db).keys()]) > 0) {
-    s.dirty = true
-    s.saveOrMerge()
-  } else {
-    s.save()
+  recordOrgFiles(s.db, new Map(), [], { asked: [], left: [] }, s.indexLoad, undefined, false)
+  try {
+    if (s.role.writing && s.outsideAmong([...readOrgFileRecords(s.db).keys()]) > 0) {
+      s.dirty = true
+      s.saveOrMerge()
+    } else {
+      s.save()
+    }
+  } catch (err) {
+    console.error('[org] the save after the swap failed; its edits are the next save’s:', err)
   }
 }

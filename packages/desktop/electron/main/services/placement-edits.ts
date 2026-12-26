@@ -3,7 +3,7 @@
 // (docs/plans/split-placements.md, seam 10).
 
 import { randomUUID } from 'node:crypto'
-import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, type Placement, now as clockNow } from '@aleph/shared'
+import { FAVORITES_BLOCK_ID, LAST_POSITION, LIBRARY_BLOCK_ID, type Placement, now as clockNow } from '@aleph/shared'
 import { PROPERTIES_BLOCK_ID, FIELDS_KIND, TEMPLATE_KIND } from '@aleph/org'
 import { AppError, toPlacement, type Ctx } from './context.js'
 import { requireRow, rawGet } from './sql-rows.js'
@@ -12,11 +12,11 @@ import { fieldsParentOfPlacement, reconcileTagFields } from './typed-field-rows.
 import { assertAnchorStays, assertFramePlaceStays, assertNotIntoCalendar, assertCalendarStays } from './calendar-blocks.js'
 import { routeUnderTag, isTagBlock, isTagContainerOnTag } from './tag-routing.js'
 import { positionAfterLast } from './positions.js'
-import { assertNotIntoLibrary, reconcileLibraryFiling, libraryPositionAt } from './library-filing.js'
+import { assertNotIntoLibrary, reconcileBelow, reconcileLibraryFiling, libraryPositionAt } from './library-filing.js'
 import { assertCanPlaceUnderProperties, assertCanEnterProperties, leaveProperties, ensureDefinitionRow } from './properties-anchor.js'
 import { noteCopyMoved } from './template-declines.js'
 import { isHeldInTrash, settleHeldNode } from './trash-held.js'
-import { statement } from '../db/statements.js'
+import { standsBelow } from './node-places.js'
 
 // --- placement CRUD --------------------------------------------------------
 
@@ -36,7 +36,8 @@ export function createPlacement(
 ): Placement {
   // Placed directly on a tag, a plain block goes into its Template (C2).
   const parentId = routeUnderTag(ctx, requestedParentId, blockShape(ctx, blockId))
-  const position = parentId === requestedParentId ? requestedPosition : positionAfterLast(ctx.db, parentId ?? '')
+  const atEnd = requestedPosition === LAST_POSITION || parentId !== requestedParentId
+  const position = atEnd ? positionAfterLast(ctx.db, parentId ?? '') : requestedPosition
   if (parentId === PROPERTIES_BLOCK_ID) assertCanPlaceUnderProperties(ctx.db, blockId)
   assertNotIntoLibrary(null, parentId)
   assertNotIntoCalendar(ctx.db, parentId)
@@ -112,19 +113,13 @@ export function removePlacement(ctx: Ctx, placementId: string): void {
 /**
  * Is `parentId` the block itself, or somewhere below it? Walks up from the
  * parent through every placement, since a cloned block has more than one
- * way to the root and any of them can lead back to `blockId`.
+ * way to the root and any of them can lead back to `blockId`, and from a
+ * node with no row of its own through the fields that hold it: a row placed
+ * under a value its own subtree holds closes a ring through that field
+ * (backlog #1981, `standsBelow`).
  */
 export function isInsideItself(db: Ctx['db'], blockId: string, parentId: string): boolean {
-  const parentsOf = statement(db, 'SELECT parent_id FROM placements WHERE block_id = ? AND parent_id IS NOT NULL', { pluck: true })
-  const seen = new Set<string>()
-  const frontier = [parentId]
-  for (let current = frontier.pop(); current !== undefined; current = frontier.pop()) {
-    if (current === blockId) return true
-    if (seen.has(current)) continue
-    seen.add(current)
-    for (const next of parentsOf.all(current) as string[]) frontier.push(next)
-  }
-  return false
+  return standsBelow(db, parentId, blockId)
 }
 
 interface PlacedAt {
@@ -157,6 +152,16 @@ function assertTagRowsStay(ctx: Ctx, before: PlacedAt, requestedParentId: string
   }
 }
 
+/**
+ * Out of the Library (to Home), or under a parent that is gone: where the
+ * node sits changed, so does whether it is filed; and under a new parent,
+ * what stands under it may have changed whether it is live (#2001).
+ */
+function refileMoved(ctx: Ctx, before: PlacedAt, newParentId: string | null): void {
+  if (before.parent_id === newParentId) reconcileLibraryFiling(ctx, before.block_id)
+  else reconcileBelow(ctx, [before.block_id])
+}
+
 /** Where a move lands, once the tag and the Library have had their say; refused when it would cut a block off. */
 function moveTarget(
   ctx: Ctx,
@@ -181,7 +186,7 @@ function moveTarget(
   const newPosition =
     newParentId === LIBRARY_BLOCK_ID
       ? libraryPositionAt(ctx.db, before.block_id, requestedPosition)
-      : newParentId === requestedParentId
+      : newParentId === requestedParentId && requestedPosition !== LAST_POSITION
         ? requestedPosition
         : positionAfterLast(ctx.db, newParentId ?? '')
   return { newParentId, newPosition }
@@ -272,9 +277,7 @@ export function movePlacement(
     throw AppError.notFound(placementId)
   }
   if (entering) ensureDefinitionRow(ctx.db, before.block_id, clockNow())
-  // Out of the Library (to Home), or under a parent that is gone: where the
-  // node sits changed, so does whether it is filed.
-  if (!restoringLibrary) reconcileLibraryFiling(ctx, before.block_id)
+  if (!restoringLibrary) refileMoved(ctx, before, newParentId)
   const toFields = fieldsParentOfPlacement(ctx, placementId)
   if (fromFields !== null) reconcileTagFields(ctx, fromFields)
   if (toFields !== null && toFields !== fromFields) reconcileTagFields(ctx, toFields)

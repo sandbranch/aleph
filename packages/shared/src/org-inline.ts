@@ -22,23 +22,19 @@
 // in a sentence, `{=…}`, is an atom too (FX5,
 // docs/plans/fx5-formulas-in-a-sentence.md), and the writer ends with the
 // escapes that make Emacs read it as text (`formula/inline.ts`).
+//
+// Where each marker may close is listed once a reading (`Places`), so a long
+// run of openers that never close costs its length (#2022). The spans
+// inside spans are read from a stack of their own, so no depth of them runs
+// the engine's out (#2023).
 
-import {
-  ZWSP,
-  ZWSP_RE,
-  backtickPieces,
-  escapeCodeBody,
-  isPost,
-  isPre,
-  isSpace,
-  type Emphasis,
-  type InlinePiece,
-  type OrgCodeMark,
-} from './org-code.js'
+import { ZWSP, ZWSP_RE, backtickPieces, escapeCodeBody, isPost, isPre, isSpace, type Emphasis, type InlinePiece, type OrgCodeMark } from './org-code.js'
 import { escapeInlineFormulas, storedInlineBody } from './formula/inline.js'
 import { withoutEscapes } from './formula/stored.js'
-import { inlineFormulaSpans, readInlineFormulaAt } from './link-spans.js'
+import { inlineFormulaSpans, readInlineFormulaAt, strayFormulas } from './link-spans.js'
+import { Places, type Atom } from './org-inline-places.js'
 import { present } from './present'
+import { firstFrom } from './text-scan.js'
 import type { FormulaOptions } from './types/formula.js'
 
 /**
@@ -54,7 +50,7 @@ const BY_MARK: Record<string, Emphasis> = { '*': 'bold', '/': 'italic', _: 'unde
 /** `em` in the writer's order, each style once. */
 export function sortEmphasis(em: Iterable<Emphasis> | undefined): Emphasis[] {
   const set = new Set(em ?? [])
-  return EMPHASES.filter(e => set.has(e))
+  return EMPHASES.filter((e) => set.has(e))
 }
 
 /** A key that two equal sets of styles share. */
@@ -71,12 +67,6 @@ export type StyledPiece =
   | { kind: 'code'; text: string; mark: OrgCodeMark; em: Emphasis[] }
   | { kind: 'atom'; index: number; em: Emphasis[] }
 
-interface Atom {
-  start: number
-  end: number
-  index: number
-}
-
 /** A span the scanner found, both markers taken in. */
 interface Span {
   start: number
@@ -84,116 +74,174 @@ interface Span {
   mark: string
 }
 
-/** Read `s` from `from` to `to`, with `atoms` kept whole. */
-function scan(s: string, atoms: readonly Atom[], from = 0, to = s.length): { pieces: StyledPiece[]; spans: Span[] } {
-  const atomAt = new Map(atoms.map(a => [a.start, a]))
-  const atomOver = (j: number) => atoms.find(a => j >= a.start && j < a.end)
-  const nextAtom = (i: number) => atoms.find(a => a.start >= i)?.start ?? Infinity
-  const pieces: StyledPiece[] = []
-  const spans: Span[] = []
+/** A stretch being read, `i` its next place: the whole reading's, or what a span holds (`nested`), whose edges count as a line's. */
+interface Stretch {
+  i: number
+  from: number
+  to: number
+  em: Emphasis[]
+  nested: boolean
+  /** The marker of the span whose contents these are, or none. */
+  mark: string
+}
 
-  const parse = (a: number, b: number, em: Emphasis[], nested: boolean) => {
-    // An emphasis's contents start and end as a line does.
-    const preAt = (i: number) => (nested && i === a) || isPre(s[i - 1])
-    const postAt = (j: number) => (nested && j === b) || isPost(s[j])
-    let text = ''
-    const flush = () => {
-      const t = text.replace(ZWSP_RE, '')
-      if (t !== '') pieces.push({ kind: 'text', text: t, em })
-      text = ''
-    }
-    const codeAt = (i: number, limit: number): Span | null => {
-      const c = s.charAt(i)
-      if (c === '`') {
-        const j = s.indexOf('`', i + 1)
-        if (j < 0 || j >= limit || j === i + 1 || isSpace(s[i + 1]) || isSpace(s[j - 1])) return null
-        return { start: i, end: j + 1, mark: c }
-      }
-      if (!preAt(i) || i + 1 >= limit || isSpace(s[i + 1])) return null
-      for (let j = i + 2; j < limit; j++) {
-        if (s[j] !== c || isSpace(s[j - 1])) continue
-        if (postAt(j + 1)) return { start: i, end: j + 1, mark: c }
-      }
-      return null
-    }
-    // Highlight, `==…==`: Org's rule with a two-character marker.
-    const highlightAt = (i: number): Span | null => {
-      if (s[i + 1] !== '=' || !preAt(i) || i + 2 >= b || isSpace(s[i + 2])) return null
-      for (let j = i + 3; j + 1 < b; j++) {
-        const over = atomOver(j)
-        if (over !== undefined) {
-          j = over.end - 1
-          continue
-        }
-        if (s[j] !== '=' || s[j + 1] !== '=' || isSpace(s[j - 1])) continue
-        if (postAt(j + 2)) return { start: i, end: j + 2, mark: '==' }
-      }
-      return null
-    }
-    const emAt = (i: number): Span | null => {
-      const c = s.charAt(i)
-      if (!preAt(i) || i + 1 >= b || isSpace(s[i + 1])) return null
-      for (let j = i + 2; j < b; j++) {
-        const over = atomOver(j)
-        if (over !== undefined) {
-          j = over.end - 1
-          continue
-        }
-        if (s[j] !== c || isSpace(s[j - 1])) continue
-        if (postAt(j + 1)) return { start: i, end: j + 1, mark: c }
-      }
-      return null
-    }
+/** Whether a span may open at `i` in `st`: an emphasis's contents start as a line does. */
+const opensAt = (r: Places, st: Stretch, i: number): boolean => (st.nested && i === st.from) || r.preAt(i)
 
-    let i = a
-    while (i < b) {
-      const atom = atomAt.get(i)
-      if (atom !== undefined) {
-        flush()
-        pieces.push({ kind: 'atom', index: atom.index, em })
-        i = atom.end
-        continue
-      }
-      const c = s.charAt(i)
-      if (c === '=' && s[i + 1] === '=') {
-        const span = highlightAt(i)
-        if (span !== null) {
-          flush()
-          spans.push(span)
-          parse(span.start + 2, span.end - 2, sortEmphasis([...em, 'highlight']), true)
-          i = span.end
-          continue
-        }
-      }
-      if (c === '~' || c === '=' || c === '`') {
-        const span = codeAt(i, Math.min(b, nextAtom(i + 1)))
-        if (span !== null) {
-          flush()
-          spans.push(span)
-          const body = s.slice(span.start + 1, span.end - 1).replace(ZWSP_RE, '')
-          pieces.push({ kind: 'code', text: body, mark: c === '=' ? '=' : '~', em })
-          i = span.end
-          continue
-        }
-      } else if (BY_MARK[c] !== undefined) {
-        const span = emAt(i)
-        if (span !== null) {
-          flush()
-          spans.push(span)
-          parse(span.start + 1, span.end - 1, sortEmphasis([...em, present(BY_MARK[c])]), true)
-          i = span.end
-          continue
-        }
-      }
-      text += c
-      i++
-    }
-    flush()
+/** The span `mark` opens at `i`, closing from `at` as `Places.close` finds it; its end is kept when none does. */
+function closedBy(r: Places, mark: string, i: number, within: { at: number; end: number; edge: boolean }): Span | null {
+  const { at, end, edge } = within
+  const j = r.close(mark, at, end, edge)
+  if (j >= 0) return { start: i, end: j + mark.length, mark }
+  r.failed(mark, i, end)
+  return null
+}
+
+/** The code that opens at `i`: `~…~`, `=…=` or a backtick pair, ending before the next atom. */
+function codeAt(r: Places, st: Stretch, i: number): Span | null {
+  const c = r.s.charAt(i)
+  const limit = Math.min(st.to, r.nextAtom(i + 1))
+  if (c === '`') {
+    const j = r.backtick(i + 1)
+    if (j < 0 || j >= limit || j === i + 1 || r.spaceAfter(i) || r.spaceBefore(j)) return null
+    return { start: i, end: j + 1, mark: c }
+  }
+  if (!opensAt(r, st, i) || i + 1 >= limit || r.spaceAfter(i)) return null
+  return closedBy(r, c, i, { at: i + 2, end: limit, edge: st.nested && limit === st.to })
+}
+
+/** Highlight, `==…==`: Org's rule with a two-character marker. */
+function highlightAt(r: Places, st: Stretch, i: number): Span | null {
+  if (!opensAt(r, st, i) || i + 2 >= st.to || r.spaceAfter(i + 1)) return null
+  return closedBy(r, '==', i, { at: i + 3, end: st.to, edge: st.nested })
+}
+
+/** The emphasis that opens at `i` with its one-character marker. */
+function emphasisAt(r: Places, st: Stretch, i: number): Span | null {
+  if (!opensAt(r, st, i) || i + 1 >= st.to || r.spaceAfter(i)) return null
+  return closedBy(r, r.s.charAt(i), i, { at: i + 2, end: st.to, edge: st.nested })
+}
+
+/** What opens at `i`: a span, with the style it gives what it holds, or with none for code; null when nothing does. */
+function spanAt(r: Places, st: Stretch, i: number): { span: Span; style: Emphasis | null } | null {
+  const c = r.s.charAt(i)
+  if (c === '=' && r.s[i + 1] === '=' && !r.spacedAt(i + 1)) {
+    const span = highlightAt(r, st, i)
+    if (span !== null) return { span, style: 'highlight' }
+  }
+  if (c === '~' || c === '=' || c === '`') {
+    const span = codeAt(r, st, i)
+    return span === null ? null : { span, style: null }
+  }
+  const style = BY_MARK[c]
+  const span = style === undefined ? null : emphasisAt(r, st, i)
+  return span === null ? null : { span, style: present(style) }
+}
+
+/** What the writer asks of a reading of its own output: a space wherever a span opens that it didn't mean. */
+interface Judge {
+  /** The places of `s` a zero-width space goes before, added to as the reading goes. */
+  spaced: Set<number>
+  /** Where the space goes that stops `span`; null when the writer meant it. */
+  stop: (span: Span) => number | null
+}
+
+/** The stretch of a text a reading takes; `nested` when its two ends count as a line's edges. */
+interface Line {
+  from?: number
+  to?: number
+  nested?: boolean
+}
+
+/** Read `s`, or the stretch of it `line` gives, with `atoms` kept whole. */
+function scan(s: string, atoms: readonly Atom[], line: Line = {}, judge?: Judge): { pieces: StyledPiece[]; spans: Span[] } {
+  const { from = 0, to = s.length, nested = false } = line
+  const atomAt = new Map(atoms.map((a) => [a.start, a]))
+  for (;;) {
+    const read = readOnce(new Places(s, atoms, from, to, judge?.spaced), atomAt, { i: from, from, to, em: [], nested, mark: '' }, judge)
+    if (read !== null) return read
+  }
+}
+
+/** The pieces of one reading, and the text read so far in its innermost stretch, which every stretch puts out before another opens or it ends. */
+class Pieces {
+  readonly pieces: StyledPiece[] = []
+  text = ''
+
+  flush(em: Emphasis[]): void {
+    const t = this.text.replace(ZWSP_RE, '')
+    if (t !== '') this.pieces.push({ kind: 'text', text: t, em })
+    this.text = ''
   }
 
-  parse(from, to, [], false)
+  /** `piece` after the text in hand. */
+  put(piece: StyledPiece): void {
+    this.flush(piece.em)
+    this.pieces.push(piece)
+  }
+}
+
+/** The code `span` holds, as its piece. */
+function codePiece(s: string, span: Span, em: Emphasis[]): StyledPiece {
+  const body = s.slice(span.start + 1, span.end - 1).replace(ZWSP_RE, '')
+  return { kind: 'code', text: body, mark: span.mark === '=' ? '=' : '~', em }
+}
+
+/** What `span`, an emphasis in `style`, holds, as a stretch to read. */
+function inside(span: Span, style: Emphasis, em: readonly Emphasis[]): Stretch {
+  const from = span.start + span.mark.length
+  return { i: from, from, to: span.end - span.mark.length, em: sortEmphasis([...em, style]), nested: true, mark: span.mark }
+}
+
+/** One reading of `whole`; null when a space the judge put in changes what was read already. */
+function readOnce(
+  places: Places,
+  atomAt: ReadonlyMap<number, Atom>,
+  whole: Stretch,
+  judge: Judge | undefined,
+): { pieces: StyledPiece[]; spans: Span[] } | null {
+  const { s } = places
+  const out = new Pieces()
+  const spans: Span[] = []
+
+  const open: Stretch[] = [whole]
+  for (let st = open[open.length - 1]; st !== undefined; st = open[open.length - 1]) {
+    const i = st.i
+    if (i >= st.to) {
+      out.flush(st.em)
+      open.pop()
+      continue
+    }
+    const atom = atomAt.get(i)
+    if (atom !== undefined) {
+      out.put({ kind: 'atom', index: atom.index, em: st.em })
+      st.i = atom.end
+      continue
+    }
+    const found = spanAt(places, st, i)
+    if (found === null) {
+      out.text += s.charAt(i)
+      st.i++
+      continue
+    }
+    const { span, style } = found
+    const space = judge?.stop(span) ?? null
+    if (space !== null) {
+      judge?.spaced.add(space)
+      // Read again from this place, which the space has changed.
+      if (places.take(space, open)) return null
+      continue
+    }
+    spans.push(span)
+    st.i = span.end
+    if (style === null) out.put(codePiece(s, span, st.em))
+    else {
+      out.flush(st.em)
+      open.push(inside(span, style, st.em))
+    }
+  }
   // Neighbours of one style read as one: `*a* *b*` and its spaces.
-  return { pieces: joinNeighbours(pieces), spans }
+  return { pieces: joinNeighbours(out.pieces), spans }
 }
 
 /** The pieces with each run of text pieces of one style joined into one. */
@@ -215,7 +263,12 @@ export function readStyled(segments: readonly InlineSegment[]): StyledPiece[] {
     if (seg.kind === 'atom') atoms.push({ start: s.length, end: s.length + seg.text.length, index })
     s += seg.text
   })
-  const settled = settleHighlight(scan(s, atoms).pieces, p => p.kind === 'atom')
+  return styledStretch(s, atoms, 0, s.length)
+}
+
+/** `readStyled` of the stretch of `s` from `from` to `to`, read as if it stood alone; its atoms' places are places in `s`. */
+export function styledStretch(s: string, atoms: ReadonlyArray<{ start: number; end: number; index: number }>, from: number, to: number): StyledPiece[] {
+  const settled = settleHighlight(scan(s, atoms, { from, to, nested: true }).pieces, (p) => p.kind === 'atom')
   // Spaces the highlight came back to read as one with their neighbours.
   return joinNeighbours(settled)
 }
@@ -224,7 +277,7 @@ export function readStyled(segments: readonly InlineSegment[]): StyledPiece[] {
 function settleOne(p: { em?: readonly Emphasis[] }, join: boolean, linkOutside: boolean): void {
   const em = p.em ?? []
   if (join && !em.includes('highlight')) p.em = sortEmphasis([...em, 'highlight'])
-  else if (!join && linkOutside && em.includes('highlight')) p.em = em.filter(e => e !== 'highlight')
+  else if (!join && linkOutside && em.includes('highlight')) p.em = em.filter((e) => e !== 'highlight')
 }
 
 /**
@@ -237,7 +290,7 @@ function settleOne(p: { em?: readonly Emphasis[] }, join: boolean, linkOutside: 
  * so what the editor shows is what the file reads back.
  */
 export function settleHighlight<T extends { kind: string; em?: readonly Emphasis[] }>(pieces: readonly T[], isLink: (p: T) => boolean): T[] {
-  const out = pieces.map(p => ({ ...p }))
+  const out = pieces.map((p) => ({ ...p }))
   const blank = (p: T) => p.kind === 'text' && (p as unknown as { text: string }).text.replace(ZWSP_RE, '').trim() === ''
   const gap = (p: T | undefined) => p !== undefined && (isLink(p) || blank(p))
   const lit = (p: T | undefined) => p?.em?.includes('highlight') === true
@@ -267,8 +320,8 @@ export function settleHighlight<T extends { kind: string; em?: readonly Emphasis
  * them.
  */
 export function plainInline(s: string, from = 0, to = s.length): string {
-  return scan(s, [], from, to)
-    .pieces.map(p => (p.kind === 'atom' ? '' : p.text))
+  return scan(s, [], { from, to })
+    .pieces.map((p) => (p.kind === 'atom' ? '' : p.text))
     .join('')
 }
 
@@ -293,33 +346,38 @@ const blank = (u: Unit) => u.kind === 'char' && isSpace(u.ch)
  */
 export function codeStyles(text: string, mark: OrgCodeMark, em: Iterable<Emphasis>): Emphasis[] {
   let styles = sortEmphasis(em)
+  const b = escapeCodeBody(text, mark)
   for (;;) {
-    let b = escapeCodeBody(text, mark)
-    let dropped: Emphasis | null = null
-    for (let guard = 2 * b.length + 2; guard > 0; guard--) {
-      const at = closingIn(b, mark, styles)
-      if (at === null) break
-      if (at.i === 0) {
-        dropped = at.e
-        break
-      }
-      b = b.slice(0, at.i) + ZWSP + b.slice(at.i)
-    }
+    const dropped = closedInside(b, mark, styles)
     if (dropped === null) return styles
-    styles = styles.filter(e => e !== dropped)
+    styles = styles.filter((e) => e !== dropped)
   }
 }
 
-/** The first marker in a code body that would close a style around it, or the code. */
-function closingIn(b: string, mark: OrgCodeMark, styles: readonly Emphasis[]): { i: number; e: Emphasis | null } | null {
-  for (let i = 0; i < b.length; i++) {
+/**
+ * The first style no escape keeps open over the code body `b`, or null. Each
+ * marker that would close a style, or the code, takes a space before it,
+ * which can make a marker just before close in turn, and so on back to the
+ * body's start.
+ */
+function closedInside(b: string, mark: OrgCodeMark, styles: readonly Emphasis[]): Emphasis | null {
+  const spaced = new Set<number>()
+  // What stands after `b[end - 1]` lets a marker there close.
+  const post = (end: number) => end < b.length && (spaced.has(end) || isPost(b[end]))
+  const closing = (i: number): { e: Emphasis | null } | null => {
     // Before the body is the code's own marker, which is no space.
-    if (i > 0 && isSpace(b[i - 1])) continue
-    for (const e of styles) {
-      const m = MARK[e]
-      if (b.startsWith(m, i) && i + m.length < b.length && isPost(b[i + m.length])) return { i, e }
-    }
-    if (i > 0 && b[i] === mark && i + 1 < b.length && isPost(b[i + 1])) return { i, e: null }
+    if (spaced.has(i) || (i > 0 && isSpace(b[i - 1]))) return null
+    const e = styles.find((style) => b.startsWith(MARK[style], i) && (MARK[style].length === 1 || !spaced.has(i + 1)) && post(i + MARK[style].length))
+    if (e !== undefined) return { e }
+    return i > 0 && b[i] === mark && post(i + 1) ? { e: null } : null
+  }
+  for (let i = 0; i < b.length; i++) {
+    const found = closing(i)
+    if (found === null) continue
+    if (i === 0) return found.e
+    spaced.add(i)
+    // A marker one or two characters before may close now: read them again.
+    i = Math.max(-1, i - 3)
   }
   return null
 }
@@ -355,7 +413,7 @@ function unitsFromPieces(pieces: readonly InlinePiece[]): Unit[] {
     } else {
       const t = p.text.replace(ZWSP_RE, '')
       const lead = t.slice(0, t.length - t.trimStart().length)
-      const body = t.slice(lead.length).replace(/\s+$/u, '')
+      const body = t.slice(lead.length).trimEnd()
       chars(lead, em)
       if (body !== '') units.push({ kind: 'code', text: body, mark: p.mark, em: new Set(codeStyles(body, p.mark, em)) })
       chars(t.slice(lead.length + body.length), em)
@@ -410,6 +468,12 @@ function trimRun(units: Unit[], k: number, end: number, e: Emphasis): void {
 export function writeInline(pieces: readonly InlinePiece[]): string {
   const units = unitsOf(pieces)
   let out = ''
+  // The last character written, kept aside: asking the growing string for it copies the string each time.
+  let tail: string | undefined
+  const put = (written: string) => {
+    out += written
+    tail = written.charAt(written.length - 1)
+  }
   const intended: Span[] = []
   const raws: Atom[] = []
   const formulas: Atom[] = []
@@ -422,89 +486,104 @@ export function writeInline(pieces: readonly InlinePiece[]): string {
   const justOpened = () => last === 'open'
   /** Before `first`, the next character out: a closing marker wants room. */
   const room = (first: string | undefined) => {
-    if (last === 'close' && !isPost(first)) out += ZWSP
+    if (last === 'close' && !isPost(first)) put(ZWSP)
   }
   const open = (e: Emphasis) => {
     room(MARK[e][0])
-    if (!justOpened() && !isPre(out[out.length - 1])) out += ZWSP
+    if (!justOpened() && !isPre(tail)) put(ZWSP)
     stack.push({ e, start: out.length })
-    out += MARK[e]
+    put(MARK[e])
     last = 'open'
   }
   const close = () => {
     const top = present(stack.pop())
-    out += MARK[top.e]
+    put(MARK[top.e])
     intended.push({ start: top.start, end: out.length, mark: MARK[top.e] })
     last = 'close'
   }
 
   for (const u of units) {
-    const below = stack.findIndex(x => !u.em.has(x.e))
+    const below = stack.findIndex((x) => !u.em.has(x.e))
     if (below >= 0) while (stack.length > below) close()
-    const opening = EMPHASES.filter(e => u.em.has(e) && !stack.some(x => x.e === e))
+    const opening = EMPHASES.filter((e) => u.em.has(e) && !stack.some((x) => x.e === e))
     // A style opened again after a close can't start on a space: it goes
     // before the markers, with the styles still open.
     if (opening.length > 0 && blank(u)) {
       room((u as { ch: string }).ch)
-      out += (u as { ch: string }).ch
+      put((u as { ch: string }).ch)
       last = 'other'
-      u.em = new Set(stack.map(x => x.e))
+      u.em = new Set(stack.map((x) => x.e))
       continue
     }
     for (const e of opening) open(e)
     if (u.kind === 'char') {
       room(u.ch)
-      out += u.ch
+      put(u.ch)
       last = 'other'
     } else if (u.kind === 'raw') {
       room(u.text[0])
       const atom = { start: out.length, end: out.length + u.text.length, index: raws.length }
       raws.push(atom)
       if (u.formula) formulas.push(atom)
-      out += u.text
+      put(u.text)
       last = 'other'
     } else {
       const mark = codeMarkFor(u.text, u.mark)
       room(mark)
       // An opening marker just written is the contents' start, which counts.
-      if (!justOpened() && !isPre(out[out.length - 1])) out += ZWSP
+      if (!justOpened() && !isPre(tail)) put(ZWSP)
       const start = out.length
-      out += mark + escapeCodeBody(u.text, mark) + mark
+      put(mark + escapeCodeBody(u.text, mark) + mark)
       intended.push({ start, end: out.length, mark })
       last = 'close'
     }
   }
   while (stack.length > 0) close()
 
-  // Read it back. A span the writer didn't mean takes a zero-width space
-  // just inside its first marker (between a highlight's two); one that ends
-  // early, before its early closing marker.
-  const insert = (at: number) => {
-    out = out.slice(0, at) + ZWSP + out.slice(at)
-    for (const r of [...intended, ...raws]) {
-      if (r.start >= at) r.start++
-      if (r.end >= at) r.end++
-    }
-  }
-  for (let guard = out.length + 1; guard > 0; guard--) {
-    const found = scan(out, raws).spans
-    const meant = (sp: Span) => intended.some(m => m.start === sp.start && m.end === sp.end && m.mark === sp.mark)
-    const wrong = found.find(sp => !meant(sp))
-    if (wrong === undefined) break
-    const early = intended.find(m => m.start === wrong.start && m.mark === wrong.mark && wrong.end < m.end)
-    insert(early !== undefined ? wrong.end - wrong.mark.length : wrong.start + 1)
-  }
+  const read = escapeSpans(out, intended, raws)
+  out = read.out
   if (!out.includes('{=')) return out
   // A `{=…}` the pieces hold as text would read back as a formula: a
   // zero-width space between its `{` and `=` keeps it text (FX5 2.4).
-  for (let at = strayFormulaAt(out, formulas), guard = out.length; at >= 0 && guard > 0; at = strayFormulaAt(out, formulas), guard--) insert(at + 1)
-  return escapeInlineFormulas(out)
+  const meant = new Set(formulas.map((f) => read.moved(f.start)))
+  return escapeInlineFormulas(
+    spacedOut(
+      out,
+      strayFormulas(out, meant).map((at) => at + 1),
+    ),
+  )
 }
 
-/** Where `out` holds a `{=…}` that no formula piece wrote, the first one; -1 when it holds none. */
-function strayFormulaAt(out: string, formulas: readonly Atom[]): number {
-  const stray = inlineFormulaSpans(out).find(([start]) => !formulas.some((f) => f.start === start))
-  return stray === undefined ? -1 : stray[0]
+/** `text` with a zero-width space before each of `places`, which come in order. */
+function spacedOut(text: string, places: readonly number[]): string {
+  let out = ''
+  let at = 0
+  for (const place of places) {
+    out += text.slice(at, place) + ZWSP
+    at = place
+  }
+  return out + text.slice(at)
+}
+
+/**
+ * `out` read back, with a zero-width space wherever a span opens that the
+ * writer didn't mean: just inside its first marker (between a highlight's
+ * two), or for one that ends early, before its early closing marker. `moved`
+ * gives where a place of `out` stands once the spaces are in.
+ */
+function escapeSpans(out: string, intended: readonly Span[], raws: readonly Atom[]): { out: string; moved: (at: number) => number } {
+  const meant = new Map(intended.map((m) => [m.start, m]))
+  const spaced = new Set<number>()
+  const stop = (sp: Span): number | null => {
+    const m = meant.get(sp.start)
+    if (m?.mark !== sp.mark) return sp.start + 1
+    // A space just after a meant span moves its end past the marker, so the span as read is no longer it.
+    if (sp.end === m.end && !spaced.has(m.end)) return null
+    return sp.end < m.end || sp.end === m.end ? sp.end - sp.mark.length : sp.start + 1
+  }
+  scan(out, raws, {}, { spaced, stop })
+  const places = [...spaced].sort((a, b) => a - b)
+  return { out: spacedOut(out, places), moved: (at) => at + firstFrom(places, at + 1) }
 }
 
 /**

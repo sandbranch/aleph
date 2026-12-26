@@ -44,7 +44,8 @@ export async function pageSteps({ s, t, step, call, only: ONLY, openUrl, pause }
   // on the day: "Audit shelf", three children each holding a row, whose
   // layout the steps choose from View…, and "Audit long page", 260 rows. The
   // steps run in this order, each one's prepare reaching its own state from
-  // any other, so one runs alone. The rows go to the trash after them.
+  // any other, so one runs alone. After them the rows are deleted for good,
+  // and the window goes back to the day.
   const layouts = ['choose a card layout', 'choose a tab', '+ Add tab']
   const levelTag = 'choose a Calendar level tag'
   const exported = 'export a 260-row page'
@@ -252,8 +253,17 @@ export async function pageSteps({ s, t, step, call, only: ONLY, openUrl, pause }
   rmSync(exportDir, { recursive: true, force: true })
   await s.page.keyboard.press('Escape')
   if (shelves !== null) {
+    // Out of the trash too, with every row under them (backlog #1973).
     await call('trash_blocks', { blockIds: [shelves.shelf, shelves.long] })
+    await call('delete_for_good', { ids: [shelves.shelf, shelves.long] })
     await s.quiet()
-    console.log('the layouts and the long page in the trash')
+    console.log('the layouts and the long page deleted')
+    // Then back on the day the steps began from, read with the rows gone. A
+    // page deleted for good while on screen stays shown until a later change
+    // reaches the window (backlog #2049), and the next step, a live reload,
+    // would pay for leaving it: 265 mounts that are none of the reload's. Rows
+    // taken off the day on screen would land in it too (#2028).
+    await openUrl(s, `aleph://id/${t.day.id}`)
+    await pause(s.page, 1500)
   }
 }

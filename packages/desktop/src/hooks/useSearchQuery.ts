@@ -9,7 +9,9 @@ import { sharedRead, type SharedReads } from '../lib/shared-read.js'
 // opens with its results in the render that shows its title. Read while the
 // node's search topic hasn't moved, and briefly.
 const PRIME_TTL_MS = 2000
-const primed = new Map<string, { query: SearchQuery; version: number; at: number }>()
+// Each with the version of a node's history it was read from (H2): read in
+// another, it is another version's (as `useBlockProperties`).
+const primed = new Map<string, { query: SearchQuery; version: number; at: number; scope: string | null }>()
 
 // The reads still waiting for their answers. A node on screen twice, a pin
 // in the sidebar that is also a row of the page, reads its query once: the
@@ -19,13 +21,13 @@ const reading: SharedReads<SearchQuery | null> = new Map()
 
 /** `query`, read for `blockId` at its search topic's `version`, for the next render that asks. */
 export function primeSearchQuery(blockId: string, query: SearchQuery, version: number): void {
-  primed.set(blockId, { query, version, at: performance.now() })
+  primed.set(blockId, { query, version, at: performance.now(), scope: historyScope() })
 }
 
 function primedQuery(blockId: string, version: number): SearchQuery | null {
   const p = primed.get(blockId)
   if (p === undefined) return null
-  if (p.version !== version || performance.now() - p.at > PRIME_TTL_MS) {
+  if (p.version !== version || p.scope !== historyScope() || performance.now() - p.at > PRIME_TTL_MS) {
     primed.delete(blockId)
     return null
   }
@@ -64,10 +66,11 @@ export function useSearchQuery(blockId: string) {
     }
   }, [blockId, version])
 
-  // Asked for another node, the query a read ahead primed, in this render.
+  // Asked for another node, the query a read ahead primed, in this render;
+  // without one it is unread, and never the node before's.
   if (state.id !== blockId && blockId) {
     const query = primedQuery(blockId, version)
-    if (query !== null) return { query, loading: false }
+    return { query, loading: query === null }
   }
   return { query: state.query, loading: state.loading }
 }

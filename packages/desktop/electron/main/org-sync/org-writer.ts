@@ -479,10 +479,7 @@ export class OrgWriter {
     this.reset('the writer stopped')
   }
 
-  /**
-   * Whether a write since the last render changed what the files hold. A
-   * writer not recording says so, since it can't tell.
-   */
+  /** Whether a write since the last render changed what the files hold. A writer not recording says so, since it can't tell. */
   changed(): boolean {
     return this.forced !== null || this.anyChange === null || this.anyChange.get() === 1
   }
@@ -512,6 +509,11 @@ export class OrgWriter {
    */
   labelsBehind(): boolean {
     return labelsBehind(this.db) || this.ahead()
+  }
+
+  /** The tenure as the writer ended: another computer may write the holders a catch-up rendered, so the next tenure's starts again (#2062). */
+  tenureEnded(): void {
+    this.catching.clear()
   }
 
   /** Whether the catch-up has a step to take: a node no typing defers. */
@@ -840,10 +842,7 @@ export class OrgWriter {
     return new Set([...reached.paths, ...(this.forced?.paths ?? [])])
   }
 
-  /**
-   * The next render takes the whole folder: after a write that failed, or a
-   * check that found the files and the index apart.
-   */
+  /** The next render takes the whole folder: after a write that failed, or a check that found the files and the index apart. */
   reset(reason: string): void {
     this.coldReason = reason
     this.readAhead = null

@@ -52,6 +52,9 @@ describe('what Settings › Storage says of the unused attachments (A3)', () => 
   it('says why Clean up is held, in place of a claim that every file is linked (backlog #1353)', () => {
     expect(unusedLine({ moving: null, unused: [], cleaned: null, held: 'not-writer' }, MAC)).toBe('Another computer looks after these files. Clean up from there.')
     expect(unusedLine({ moving: null, unused: [], cleaned: null, held: 'not-in-step' }, MAC)).toBe('This computer is still catching up with your others. Clean up waits until it has.')
+    expect(unusedLine({ moving: null, unused: [], cleaned: null, held: 'other-apart' }, MAC)).toBe(
+      'Another of your computers may have changes that haven’t reached this one. Open Aleph on it, and Clean up will wait until they arrive.',
+    )
     expect(unusedLine({ moving: null, unused: null, cleaned: null, held: 'not-writer' }, MAC)).toBe('Counting…')
     expect(unusedLine({ moving: null, unused: [], cleaned: null, held: null }, MAC)).toBe('Every file here is linked from a node.')
   })

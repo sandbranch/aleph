@@ -1,10 +1,13 @@
 // What the row-gesture walks paste and copy (outline-edit.test.ts): the rows
 // a paste brings, a Duplicate's copy of a row the window holds, and the dated
-// tasks the copies' walk adds to its workspace. Moved out of the test whole
-// (backlog #1885), so the walk of a row made last under a page fits beside it.
+// tasks the copies' walk adds to its workspace, and the lists a copy makes
+// under the values it copies whole. Moved out of the test whole (backlog
+// #1885), so the walk of a row made last under a page fits beside it.
 
+import type { Database } from 'better-sqlite3'
 import { isNoView, listKey, present, type BlockWithPlacement, type PastedNode, type TaskState } from '@aleph/shared'
 import { normalizeNote } from '@aleph/org'
+import { ownFieldsBelowArm, rowsBelowArm } from '../electron/main/services/node-places.js'
 
 /**
  * Rows a paste brings: plain ones, a box, a note or a web link on some, rows
@@ -69,6 +72,20 @@ export function copied(row: BlockWithPlacement, lists: Map<string, BlockWithPlac
     children,
     ...(present(row.facts).origin !== undefined ? { origin: present(row.facts).origin } : {}),
   }
+}
+
+/**
+ * The lists a Duplicate made under the values its copies' fields hold that are new: a value that lives in a field
+ * alone is copied whole with the rows under it (backlog #1481), a node the window has never read, whose rows, and
+ * theirs, it reads once that value is opened (#1930). `held` is what the copies' fields hold, `before` the lists
+ * the window held before the copy.
+ */
+export function copiedValueLists(db: Database, held: readonly string[], before: ReadonlyMap<string, unknown>): string[] {
+  const fresh = held.filter((id) => !before.has(listKey(id)))
+  const below = db.prepare(
+    `WITH RECURSIVE sub(id) AS (SELECT value FROM json_each(?) UNION ${rowsBelowArm('sub')} UNION ${ownFieldsBelowArm('sub')}) SELECT id FROM sub`,
+  )
+  return (below.pluck().all(JSON.stringify(fresh)) as string[]).map(listKey).filter((key) => !before.has(key))
 }
 
 /** Tasks with dates on their planning line, one repeating, for the copies' walk. */

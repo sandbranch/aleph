@@ -21,7 +21,7 @@ async function setFieldTo(field: BlockProperty, nodeId: string, label: string): 
     'set-field',
     async () => {
       if (!field.propertyMulti) {
-        for (const v of field.values) await recordRemovePropertyValue(v.id, address, v.value, v.refBlockId)
+        for (const v of field.values) await recordRemovePropertyValue(v.id)
       }
       await localDataService.addPropertyValue(address, label, nodeId)
     },

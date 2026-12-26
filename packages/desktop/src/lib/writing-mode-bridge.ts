@@ -10,10 +10,10 @@ export function onWritingModeMenu(callback: () => void): () => void {
   }
 }
 
-/** Whether this window is in the mode, for the menu's tick. */
-export function tellWritingMode(on: boolean): void {
+/** Whether this window is in the mode, and whether the menu's item does anything here: its tick, and its grey. */
+export function tellWritingMode(on: boolean, takes: boolean): void {
   try {
-    window.aleph.writingModeState(on)
+    window.aleph.writingModeState(on, takes)
   } catch {
     // why: no bridge under test.
   }

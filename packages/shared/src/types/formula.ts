@@ -126,6 +126,9 @@ export type TitleRead =
 
 export type FormulaBinaryOp = '+' | '-' | '*' | '/' | '^' | '&' | '=' | '<>' | '<' | '>' | '<=' | '>='
 
+/** A comparison operator of the formula language, as a criterion, the evaluator and a column's `compare` read it. */
+export type ComparisonOp = '=' | '<>' | '<' | '>' | '<=' | '>='
+
 /** A link to a block: its id, and its label as the text holds it, unescaped. */
 export interface FormulaLink {
   readonly id: string
@@ -295,6 +298,8 @@ export interface FormulaColumn {
   at(i: number): FormulaValue
   /** What SUM, AVERAGE, COUNT, COUNTA, MIN and MAX read of it with no item a row; null when an item is anything but a number, text or empty. */
   numbers(): FormulaNumbers | null
+  /** Whether each item compares so with `value`, 1 or 0, with no item made; null when an item needs its own reading (backlog #1713). */
+  compare?(op: ComparisonOp, value: FormulaValue): Uint8Array | null
 }
 
 /** A column's numbers, its empty items left out and its text items counted alone. */
@@ -317,8 +322,6 @@ export interface FormulaReads {
   readonly rows: ReadonlySet<string>
   /** The rows above the formula's node, with their values. */
   readonly above: boolean
-  /** A node's own field: `node + ' ' + field`. */
-  readonly fields: ReadonlySet<string>
   /** Fields read on every row of the lists read (`rows`, `above`). */
   readonly fieldsAcross: ReadonlySet<string>
   /** Whether it read the clock (`TODAY`): it runs again when the day changes. */
@@ -332,6 +335,12 @@ export interface FormulaReads {
  * node yields, for the faint values beside a formula's links.
  */
 export type KeptFormula = { readonly value: FormulaResult } | { readonly pending: true }
+
+/** A formula as a link to it reads it on hover (`read_link_formula`): its text as the index keeps it, and its value. */
+export interface LinkedFormula {
+  readonly content: string
+  readonly kept: KeptFormula
+}
 
 /**
  * A node whose text holds a formula in its sentence, as a surface naming it

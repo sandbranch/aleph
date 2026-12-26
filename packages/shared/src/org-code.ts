@@ -55,19 +55,30 @@ export const isPre = (c: string | undefined): boolean => c === undefined || isSp
 /** Org's rule: a character a closing marker may precede (the end counts). */
 export const isPost = (c: string | undefined): boolean => c === undefined || isSpace(c) || POST.has(c)
 
+/** Whether Org's rule lets a span open at `s[i]`, ending before `to`. */
+const opensAt = (s: string, i: number, to: number): boolean => isPre(s[i - 1]) && i + 1 < to && !isSpace(s[i + 1])
+
+/** The first place from `at`, before `to`, where `mark` closes by Org's rule; `to` when none. */
+function closingFrom(s: string, mark: string, at: number, to: number): number {
+  let j = at
+  while (j < to && (s[j] !== mark || isSpace(s[j - 1]) || !isPost(s[j + 1]))) j++
+  return j
+}
+
 /**
- * The span Org's rule opens at `s[i]`, its marker `s[i]`, closing before
- * `to`; null when none opens there. The rule is one for every marker, code's
- * and emphasis's alike.
+ * The span Org's rule opens at `i` with code's marker there, ending before
+ * `to`, asked at places from left to right in one stretch; null when none
+ * opens there. Where each marker last closed is kept, so a run of openers that
+ * never close reads the stretch once (#2024).
  */
-export function orgSpanAt(s: string, i: number, to: number): CodeSpan | null {
-  const mark = s[i] as OrgCodeMark
-  if (!isPre(s[i - 1]) || i + 1 >= to || isSpace(s[i + 1])) return null
-  for (let j = i + 2; j < to; j++) {
-    if (s[j] !== mark || isSpace(s[j - 1])) continue
-    if (isPost(s[j + 1])) return { start: i, end: j + 1, mark }
+function codeSpansAt(s: string, to: number): (i: number, mark: OrgCodeMark) => CodeSpan | null {
+  const closes: Record<OrgCodeMark, number> = { '~': -1, '=': -1 }
+  return (i, mark) => {
+    if (!opensAt(s, i, to)) return null
+    if (closes[mark] < i + 2) closes[mark] = closingFrom(s, mark, i + 2, to)
+    const j = closes[mark]
+    return j < to ? { start: i, end: j + 1, mark } : null
   }
-  return null
 }
 
 function backtickSpanAt(s: string, i: number, to: number): CodeSpan | null {
@@ -80,10 +91,11 @@ function backtickSpanAt(s: string, i: number, to: number): CodeSpan | null {
 /** The code spans in `s` between `from` and `to`, left to right. */
 export function findCodeSpans(s: string, from = 0, to = s.length): CodeSpan[] {
   const spans: CodeSpan[] = []
+  const codeAt = codeSpansAt(s, to)
   let i = from
   while (i < to) {
     const c = s[i]
-    const span = c === '`' ? backtickSpanAt(s, i, to) : c === '~' || c === '=' ? orgSpanAt(s, i, to) : null
+    const span = c === '`' ? backtickSpanAt(s, i, to) : c === '~' || c === '=' ? codeAt(i, c) : null
     if (span) {
       spans.push(span)
       i = span.end
@@ -142,23 +154,27 @@ export function readInline(s: string, from = 0, to = s.length): Array<Extract<In
  * space between `{` and `=`). A marker that closes is one after a non-space
  * and before a closing character; a zero-width space before it is a space,
  * so it can't. That space can make the marker before it close (`b~~[`), so
- * the check runs again until the span ends where it should.
+ * the walk goes back to it.
  */
 export function escapeCodeBody(body: string, mark: OrgCodeMark): string {
-  let b = body.replaceAll('[[', `[${ZWSP}[`).replaceAll('{=', `{${ZWSP}=`)
-  for (let guard = b.length; guard > 0; guard--) {
-    const s = mark + b + mark
-    let early = -1
-    for (let j = 2; j < s.length - 1; j++) {
-      if (s[j] === mark && !isSpace(s[j - 1]) && isPost(s[j + 1])) {
-        early = j
-        break
-      }
-    }
-    if (early < 0) break
-    b = b.slice(0, early - 1) + ZWSP + b.slice(early - 1)
+  const b = body.replaceAll('[[', `[${ZWSP}[`).replaceAll('{=', `{${ZWSP}=`)
+  // Whether the marker at `i` closes the code: a non-space before it, and a closing character or a space after it.
+  const spaced = new Set<number>()
+  const closes = (i: number) => !spaced.has(i) && b[i] === mark && !isSpace(b[i - 1]) && (spaced.has(i + 1) || isPost(b[i + 1] ?? mark))
+  // The first of the body has no marker before it but the code's own, so no space helps it.
+  for (let i = 1; i < b.length; i++) {
+    if (!closes(i)) continue
+    spaced.add(i)
+    // The marker before this one may close now: read it again.
+    i = Math.max(0, i - 2)
   }
-  return b
+  let out = ''
+  let at = 0
+  for (const place of [...spaced].sort((x, y) => x - y)) {
+    out += b.slice(at, place) + ZWSP
+    at = place
+  }
+  return out + b.slice(at)
 }
 
 /** `text` with its backtick pairs as code: the editor's rule for what is typed. */

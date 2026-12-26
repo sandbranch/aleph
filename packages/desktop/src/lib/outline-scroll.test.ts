@@ -3,7 +3,7 @@
 // docs/plans/writing-mode.md).
 
 import { describe, expect, it } from 'vitest'
-import { followOutlineScroll, scrollOutlineTo } from './outline-scroll.js'
+import { followOutlineScroll, scrollOutlineTo, settleOutline } from './outline-scroll.js'
 
 describe('scrollOutlineTo', () => {
   it('moves the scroller and tells the windows on it where it landed, until they stop', () => {
@@ -23,5 +23,25 @@ describe('scrollOutlineTo', () => {
     scrollOutlineTo(page, 40)
     expect(onPage).toEqual([120])
     expect(onPane).toEqual([])
+  })
+
+  it('has the windows on a scroller settle their rows, and only them, until they stop', () => {
+    const page = document.createElement('main')
+    const pane = document.createElement('main')
+    const settled: string[] = []
+    const stop = followOutlineScroll(
+      page,
+      () => {},
+      () => settled.push('page'),
+    )
+    followOutlineScroll(
+      pane,
+      () => {},
+      () => settled.push('pane'),
+    )
+    settleOutline(page)
+    stop()
+    settleOutline(page)
+    expect(settled).toEqual(['page'])
   })
 })

@@ -4,6 +4,7 @@ import { RecentWorkspaceRow } from './RecentWorkspaceRow.js'
 import { useWorkspaceSwitcher } from '../hooks/useWorkspaceSwitcher.js'
 import { Icon } from './Icon.js'
 import { stoppedWhile } from '../lib/opening-words.js'
+import { unreadName, unreadReason } from '../lib/unread-words.js'
 import { FILE_MANAGER } from '../lib/platform.js'
 import { present } from '@aleph/shared'
 
@@ -157,6 +158,16 @@ function SetupSentence({ status, place }: { status: WorkspaceStatus; place: stri
         </>
       )
     case 'unreadable': {
+      const file = status.unreadFile
+      // The file and why, in the toast's words (#2047): it says more than the phase the open stopped in.
+      if (file !== undefined) {
+        return (
+          <>
+            Aleph left the files in the workspace at <Path path={place} /> as they were, because it
+            couldn’t read {unreadName(file.path)}.{unreadReason([file])} Try again, or open another workspace.
+          </>
+        )
+      }
       // Where a failed open stopped, when a job's phase was heard (EA15d, §4.1).
       const stopped = stoppedWhile(status.failedIn)
       return (

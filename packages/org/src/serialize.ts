@@ -27,6 +27,7 @@ import { escapeOrgLabel, flattenOrgLabel } from './links.js'
 import { noteBodyLines } from './note.js'
 import { srcBlockLines } from './src-block.js'
 import { quoteBlockLines } from './quote-block.js'
+import { numberedLines } from './numbered-line.js'
 import { headingLine } from './heading-line.js'
 import { formatOrgTimestamp } from './timestamp.js'
 import {
@@ -44,6 +45,7 @@ import {
   type BuiltRowKeys,
   type PropertyDef,
   type PropertyValues,
+  type HeldRun,
   type SerializeData,
   type SubtreeCache,
   type TrashNode,
@@ -97,7 +99,7 @@ function keepsQuietFile(nodeId: string, data: SerializeData, subtrees: SubtreeCa
 
 /** Stars by depth, made once: the walk asks for them at every heading. */
 const STARS: string[] = []
-function starsFor(level: number): string {
+export function starsFor(level: number): string {
   return (STARS[level] ??= '*'.repeat(level))
 }
 
@@ -107,7 +109,7 @@ function starsFor(level: number): string {
  * prevent: each save duplicated the subtree, and the next load turned the
  * copies into independent blocks.
  */
-function renderLinkLine(blockId: string, parentId: string, data: SerializeData): string {
+export function renderLinkLine(blockId: string, parentId: string, data: SerializeData): string {
   const content = data.blocks.get(blockId)?.[0] ?? ''
   const scheme = data.referencePlacements.has(placementKey(blockId, parentId)) ? 'ref' : 'id'
   // A code block goes by its first line (C3), a formula by its name (FX2).
@@ -165,7 +167,7 @@ function builtLines(built: BuiltRowKeys, heading: string): string {
  * read the file's own line as an edit and stop building (D6).
  */
 export function headingHash(heading: string): string {
-  return (fnv1a32(heading.replace(/\s+$/u, '')) >>> 0).toString(16).padStart(8, '0')
+  return (fnv1a32(heading.trimEnd()) >>> 0).toString(16).padStart(8, '0')
 }
 
 /**
@@ -173,7 +175,7 @@ export function headingHash(heading: string): string {
  * clipboard's plain flavour asks for it with no drawer
  * (docs/plans/rows-on-the-clipboard.md); the file always has one.
  */
-function renderBlock(blockId: string, data: SerializeData, drawer = true, marks: readonly string[] = [], dated = false): string {
+export function renderBlock(blockId: string, data: SerializeData, drawer = true, marks: readonly string[] = [], dated = false): string {
   const out: string[] = []
   // A missing block degrades to empty content and epoch 0 rather than
   // throwing. The Rust does the same, and a save that fails outright is worse
@@ -293,6 +295,7 @@ function renderBlock(blockId: string, data: SerializeData, drawer = true, marks:
     if (view.layout != null) out.push(`:LAYOUT: ${view.layout}\n`)
     // A card's picture (docs/plans/page-icons-and-covers.md); the cover, cropped, writes nothing.
     if (view.picture != null) out.push(`:CARD_PICTURE: ${view.picture}\n`)
+    out.push(...numberedLines(view))
   }
   if (templateTag !== undefined && templateTag !== '') {
     out.push(`:TEMPLATE_TAG: ${templateTag}\n`)
@@ -521,7 +524,7 @@ function writeOutline(holderId: string, level: number, out: string[], w: Walk): 
  * A holder's Properties outline with every value as its line: what a copy
  * writes (`serializeSubtree`), where a value's node is no row of the copy.
  */
-function outlineAsLines(data: SerializeData, holderId: string, level: number): string {
+export function outlineAsLines(data: SerializeData, holderId: string, level: number): string {
   if (!holdsValues(data, holderId)) return ''
   const out = [starsFor(level + 1), renderPropertiesNode()]
   for (const p of present(data.propertyValues.get(holderId))) {
@@ -586,6 +589,12 @@ function pushHeading(out: string[], w: Walk, blockId: string | null, level: numb
 function pushHeld(out: string[], w: Walk, blockId: string, parentId: string, level: number, text: string): void {
   if (out === w.traced) present(w.trace).held(out.length, blockId, parentId, level)
   out.push(text)
+}
+
+/** A run of sibling subtrees taken whole into `out` (#1977), told to the trace when it follows `out`. */
+function pushRun(out: string[], w: Walk, run: HeldRun, level: number): void {
+  if (out === w.traced) present(w.trace).run(out.length, run, level)
+  out.push(run.text(level))
 }
 
 function writeBlock(blockId: string, level: number, out: string[], parentId: string, calendarDepth: number | null, w: Walk): void {
@@ -712,6 +721,16 @@ function writeChildren(blockId: string, level: number, out: string[], calendarDe
   if (blockId === DAYS_BLOCK_ID) childDepth = 1
   else if (calendarDepth !== null && calendarDepth < 3) childDepth = calendarDepth + 1
   else childDepth = null
+
+  // A list a save planned from its text (#1977): runs taken whole, and the rows to write.
+  const rows = childDepth === null ? subtrees?.rows?.(blockId) : undefined
+  if (rows !== undefined) {
+    for (const row of rows) {
+      if (typeof row === 'string') writeBlock(row, level + 1, out, blockId, null, w)
+      else pushRun(out, w, row, level + 1)
+    }
+    return
+  }
 
   // Cut into files (EA12): the Library's pages each into its month's file,
   // and the Calendar's years and months each into a file of its own.
@@ -901,58 +920,6 @@ export function serializeFiles(
     if (file !== undefined) trace?.parts(file)
   }
   return out
-}
-
-/** A copied row at the top of a subtree (docs/plans/rows-on-the-clipboard.md). */
-export interface SubtreeRoot {
-  blockId: string
-  /** The parent it was copied under: a placement line's scheme reads it. */
-  parentId: string
-  /** Written as a placement line, a clone of its node, with nothing under it. */
-  asLink: boolean
-}
-
-export interface SubtreeOptions {
-  /** With drawers (Aleph's own flavour), or without (the plain one, for other apps). */
-  drawers: boolean
-  /** Whether a child goes in as a placement line: its node lives elsewhere too. */
-  childAsLink: (blockId: string, parentId: string) => boolean
-  /** Filled with each heading's block and parent, in the order written. */
-  headings?: Array<{ blockId: string; parentId: string }>
-  /** The roots' level; 1 unless the caller wrote a heading above them. */
-  level?: number
-}
-
-/**
- * Rows as the file would write them, the roots at level 1: a block in full,
- * its children under it, and a clone as a bare placement line. The rules of
- * the walk are the caller's (`childAsLink`): unlike `serialize`, nothing here
- * knows anchors, Tags, Properties or the calendar, which a copy never takes.
- */
-export function serializeSubtree(data: SerializeData, roots: SubtreeRoot[], options: SubtreeOptions): string {
-  const out: string[] = []
-  const path = new Set<string>()
-  const walk = (blockId: string, parentId: string, level: number, asLink: boolean): void => {
-    options.headings?.push({ blockId, parentId })
-    out.push(starsFor(level))
-    if (asLink) {
-      out.push(renderLinkLine(blockId, parentId, data))
-      return
-    }
-    out.push(renderBlock(blockId, data, options.drawers))
-    // Its values as Aleph reads them back; the plain flavour, for other
-    // apps, writes none, as it writes no drawer.
-    if (options.drawers) out.push(outlineAsLines(data, blockId, level))
-    path.add(blockId)
-    for (const child of data.children.get(blockId) ?? []) {
-      // A child that is one of its own ancestors can only be a link: in full
-      // it would be written for ever.
-      walk(child, blockId, level + 1, path.has(child) || options.childAsLink(child, blockId))
-    }
-    path.delete(blockId)
-  }
-  for (const root of roots) walk(root.blockId, root.parentId, options.level ?? 1, root.asLink)
-  return out.join('')
 }
 
 /**

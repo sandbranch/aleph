@@ -39,16 +39,21 @@ const MARKS = [...WORDS, '*', '/', '_', '+', '~', '=', '^', '{', '}', '{=']
 const BODY = ['1', '2', ' ', ' ', '*', '/', '=', '~', '_', '+', '-', '<=', '>=', '(', ')', ';', '.', '^', 'SUM', 'x', LINK, '"a* b"', '"="', '{1;2}']
 const STYLES: readonly Emphasis[] = ['bold', 'italic', 'underline', 'strike', 'highlight']
 
-/** `count` headings as pieces, the same ones for a seed. */
-export function inlineFormulaSamples(count: number, seed = 5): InlinePiece[][] {
+/** A seeded pick of a number below `n`, the same ones for a seed. */
+export function seededBelow(seed: number): (n: number) => number {
   // mulberry32: every bit of it is spread, which a pick among four needs.
   let state = seed >>> 0
-  const rand = (n: number): number => {
+  return (n) => {
     state = (state + 0x6d2b79f5) >>> 0
     let t = Math.imul(state ^ (state >>> 15), state | 1)
     t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
     return ((t ^ (t >>> 14)) >>> 0) % n
   }
+}
+
+/** `count` headings as pieces, the same ones for a seed. */
+export function inlineFormulaSamples(count: number, seed = 5): InlinePiece[][] {
+  const rand = seededBelow(seed)
   const run = (from: readonly string[], most: number): string => {
     let out = ''
     for (let k = 1 + rand(most); k > 0; k--) out += present(from[rand(from.length)])

@@ -16,7 +16,7 @@ const MONO = 'Courier New'
 /**
  * A document as a Word file (.docx): the title in the Title style, headings
  * by depth in Heading 1 to 6 (deeper rows keep Heading 6), paragraphs, a
- * task's box as a ballot box before its text, code in a monospace face, a quote
+ * task's box as a ballot box before its text, a numbered row's number first, code in a monospace face, a quote
  * indented in italics, a figure as its label. Returns the file's bytes.
  */
 export async function toDocx(doc: ExportDocument): Promise<Uint8Array> {
@@ -33,18 +33,34 @@ function paragraphs(b: DocBlock): Paragraph[] {
   switch (b.type) {
     case 'heading':
       return [
-        new Paragraph({ heading: HEADINGS[Math.min(b.level, HEADINGS.length) - 1] ?? HeadingLevel.HEADING_6, children: [...box(b.task), ...runs(b.runs)] }),
+        new Paragraph({
+          heading: HEADINGS[Math.min(b.level, HEADINGS.length) - 1] ?? HeadingLevel.HEADING_6,
+          children: [...number(b.number), ...box(b.task), ...runs(b.runs)],
+        }),
       ]
     case 'paragraph':
-      return [new Paragraph({ children: [...box(b.task), ...runs(b.runs)] })]
+      return [new Paragraph({ children: [...number(b.number), ...box(b.task), ...runs(b.runs)] })]
     case 'quote':
-      return [new Paragraph({ indent: { left: 720 }, children: runs(b.runs.map((r) => ({ ...r, marks: [...(r.marks ?? []), 'italic' as const] }))) })]
+      return [
+        new Paragraph({
+          indent: { left: 720 },
+          children: [...number(b.number), ...runs(b.runs.map((r) => ({ ...r, marks: [...(r.marks ?? []), 'italic' as const] })))],
+        }),
+      ]
     case 'code':
       // One paragraph a line, so the lines survive whatever reads the file.
-      return b.text.split('\n').map((line) => new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text: line, font: MONO })] }))
+      return [
+        ...(b.number === undefined ? [] : [new Paragraph({ children: [new TextRun(b.number)] })]),
+        ...b.text.split('\n').map((line) => new Paragraph({ alignment: AlignmentType.LEFT, children: [new TextRun({ text: line, font: MONO })] })),
+      ]
     case 'figure':
-      return [new Paragraph({ children: [new TextRun(runOptions({ text: b.label === '' ? b.path : b.label, marks: ['italic'] }))] })]
+      return [new Paragraph({ children: [...number(b.number), new TextRun(runOptions({ text: b.label === '' ? b.path : b.label, marks: ['italic'] }))] })]
   }
+}
+
+/** A numbered row's number, as text before the row's own: Word's numbering would follow its own rules. */
+function number(text: string | undefined): ParagraphChild[] {
+  return text === undefined ? [] : [new TextRun(`${text} `)]
 }
 
 function box(task: 'open' | 'done' | undefined): ParagraphChild[] {

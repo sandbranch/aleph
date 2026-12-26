@@ -63,6 +63,26 @@ export function readFolderText(folder: string): string {
 }
 
 /**
+ * The name a load of `text` (one text in the writer's shape) gives the block
+ * `id` with its heading cut out, as the files stand until a save writes a
+ * node a session made for a link to a block gone: pass 5 names it after the
+ * link it reads first (`makeStub`, backlog #1971). Undefined when it makes none.
+ */
+export function nameALoadGives(text: string, id: string, zone = hostTimeZone()): string | undefined {
+  const heading = new RegExp(`^\\*+ [^\\n]*\\n:PROPERTIES:\\n:ID: ${id}\\n(?:[^\\n]*\\n)*?:END:\\n`, 'm')
+  expect(text, `the text holds ${id}'s heading`).toMatch(heading)
+  const dir = mkdtempSync(join(tmpdir(), 'aleph-name-a-load-gives-'))
+  const db = openDatabase(dir)
+  try {
+    loadWorkspace(db, throughFolder(text.replace(heading, ''), zone), { zone })
+    return db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string | undefined
+  } finally {
+    db.close()
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+/**
  * A render's files saved into `folder` and recorded, as a session's save
  * does: a whole render's every file written, the ones it left out removed;
  * the writer's files reached by its writes (EA12b), and what they leave out
@@ -223,7 +243,7 @@ export function graphOf(db: Database) {
     .sort()
   // A list's view (V1), as the file names it.
   const views = all<Record<string, unknown>>(
-    'SELECT block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, layout, card_picture, card_picture_property_id FROM block_views ORDER BY 1',
+    'SELECT block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, layout, card_picture, card_picture_property_id, numbered FROM block_views ORDER BY 1',
   )
   const settings = [
     ...all<Record<string, unknown>>('SELECT * FROM tag_colors ORDER BY 1'),

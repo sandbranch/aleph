@@ -79,6 +79,7 @@ import type {
   DuplicateRowsRequest,
   DateRepeatChange,
 } from '@aleph/shared'
+import { onTrashChange } from './trash-changes.js'
 import * as ipc from '../lib/ipc.js'
 import * as selectionIpc from '../lib/selection-ipc.js'
 import * as trashIpc from '../lib/trash-ipc.js'
@@ -88,6 +89,7 @@ import { createFieldFormula, readFormulaValues } from '../lib/formula-ipc.js'
 import { getTagTextBy, setRowBuilding, setTagTextBy } from '../lib/tag-text-ipc.js'
 import { onWorkspaceUnread } from '../lib/workspace-unread.js'
 import type { UpdateBlockOpts } from '../lib/ipc.js'
+import { labelsWaitAgain } from '../lib/labels-waiting.js'
 import { showTextInEditors } from '../lib/show-outside-text.js'
 import { announceTagAdded } from './tag-added-signal.js'
 
@@ -358,6 +360,12 @@ export interface LocalDataService {
    */
   onWorkspaceReloaded(callback: (reload: WorkspaceReload) => void): () => void
   /**
+   * Hear each write, whoever made it, that trashed, restored or deleted for
+   * good: the blocks it names, or null when it names everything. Returns the
+   * unsubscribe.
+   */
+  onTrashChange(callback: (named: ReadonlySet<string> | null) => void): () => void
+  /**
    * Hear the files in the folder the load leaves out (EA12a): the ones no
    * window had heard of as this one started, then each new one. Returns the
    * unsubscribe.
@@ -410,7 +418,7 @@ export interface LocalDataService {
   reorderTagProperties(tag: string, orderedPropertyIds: string[]): Promise<void>
   getMissingRequiredProps(blockId: string, tag: string): Promise<MissingRequiredProp[]>
   getBlockProperties(blockId: string): Promise<BlockProperty[]>
-  /** A field given to a node by hand, before its first value (Add field…). */
+  /** A field given to a node by hand, before its first value (Add property…). */
   getEmptyField(blockId: string, propertyId: string): Promise<BlockProperty | null>
   getPlacementCount(blockId: string): Promise<number>
   getRenderingCount(blockId: string): Promise<number>
@@ -438,8 +446,13 @@ export interface LocalDataService {
    */
   setDatePropertyValue(valueId: string, value: string, before: string, repeat?: DateRepeatChange): Promise<void>
   canTick(blockId: string): Promise<boolean>
-  /** With `trashNode`, the user's removal: the node it named to the Trash when it lived only there and held something. */
+  /**
+   * Answered with the value as it stood, none when it was gone already. With
+   * `trashNode`, the user's removal: the node it named to the Trash when it
+   * lived only there and held something; without it, only when it held rows.
+   */
   removePropertyValue(valueId: string, trashNode?: boolean): Promise<RemovedValue>
+  takeValuesBack(valueIds: readonly string[]): Promise<void>
   /** The undo of a removal that put the value's node in the Trash. */
   restoreRemovedValue(field: FieldAddress, value: string, refBlockId: string | null, trashed: string): Promise<PropertyValue>
   /** × on a field: its values go, and a tag field is hidden on this block. */
@@ -708,6 +721,7 @@ class ElectronLocalDataService implements LocalDataService {
     reloadListeners.add(callback)
     return () => { reloadListeners.delete(callback) }
   }
+  onTrashChange(callback: (named: ReadonlySet<string> | null) => void) { return onTrashChange(callback) }
   onWorkspaceLeftOut(callback: (files: string[]) => void) { return ipc.onWorkspaceLeftOut(callback) }
   onWorkspaceUnread(callback: (files: UnreadFile[]) => void) { return onWorkspaceUnread(callback) }
   onLongWrite(callback: (progress: LongWriteProgress) => void) { return ipc.onLongWrite(callback) }
@@ -756,6 +770,7 @@ class ElectronLocalDataService implements LocalDataService {
     return ipc.canTick(blockId)
   }
   removePropertyValue(valueId: string, trashNode?: boolean) { return ipc.removePropertyValue(valueId, trashNode) }
+  takeValuesBack(valueIds: readonly string[]) { return trashIpc.takeValuesBack(valueIds) }
   restoreRemovedValue(field: FieldAddress, value: string, refBlockId: string | null, trashed: string) { return ipc.restoreRemovedValue(field, value, refBlockId, trashed) }
   hideBlockField(blockId: string, propertyId: string | null, key: string | null = null) { return ipc.hideBlockField(blockId, propertyId, key) }
   unhideBlockField(receipt: HiddenBlockField) { return ipc.unhideBlockField(receipt) }
@@ -811,7 +826,11 @@ class ElectronLocalDataService implements LocalDataService {
   settleLabels(id: string) { return ipc.settleLabels(id) }
   keepDeviceText(id: string, text: string) { return ipc.keepDeviceText(id, text) }
   takeRelabelReceipt(id: string) { return ipc.takeRelabelReceipt(id) }
-  restoreLabels(receipt: RelabelReceipt) { return ipc.restoreLabels(receipt) }
+  async restoreLabels(receipt: RelabelReceipt) {
+    await ipc.restoreLabels(receipt)
+    // The labels its write took from a typing wait again, for the next edit's end (backlog #1854).
+    if (receipt.typedFrom !== undefined) labelsWaitAgain(receipt.blockId)
+  }
   mayHaveOtherNames(id: string) { return ipc.mayHaveOtherNames(id) }
   setOtherNames(id: string, names: string[], renamed: Array<{ from: string; to: string }>) {
     return ipc.setOtherNames(id, names, renamed)

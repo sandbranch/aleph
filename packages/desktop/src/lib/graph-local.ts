@@ -111,12 +111,14 @@ export function localShape(shape: GraphShape, focus: number, depth: number, show
   // Every edge between two nodes it holds, in the whole shape's order.
   const ends: number[] = []
   const kinds: number[] = []
+  const edges: number[] = []
   for (let e = 0; e < shape.source.length; e++) {
     const a = Number(at[Number(shape.source[e])])
     const b = Number(at[Number(shape.target[e])])
     if (a === -1 || b === -1) continue
     ends.push(a, b)
     kinds.push(Number(shape.edgeKind[e]))
+    edges.push(Number(shape.edgeSlots[e]))
   }
   const { source, target } = edgeColumns(ends)
   const { firstNeighbour, neighbours: near } = adjacency(n, source, target)
@@ -132,6 +134,7 @@ export function localShape(shape: GraphShape, focus: number, depth: number, show
     source,
     target,
     edgeKind: Uint8Array.from(kinds),
+    edgeSlots: Int32Array.from(edges),
     firstNeighbour,
     neighbours: near,
     tags: shape.tags,

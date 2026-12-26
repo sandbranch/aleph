@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { readFolderText, writeFolderText } from '../org-sync/test-support.js'
+import { nameALoadGives, readFolderText, writeFolderText } from '../org-sync/test-support.js'
 import { GONE_KEYS, KEPT_FOR_STUBS } from '../org-sync/compact.js'
 import { addTag, deleteTag } from './tag-edits.js'
 import { createBlock } from './block-edits.js'
@@ -223,6 +223,22 @@ describe('the Trash view', () => {
     expect(getChildren(ctx, NOTE).map(c => c.block.id)).toEqual([CHILD])
     s.flush()
     expect(readFolderText(join(root, 'workspace'))).toContain(`:ID: ${CHILD}`)
+  })
+
+  // Backlog #1971: the node Delete for good makes again for the texts still
+  // linking it takes the label of the link a load reads first, in the files'
+  // order. A row made since the open stands last in the index's rows.
+  it('Delete for good names a node two texts still link after the link the files hold first, as a load does', () => {
+    const s = start()
+    const ctx = present(s.getCtx())
+    updateBlock(ctx, CHILD, `with a row under it, about [[id:${OTHER}][a later link]]`, null)
+    const before = ctx.db.prepare('SELECT position FROM placements WHERE block_id = ? AND parent_id = ?').pluck().get(NOTE, HOME) as string
+    createBlock(ctx, `See [[id:${OTHER}][the first link]]`, null, HOME, '', { before })
+    trashBlock(ctx, OTHER)
+    deleteForGood(ctx, [OTHER])
+    expect(ctx.db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(OTHER)).toBe('the first link')
+    s.flush()
+    expect(nameALoadGives(readFolderText(join(root, 'workspace')), OTHER)).toBe('the first link')
   })
 
   it('Empty trash keeps them too after a relaunch, the place it held kept as a placement line', () => {

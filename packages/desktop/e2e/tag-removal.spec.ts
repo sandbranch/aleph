@@ -28,8 +28,8 @@ test('a tag taken off a node takes its fields with it, tray included', async () 
       .first()
     await host.locator('.outline-item-bullet').first().click()
     const keys = page.locator('.property-table-key .clone-pill')
-    // The tray's chips; + Add field ends the tray since 2026-12-20 (backlog #3) and is no field waiting.
-    const tray = page.locator('.property-tray .dashed-add-button').filter({ hasNotText: /^\+ Add field$/ })
+    // The tray's chips; + Add property ends the tray since 2026-12-20 (backlog #3) and is no field waiting.
+    const tray = page.locator('.property-tray .dashed-add-button').filter({ hasNotText: /^\+ Add property$/ })
     // `where` is empty and optional, so it waits in the tray.
     await expect(keys).toHaveText(['status'])
     await expect(tray).toHaveText(['+ Where'])

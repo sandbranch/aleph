@@ -42,6 +42,22 @@ async function pairOnButtons(page: Page): Promise<{ off: number; pair: number; b
   return { off, pair: detail.bottom - date.top, button: older.height }
 }
 
+/**
+ * One press of a button of History's bar, waited out: the bar holds its
+ * buttons while the version it goes to is read, so Close back on says that
+ * version is in view. Two versions can read alike in the bar. Press it only
+ * once a version is in view: the first one arriving mounts a new bar, whose
+ * buttons are on while the press is still waiting its turn.
+ */
+async function step(page: Page, name: 'Older' | 'Newer'): Promise<void> {
+  await page.locator('.history-bar .btn', { hasText: name }).click()
+  await expect(page.locator('.history-bar .btn', { hasText: 'Close' })).toBeEnabled()
+}
+
+/** How many versions History holds of `id`. Asking commits what the saves wrote, as opening History does. */
+const versionCount = (page: Page, id: string) =>
+  page.evaluate(async (blockId) => (await window.aleph.invoke<unknown[]>('history_versions', { blockId })).length, id)
+
 async function openProject(page: Page): Promise<void> {
   await gotoSection(page, 'Notebook')
   await rowWithText(page, 'Project').locator('.outline-item-bullet').first().dblclick()
@@ -219,17 +235,21 @@ test('a link followed in a past page: Older and Newer step the page it opened', 
     await gotoSection(page, 'Notebook')
     await rowWithText(page, 'Other').locator('.outline-item-bullet').first().dblclick()
     await expect(page.locator('.hoist-title')).toContainText('Other')
-    // Two versions of Other, each its row left.
-    await rowWithText(page, 'a note').locator('.block-editor-input').click()
-    await page.keyboard.press('ControlOrMeta+ArrowRight')
-    await page.keyboard.type(' one')
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(1_500)
-    await rowWithText(page, 'a note one').locator('.block-editor-input').click()
-    await page.keyboard.press('ControlOrMeta+ArrowRight')
-    await page.keyboard.type(' two')
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(1_500)
+    // Two versions of Other, each its row left, and each in History before the
+    // next edit begins.
+    let held = await versionCount(page, OTHER)
+    for (const [row, typed] of [
+      ['a note', ' one'],
+      ['a note one', ' two'],
+    ] as const) {
+      await rowWithText(page, row).locator('.block-editor-input').click()
+      await page.keyboard.press('ControlOrMeta+ArrowRight')
+      await page.keyboard.type(typed)
+      await page.keyboard.press('Escape')
+      await expect.poll(() => org(ws)).toContain(`**** ${row}${typed}\n`)
+      await expect.poll(() => versionCount(page, OTHER)).toBeGreaterThan(held)
+      held = await versionCount(page, OTHER)
+    }
 
     // History on Project, then its link to Other.
     await page.locator('.breadcrumb-bar .crumb', { hasText: 'Notebook' }).first().click()
@@ -247,12 +267,11 @@ test('a link followed in a past page: Older and Newer step the page it opened', 
     // the file among them), and stay on Other.
     const newer = page.locator('.history-bar .btn', { hasText: 'Newer' })
     const newest = rowWithText(page, 'a note one two')
-    for (let i = 0; i < 6 && !(await newest.isVisible()); i++) {
-      // Other's list comes a moment after its page: Project's had no newer.
-      await expect(newer).toBeEnabled()
-      await newer.click()
+    // Other's list comes a moment after its page: Project's had no newer.
+    await expect(newer).toBeEnabled()
+    while (await newer.isEnabled()) {
+      await step(page, 'Newer')
       await expect(title).toHaveText('Other')
-      await page.waitForTimeout(300)
     }
     await expect(newest).toBeVisible()
     await page.locator('.history-bar .btn', { hasText: 'Older' }).click()
@@ -309,12 +328,10 @@ ${drawer('00000000-0000-0000-0000-000000000003')}${year(today)}${sameMonth ? '' 
     await page.waitForTimeout(1_500)
     await rowWithText(page, 'made now').click({ button: 'right' })
     await page.locator('.block-context-menu-item', { hasText: 'History' }).click()
-    await expect(page.locator('.history-bar')).toBeVisible()
+    // The first version is in view: Restore waits for it.
+    await expect(page.locator('.history-bar .btn', { hasText: 'Restore' })).toBeEnabled()
     const older = page.locator('.history-bar .btn', { hasText: 'Older' })
-    while (await older.isEnabled()) {
-      await older.click()
-      await page.waitForTimeout(400)
-    }
+    while (await older.isEnabled()) await step(page, 'Older')
     await expect(page.locator('.history-bar-note')).toHaveText('Not in this version')
 
     // History starts: today's day isn't in it yet. Its crumb keeps its name.
@@ -323,11 +340,7 @@ ${drawer('00000000-0000-0000-0000-000000000003')}${year(today)}${sameMonth ? '' 
     await expect(page.locator('.breadcrumb-bar button.crumb', { hasText: dayLabel(today) })).toHaveCount(0)
 
     // A version that holds today's day: its page, its days.
-    const newer = page.locator('.history-bar .btn', { hasText: 'Newer' })
-    while (await page.locator('.history-bar-note').count()) {
-      await newer.click()
-      await page.waitForTimeout(400)
-    }
+    while (await page.locator('.history-bar-note').count()) await step(page, 'Newer')
     await page.locator('.breadcrumb-bar button.crumb').last().click()
     await expect(page.locator('.section-title')).toHaveText(dayLabel(today))
     const nav = (label: string) => page.locator('.calendar-nav .calendar-nav-btn', { hasText: label })

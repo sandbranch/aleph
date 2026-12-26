@@ -12,7 +12,7 @@
 //       arrow key. Before that it commits the typed name, as it always has.
 //   P2  A pick opens a new empty row below — the caller's `onPick` does it.
 //       Revised 2026-11-13, at Miguel's word: a pick opens no row, and the
-//       caret rests on the list's + Add field, which takes typing.
+//       caret rests on the list's + Add property, which takes typing.
 //   P3  The list shows on an empty row, ranked by use on the tag's blocks.
 //       (2026-10-20: the row a pick opened showed none until typed in; with
 //       no such row since 2026-11-13, that went too.)

@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useHistory } from '../contexts/HistoryContext.js'
 import { useNavigationContext } from '../contexts/NavigationContext.js'
+import { pageHasSelection } from '../contexts/SelectionContext.js'
 import { useWritingMode } from '../contexts/WritingModeContext.js'
 import { useProvideActions } from '../lib/action-registry.js'
 import { pageTakesWritingMode } from '../lib/writing-mode.js'
@@ -25,7 +26,7 @@ function inTextPlace(el: Element | null): boolean {
 /**
  * Writing mode's command (docs/plans/writing-mode.md, part 1): the palette's
  * entry and the key a person gives it in Settings (both through the action
- * registry), the View menu's item and its tick, leaving when the page is one
+ * registry), the View menu's item, its tick and its grey, leaving when the page is one
  * the mode doesn't take, Escape with no row in the edit, and the window's
  * buttons, hidden until the pointer reaches the top edge.
  */
@@ -72,28 +73,40 @@ export function useWritingModeCommand(): void {
     () =>
       onWritingModeMenu(() => {
         toggle.current()
-        tellWritingMode(latest.current.on)
+        tellWritingMode(latest.current.on, latest.current.on || latest.current.canEnter)
       }),
     [],
   )
   useEffect(() => {
-    tellWritingMode(on)
-    return () => {
-      tellWritingMode(false)
-    }
-  }, [on])
+    tellWritingMode(on, on || canEnter)
+  }, [on, canEnter])
+  useEffect(
+    () => () => {
+      tellWritingMode(false, false)
+    },
+    [],
+  )
 
   // Escape with no row in the edit. Escape in a row ends the edit, as everywhere
-  // (the row calls preventDefault), so from the text it takes two presses.
+  // (the row calls preventDefault), so from the text it takes two presses. With
+  // rows selected it takes two as well: the outline's own listener lets them go
+  // at the first. Whether there were any is read on the way down, since that
+  // listener can run before this one or after it.
   useEffect(() => {
     if (!on) return
+    let hadSelection = false
+    const onKeyDown = () => {
+      hadSelection = pageHasSelection()
+    }
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.isComposing || e.defaultPrevented || inTextPlace(document.activeElement)) return
+      if (e.key !== 'Escape' || hadSelection || e.isComposing || e.defaultPrevented || inTextPlace(document.activeElement)) return
       e.preventDefault()
       set(false)
     }
+    window.addEventListener('keydown', onKeyDown, true)
     window.addEventListener('keydown', onKey)
     return () => {
+      window.removeEventListener('keydown', onKeyDown, true)
       window.removeEventListener('keydown', onKey)
     }
   }, [on, set])

@@ -2,7 +2,7 @@ import React, { Fragment, useCallback, useRef, useState } from 'react'
 import { useRowList, useRowStop } from '../../contexts/RowsModelContext.js'
 import { RANK } from '../../lib/visible-rows.js'
 import { motion } from 'motion/react'
-import { isSchemaContainerKind, noterPage, QUOTE_KIND, dateBlockLabel, LIBRARY_BLOCK_ID, TAGS_BLOCK_ID, takesLookFacts } from '@aleph/shared'
+import { FORMULA_KIND, isSchemaContainerKind, noterPage, QUOTE_KIND, dateBlockLabel, LIBRARY_BLOCK_ID, TAGS_BLOCK_ID, takesLookFacts } from '@aleph/shared'
 import { tween } from '../../lib/motion.js'
 import { fieldChipKeyDown } from '../../lib/formula-field-edit.js'
 import { fieldChipOpenKeyDown } from '../../lib/formula-field-open.js'
@@ -53,6 +53,7 @@ import { useTitleRowMenu } from '../../hooks/useTitleRowMenu.js'
 import { useWrapEntries } from '../../hooks/useWrapRows.js'
 import { TitleSettingsRows, TitleTagSettingsRows } from './TitleSettingsRows.js'
 import { useRowBuilt } from '../outline-item/useRowBuilt.js'
+import { useRowFormula } from '../outline-item/useRowFormula.js'
 import type { OnHoist } from './types.js'
 
 // A forwardRef, so `AnimatePresence mode="popLayout"` can reach the outgoing
@@ -248,6 +249,17 @@ export const HoistTitle = React.forwardRef(function HoistTitle(
   const taskCountShown = taskCount.total > 0 ? `${taskCount.done}/${taskCount.total}` : undefined
   // A built row's page (backlog #31, D11): its editor holds the typed text, drawn as the row draws it (`useRowBuilt`).
   const [titleEditing, setTitleEditing] = useState(false)
+  // A formula's page (FX2 2.6, backlog #1493): its name and value at rest, its formula while edited, as its row (`useRowFormula`).
+  const isFormula = (block?.kind ?? null) === FORMULA_KIND
+  const formula = useRowFormula({
+    item: { block: { id: blockId } },
+    isFormula,
+    editing: titleEditing,
+    readOnly: isCode || !decoration.editors,
+    content: block?.content ?? '',
+    divRef: ref,
+    assist: null,
+  })
   const builtTitle = useRowBuilt({
     block: block ?? { content: '' },
     editing: titleEditing,
@@ -255,6 +267,7 @@ export const HoistTitle = React.forwardRef(function HoistTitle(
     divRef: ref,
     className: 'hoist-title-rest',
     taskCount: taskCountShown,
+    after: formula.cell,
   })
   // Where the page's icon and cover are the user's to add and change.
   // A past version in view takes no change to its icon or cover (#1904).
@@ -302,10 +315,13 @@ export const HoistTitle = React.forwardRef(function HoistTitle(
         // of one of its lines lands on the morph: the caret goes to the
         // place nearest the press, as on the line itself.
         const onMorph = clipping && e.target instanceof HTMLElement && e.target.classList.contains('hoist-title-morph')
-        if (e.target !== e.currentTarget && !onMorph) return
+        // A formula's title is one run of lines, its result after the editor: a press beside them is the title's too.
+        const besideFormula = isFormula && e.target instanceof HTMLElement && e.target.matches('.hoist-title-morph, .hoist-title-run, .formula-result')
+        if (e.target !== e.currentTarget && !onMorph && !besideFormula) return
         const el = ref.current
         if (!el) return
-        const box = el.getBoundingClientRect()
+        // A formula at rest keeps its editor out of sight: the line is the run's.
+        const box = ((formula.rest ? el.closest('.hoist-title-morph') : null) ?? el).getBoundingClientRect()
         if (e.clientY < box.top || e.clientY > box.bottom) return
         e.preventDefault()
         e.stopPropagation()
@@ -322,7 +338,14 @@ export const HoistTitle = React.forwardRef(function HoistTitle(
     >
       <BlockTitleText
         morphKey={`title:${blockId}`}
-        className={['hoist-title-morph', taskState !== null ? 'has-task' : null, taskState === 'done' ? 'is-task-done' : null, builtTitle.cellClass]
+        className={[
+          'hoist-title-morph',
+          taskState !== null && 'has-task',
+          taskState === 'done' && 'is-task-done',
+          isFormula && 'is-formula',
+          formula.rest && 'is-formula-rest',
+          builtTitle.cellClass,
+        ]
           .filter(Boolean)
           .join(' ')}
       >
@@ -404,6 +427,8 @@ export const HoistTitle = React.forwardRef(function HoistTitle(
               }}
             />
             {builtTitle.cell}
+            {/* At rest the editor's count is out of sight: it follows the value. */}
+            {formula.rest && <span className="built-end" data-task-count={taskCountShown} aria-hidden />}
           </div>
         )}
         {isCode && (

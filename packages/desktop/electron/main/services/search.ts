@@ -19,10 +19,12 @@ import { DATE_END_MOMENT_SQL, DATE_FIRST_DAY_SQL, DATE_HOLDERS_ON_DAY_SQL, DATE_
 import { getBlockView, placeInView } from './views.js'
 import { CALENDAR_BLOCK_IDS_SQL, calendarBlockSql } from './calendar-blocks.js'
 import { countUpTo, planning } from './candidates.js'
+import { madeAtSql } from './made-at-search.js'
 import { settleCounts, tagCarrierCounts } from './kept-counts.js'
 import { liveAmong } from './library-filing.js'
 import { VALUE_BLOCKS_MENTIONING_SQL, fieldAboveArm, fieldCountSql, ownFieldsBelowArm, rowsAboveArm, rowsBelowArm } from './node-places.js'
 import { statement } from '../db/statements.js'
+import { stubLinksToGone } from '../org-sync/links-to-gone.js'
 import { getSearchQuery } from './search-queries.js'
 import { thisNodesOf, type DrawnAt } from './search-here.js'
 import { assertKindChangeAllowed, followKindChange, followKindLabels } from './block-kind-change.js'
@@ -572,11 +574,8 @@ function relationSql(relation: SearchRelation, target: string, params: string[],
     }
     case 'part-of':
       return rows ? partOfRowSql(target, params, depth) : partOfSql(target, params, depth)
-    case 'made-at': {
-      // Made at the place, or at any place part of it (docs/plans/where-made.md).
-      params.push(target)
-      return `(b.made_at = ? OR ${partOfSql(target, params, depth).replace(/^b\.id IN/, 'b.made_at IN')})`
-    }
+    case 'made-at':
+      return madeAtSql(target, params, depth)
   }
 }
 
@@ -1182,7 +1181,8 @@ export function setBlockKind(ctx: Ctx, blockId: string, kind: string | null, { l
   // Code that leaves a code block becomes a heading's text, on one line
   // (`codeAsLine`): what the file holds, and what a load reads back. "Turn
   // into text" sets the first line before it changes the kind, so undo
-  // restores the code whole; this keeps any other path honest.
+  // restores the code whole; this keeps any other path honest. A link to a
+  // block gone for good gets the stub a load makes (backlog #2013).
   if (current === CODE_KIND && normalized !== CODE_KIND) {
     const read = ctx.db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
     const write = ctx.db.prepare('UPDATE blocks SET content = ? WHERE id = ?')
@@ -1191,6 +1191,7 @@ export function setBlockKind(ctx: Ctx, blockId: string, kind: string | null, { l
       const line = codeAsLine(content)
       if (line !== content) write.run(line, id)
     }
+    stubLinksToGone(ctx.db, now, [blockId, ...followers], 'linking')
   }
 
   followKindLabels(ctx, blockId, was, labels, now)

@@ -22,7 +22,10 @@ const BUILT: { words: string; tests: string[] }[] = [
     words: "org files' sync into the index",
     tests: [`${main}/org-sync/kept-index.test.ts`, `${main}/org-sync/org-writer.test.ts`, `${main}/org-sync/clone-repairs.test.ts`],
   },
-  { words: "related blocks' ranking", tests: [`${main}/services/related.test.ts`, `${main}/semantic/related-vector.test.ts`] },
+  {
+    words: "related blocks' ranking",
+    tests: [`${main}/services/related.test.ts`, `${main}/services/related-frame.test.ts`, `${main}/semantic/related-vector.test.ts`],
+  },
   {
     words: 'device approval and removal',
     tests: [
@@ -38,14 +41,29 @@ const BUILT: { words: string; tests: string[] }[] = [
     words: 'identity recovery',
     tests: ['packages/identity/src/recovery.test.ts', `${main}/identity/service.test.ts`, `${main}/identity/service-recovery.test.ts`],
   },
+  {
+    words: 'block signing and verification',
+    tests: [
+      'packages/identity/src/signed-block.test.ts',
+      'packages/identity/src/signed-block-vectors.test.ts',
+      `${main}/identity/signed-block-vectors.test.ts`,
+      'packages/api/src/services/signed-block-vectors.test.ts',
+      'packages/api/src/vectors-routes.test.ts',
+    ],
+  },
+  {
+    words: 'handle resolution',
+    tests: ['packages/api/src/services/handles.test.ts', 'packages/api/src/contract.test.ts', 'packages/api/src/vectors-routes.test.ts'],
+  },
+  {
+    words: 'publishing and unpublishing',
+    tests: ['packages/api/src/services/published-blocks.test.ts', 'packages/api/src/contract.test.ts', 'packages/api/src/vectors-routes.test.ts'],
+  },
+  { words: "every route of the instance's api that writes", tests: ['packages/api/src/contract.test.ts', 'packages/api/src/vectors-routes.test.ts'] },
 ]
 
 /** A path not built yet: the words CLAUDE.md uses, and the file name that would show its first code. */
-const NOT_BUILT: { words: string; sign: RegExp }[] = [
-  { words: 'publishing and unpublishing', sign: /publish/i },
-  { words: 'block signing and verification', sign: /signature|signing|ed25519/i },
-  { words: 'handle resolution', sign: /handle/i },
-]
+const NOT_BUILT: { words: string; sign: RegExp }[] = []
 
 const sourceFiles = (dir: string): string[] =>
   readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? sourceFiles(path.join(dir, e.name)) : [path.join(dir, e.name)]))

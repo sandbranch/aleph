@@ -33,6 +33,7 @@ import {
   type PropertyDef,
   type PropertyValues,
   type SerializeData,
+  type HeldRows,
 } from '@aleph/org'
 import { statement } from '../db/statements.js'
 import { readIndexZone } from '../org-file-state.js'
@@ -43,7 +44,9 @@ import { deferredLabelsFrom } from '../services/labels.js'
 import { writtenLabel } from '../services/value-labels.js'
 import { quoteIdent } from '../db/sql.js'
 import { bump, bumpPair } from './count-maps.js'
+import { collectLinkedIds, collectQueryTargets } from './linked-targets.js'
 import { readBuiltRowKeys } from '../services/built-rows.js'
+import { firstLiveFieldHolder } from '../services/node-places.js'
 
 /** A web link in Org's form, `[[https://…]` or `[[http://…]`, which a value's label alone would lose. */
 const WEB_LINK_IN = /\[\[https?:\/\//
@@ -55,52 +58,6 @@ interface TrailRecordRow {
   from_label: string
   to_id: string | null
   to_label: string
-}
-
-/**
- * Collect every `[[id:…` target in `content`.
- *
- * The scan resumes at the closing bracket rather than past it, so a nested
- * link is found too. Under-collecting is the dangerous direction: a target
- * that loses its `:ID:` leaves every pill pointing at it dangling, and the
- * resurrection pass then rebuilds it as a duplicate Library stub.
- */
-function collectLinkedIds(content: string, into: Set<string>): void {
-  const needle = '[[id:'
-  let search = content
-  for (;;) {
-    const start = search.indexOf(needle)
-    if (start === -1) break
-    const rest = search.slice(start + needle.length)
-    const end = rest.indexOf(']')
-    if (end === -1) break
-    into.add(rest.slice(0, end))
-    search = rest.slice(end)
-  }
-}
-
-/** Every block a saved search's JSON names: relation targets and ref values. */
-function collectQueryTargets(json: string, into: Set<string>): void {
-  let query: unknown
-  try {
-    query = JSON.parse(json)
-  } catch { // why: a saved search whose JSON won't parse names no block it could find, so it holds no link to keep.
-    return
-  }
-  const walk = (node: unknown): void => {
-    if (node === null || typeof node !== 'object') return
-    const n = node as Record<string, unknown>
-    if (n.kind === 'relation' && typeof n.target === 'string') into.add(n.target)
-    if (Array.isArray(n.values)) {
-      for (const v of n.values) {
-        const ref = (v as { refBlockId?: unknown } | null)?.refBlockId
-        if (typeof ref === 'string' && ref !== '') into.add(ref)
-      }
-    }
-    if (Array.isArray(n.children)) n.children.forEach(walk)
-    if (n.child !== undefined) walk(n.child)
-  }
-  walk((query as { filter?: unknown } | null)?.filter)
 }
 
 /** A live block's row, as the writer reads it. */
@@ -198,6 +155,10 @@ export interface FileScope {
   reachable: ReadonlySet<string>
   /** The values that keep children written under each holder (FD5), as a full read places them. */
   valueHeadings: ReadonlyMap<string, readonly string[]>
+  /** The rows of each parent a save planned from its text (#1977), as the serializer writes them. */
+  rows?: ReadonlyMap<string, HeldRows>
+  /** Each planned parent's whole list, in order: read from no statement. */
+  lists?: ReadonlyMap<string, string[]>
 }
 
 /** The live definitions the writer declares, by id: what a scope of the Properties file walks (`./file-scope.ts`). */
@@ -235,6 +196,7 @@ interface ViewFact {
   /** The layout as `:LAYOUT:` writes it (null for the outline), and where a card's picture comes from (none for the cover, cropped). */
   layout: string | null
   cardPicture?: CardPicture
+  numbered: boolean
 }
 
 /** The definitions a view names. */
@@ -350,7 +312,9 @@ export class SerializeModel {
     const model = new SerializeModel()
     model.setGlobals(globals)
     fillScope(db, SCOPE, scope.blocks)
-    fillScope(db, SCOPE_PARENTS, scope.parents)
+    const planned = scope.lists
+    const parents = planned === undefined ? new Set(scope.parents) : new Set([...scope.parents].filter(id => !planned.has(id)))
+    fillScope(db, SCOPE_PARENTS, parents)
     for (const id of statement(db, `SELECT id FROM blocks WHERE id IN (SELECT id FROM ${SCOPE})`, { pluck: true }).all() as string[]) {
       model.ids.add(id)
     }
@@ -358,7 +322,8 @@ export class SerializeModel {
       model.trashed.add(id)
     }
     model.readBlocks(db, true)
-    model.readChildren(db, new Set(scope.parents))
+    model.readChildren(db, parents)
+    for (const [parent, list] of planned ?? []) if (list.length > 0) model.data.children.set(parent, list)
     for (const id of model.placementsOf.keys()) model.setCanonical(id, scope.reachable)
     for (const id of model.defIds) model.setCanonical(id, scope.reachable)
 
@@ -494,7 +459,7 @@ export class SerializeModel {
     this.readChildren(db, null)
 
     this.setGlobals(readGlobals(db))
-    this.setValueHeadings()
+    this.setValueHeadings(db)
 
     // Canonical placement, from one walk of what the writer reaches: a value written in full under its holder too (#1930).
     const reachable = new Set<string>()
@@ -629,7 +594,7 @@ export class SerializeModel {
     // a rename moves them as it moves a value's.
     for (const r of statement(
       db,
-      'SELECT block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, where_query, layout, card_picture, card_picture_property_id FROM block_views ' +
+      'SELECT block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, where_query, layout, card_picture, card_picture_property_id, numbered FROM block_views ' +
         `WHERE 1${where('block_id')}`,
     ).all() as ViewRow[]) {
       const fact: ViewFact = {
@@ -642,7 +607,7 @@ export class SerializeModel {
         showPath: r.show_path === 1,
         where: r.where_query,
         layout: r.layout,
-        ...storedCardPicture(r.card_picture, r.card_picture_property_id),
+        ...storedCardPicture(r.card_picture, r.card_picture_property_id), numbered: r.numbered === 1,
       }
       this.viewOf.set(r.block_id, fact)
     }
@@ -919,18 +884,18 @@ export class SerializeModel {
 
   /**
    * The values each holder writes in full (docs/plans/fields-as-rows.md,
-   * decisions 2 and 8): a value block with no place of its own is its
-   * heading in the Properties outline of its first live holder (by id), its
-   * rows under it; every other holder writes its line. Worked out whole, at
-   * a full read.
+   * decisions 2 and 8): a value block with no place of its own is its heading
+   * in its home's Properties outline (`firstLiveFieldHolder`, #1993, #1994),
+   * its rows under it; every other holder writes its line. Worked out whole.
    */
-  private setValueHeadings(): void {
+  private setValueHeadings(db: Database): void {
     const next = new Map<string, string[]>()
     for (const [ref, holders] of this.refHolders) {
       if (!this.rows.has(ref)) continue
       if ((this.placementsOf.get(ref)?.length ?? 0) > 0) continue
-      const holder = [...holders.keys()].filter(h => this.rows.has(h) && h !== ref).sort()[0]
-      if (holder === undefined) continue
+      const live = [...holders.keys()].filter(h => this.rows.has(h) && h !== ref)
+      const holder = live.length > 1 ? firstLiveFieldHolder(db, ref) : (live[0] ?? null)
+      if (holder === null) continue
       const list = next.get(holder)
       if (list) list.push(ref)
       else next.set(holder, [ref])

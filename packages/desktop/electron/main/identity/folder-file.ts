@@ -20,7 +20,8 @@
 import { randomBytes } from 'node:crypto'
 import { closeSync, constants, fstatSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, renameSync, rmSync, writeFileSync, type Stats } from 'node:fs'
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path'
-import { cloudPlaceholder } from '../workspace-folder.js'
+import { SYNC_PLACEHOLDERS } from '@aleph/shared'
+import { placeholderPaths } from '../workspace-folder.js'
 
 /** The largest file a reader opens, in bytes (a record is about 600). Moved here from folder-carrier.ts. */
 export const FILE_LIMIT = 4096
@@ -28,8 +29,8 @@ export const FILE_LIMIT = 4096
 /** What stands at a path of the identity folder, from the stat of the name itself, so a link is seen as a link. */
 export type FileAt =
   | { kind: 'missing' }
-  /** iCloud's placeholder `.<name>.icloud` stands beside the path (macOS 13). */
-  | { kind: 'placeholder'; stamp: string }
+  /** A sync service's placeholder stands beside the path (iCloud's on macOS 13, Nextcloud's, ownCloud's, #1942), with the service's code. */
+  | { kind: 'placeholder'; stamp: string; code: string }
   /** A link, a folder, a FIFO, a device, or a file over the limit: never opened. */
   | { kind: 'other'; stamp: string }
   /** A plain file within the limit. `noBlocks` is true on macOS when its size is above zero and takes no blocks. */
@@ -63,8 +64,11 @@ function lstatOf(path: string): Stats | null {
 export function fileAt(path: string): FileAt {
   const stat = lstatOf(path)
   if (stat === null) {
-    const placeholder = lstatOf(cloudPlaceholder(path))
-    return placeholder === null ? { kind: 'missing' } : { kind: 'placeholder', stamp: stampOf(placeholder) }
+    for (const [i, placeholder] of placeholderPaths(path).entries()) {
+      const held = lstatOf(placeholder)
+      if (held !== null) return { kind: 'placeholder', stamp: stampOf(held), code: SYNC_PLACEHOLDERS[i]?.code ?? '' }
+    }
+    return { kind: 'missing' }
   }
   if (!stat.isFile() || stat.size > FILE_LIMIT) return { kind: 'other', stamp: stampOf(stat) }
   return { kind: 'file', stamp: stampOf(stat), noBlocks: IS_MAC && stat.size > 0 && stat.blocks === 0 }

@@ -1,7 +1,8 @@
-// The four migrations that fill a kept table from the rows an index already
-// holds (test audit MC7): v37 the Map's pins, v43 each list's counts, v47
-// which fields name each node, v52 the tags' lineage (backlog #1526, where
-// the index held two views). The other tests open fresh indexes, which run
+// The migrations that fill a kept table or column from the rows an index
+// already holds (test audit MC7): v37 the Map's pins, v43 each list's counts,
+// v47 which fields name each node, v52 the tags' lineage (backlog #1526, where
+// the index held two views), v69 the mark of a property holding several
+// values (backlog #1292). The other tests open fresh indexes, which run
 // every migration on empty tables. Each case here opens an index, takes the
 // migration's table and triggers off, writes rows as an index of the version
 // before held them, runs the migration, and compares the table
@@ -24,6 +25,7 @@ import { v37 } from './migrations/v37.js'
 import { v43 } from './migrations/v43.js'
 import { v47 } from './migrations/v47.js'
 import { v52 } from './migrations/v52.js'
+import { v69 } from './migrations/v69.js'
 
 let dir: string
 let db: Database
@@ -259,5 +261,31 @@ describe("v52, the tags' lineage, filled from the rows an index holds", () => {
     // And the triggers are in: a write after the migration is kept.
     db.prepare("DELETE FROM trash WHERE block_id = 't-gone'").run()
     expect(effective()).toContain('crate d-seal 0 1')
+  })
+})
+
+describe('v69, the properties holding several values, marked from the rows an index holds', () => {
+  it('marks a property holding two values or more, and none holding one or none', () => {
+    takeOff(['block_property_values_several_*'], [])
+    db.exec('DROP INDEX idx_block_properties_several; ALTER TABLE block_properties DROP COLUMN several')
+    putBlock('holder', 'holds values')
+    putBlock('node-a', 'a node')
+    const held = { none: 0, one: 1, two: 2, three: 3 }
+    for (const [name, count] of Object.entries(held)) {
+      field(`f-${name}`, 'holder', name, null)
+      for (let i = 0; i < count; i++) value(`v-${name}-${i}`, `f-${name}`, 'node-a', i)
+    }
+    migrate(v69)
+
+    const marks = db.prepare('SELECT key, several FROM block_properties ORDER BY key').raw().all()
+    expect(marks).toEqual([
+      ['none', 0],
+      ['one', 0],
+      ['three', 1],
+      ['two', 1],
+    ])
+    // And the triggers are in: a second value written marks its property.
+    value('v-one-1', 'f-one', 'node-a', 1)
+    expect(db.prepare("SELECT several FROM block_properties WHERE id = 'f-one'").pluck().get()).toBe(1)
   })
 })

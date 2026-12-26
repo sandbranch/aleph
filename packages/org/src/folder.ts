@@ -189,7 +189,7 @@ function readTop(top: string, title: string, anchorId: string | null): Top {
   }
   const preamble = lines.slice(0, open).map(line).join('')
   const drawer = lines.slice(open, close + 1).map(line).join('')
-  const created = lines.slice(open + 1, close).map(l => /^\s*:CREATED:\s*(.*?)\s*$/iu.exec(l)?.[1]).find(v => v !== undefined) ?? null
+  const created = lines.slice(open + 1, close).map(createdValue).find(v => v !== undefined) ?? null
   let next = close + 1
   let headline = ` ${title}`
   if (next < lines.length && TITLE.test(present(lines[next]))) headline = titleOf(present(lines[next++]))
@@ -197,6 +197,18 @@ function readTop(top: string, title: string, anchorId: string | null): Top {
   if (next < lines.length && PLANNING.test(present(lines[next]))) planning = line(present(lines[next++]))
   const body = lines.slice(next).map(line).join('')
   return { preamble, own: `${headline}\n${planning}${drawer}${body}`, created }
+}
+
+/**
+ * A drawer line's `:CREATED:` value, trimmed; undefined for any other line, and
+ * for a value a line break sits inside. Trimmed by `trim`: a `(.*?)\s*$`
+ * pattern is tried from each space of a long run (#2024).
+ */
+function createdValue(line: string): string | undefined {
+  const key = /^\s*:CREATED:/iu.exec(line)
+  if (key === null) return undefined
+  const value = line.slice(key[0].length).trim()
+  return /[\r\u2028\u2029\n]/u.test(value) ? undefined : value
 }
 
 /** A `#+title:` line's text as a heading's, after its stars: it starts with a space. */
@@ -222,8 +234,12 @@ function deeper(body: string, depth: number): string {
   return body.replace(HEADINGS, '*'.repeat(depth))
 }
 
-/** A level-1 heading whose drawer marks it a node's Properties outline (docs/plans/fields-as-rows.md). */
-const OUTLINE_OPENING = new RegExp(`^\\*[^\\S\\n]+[^\\n]*\\n:PROPERTIES:\\n(?:(?!:END:)[^\\n]*\\n)*?:KIND:[^\\S\\n]+${PROPERTIES_KIND}[^\\S\\n]*\\n`, 'u')
+/**
+ * A level-1 heading whose drawer marks it a node's Properties outline (docs/plans/fields-as-rows.md).
+ * One space after the star, then the rest of the line: `[^\S\n]+[^\n]*` shares a
+ * long run of spaces out every way when no drawer follows (#2024).
+ */
+const OUTLINE_OPENING = new RegExp(`^\\*[^\\S\\n][^\\n]*\\n:PROPERTIES:\\n(?:(?!:END:)[^\\n]*\\n)*?:KIND:[^\\S\\n]+${PROPERTIES_KIND}[^\\S\\n]*\\n`, 'u')
 
 /**
  * A file's body cut after the node's Properties outline, when the body opens
@@ -374,7 +390,6 @@ interface Heading {
 }
 
 const DRAWER_ID = /^\s*:ID:\s+(\S+)\s*$/iu
-const DRAWER_CREATED = /^\s*:CREATED:\s*(.*?)\s*$/iu
 
 /** A heading line's level, or 0 for a line that isn't one. */
 function levelOf(line: string): number {
@@ -393,7 +408,7 @@ function readDrawer(lines: readonly string[], from: number, zone: string): { id:
   if (j < lines.length && present(lines[j]).trim() === ':PROPERTIES:') {
     for (j++; j < lines.length && present(lines[j]).trim() !== ':END:' && levelOf(present(lines[j])) === 0; j++) {
       id ??= DRAWER_ID.exec(present(lines[j]))?.[1] ?? null
-      const stamp = DRAWER_CREATED.exec(present(lines[j]))?.[1]
+      const stamp = createdValue(present(lines[j]))
       if (stamp !== undefined && created === null) created = parseCreatedValue(stamp, zone)
     }
     if (created === null && id !== null) created = createdOfId(id)

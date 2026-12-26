@@ -13,6 +13,7 @@ import { runVersionScan } from './history/version-scan.js'
 import { runOpenJob } from './open-job.js'
 import { buildBehind } from './rebuild-behind.js'
 import { runSaveJob } from './save-job.js'
+import { refusedBy } from './unread-notice.js'
 import type { JobReply, JobRequest, JobResult, WorkspaceJob } from './workspace-jobs.js'
 
 const port = process.parentPort
@@ -44,7 +45,7 @@ port.once('message', (event) => {
     reply({ type: 'done', result: run(job) })
   } catch (err) {
     // why: the error is the job's answer, sent to the host, which reports it.
-    reply({ type: 'done', result: { ok: false, error: err instanceof Error ? (err.stack ?? err.message) : String(err) } })
+    reply({ type: 'done', result: { ok: false, error: err instanceof Error ? (err.stack ?? err.message) : String(err), ...refusedBy(err) } })
   }
   // The process waits to be killed: the host ends it once the answer lands,
   // and the heap the job held goes with it. An exit here could drop the

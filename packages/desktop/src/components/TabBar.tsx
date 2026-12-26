@@ -9,6 +9,8 @@ import { requestNewTab } from '../lib/new-tab.js'
 import { nameWithKeys } from '../lib/actions.js'
 import { effectiveKeys } from '../lib/keymap.js'
 import { MOTION, SPRING, tween } from '../lib/motion.js'
+import { dropAttributes, dropPageOfView, type DropPage } from '../lib/drop-page.js'
+import { useBlock } from '../hooks/useBlock.js'
 
 // The tab bar (W1, docs/plans/tabs-and-windows.md): in the titlebar, after
 // Back and Forward, once a window has two tabs. A tab is named by its page;
@@ -48,6 +50,8 @@ interface TabProps {
   tab: { id: string }
   /** Names the tab; a hook, the same function for every tab of a strip. */
   useTitle: (tab: { id: string }) => string
+  /** What a drag of rows finds on the tab (lib/drop-page.ts); a hook, as `useTitle` is. */
+  useDropPage: (tab: { id: string }) => DropPage | null
   /** The node whose icon goes before the title, if any. */
   node: string | null
   active: boolean
@@ -60,8 +64,9 @@ interface TabProps {
 }
 
 // Its ref is the element, so a leaving tab can be popped out of the row.
-const Tab = forwardRef<HTMLDivElement, TabProps>(function Tab({ tab, useTitle, node, active, bar, onSwitch, onClose, draggable }, ref) {
+const Tab = forwardRef<HTMLDivElement, TabProps>(function Tab({ tab, useTitle, useDropPage, node, active, bar, onSwitch, onClose, draggable }, ref) {
   const title = useTitle(tab)
+  const dropPage = useDropPage(tab)
   // Set by a drag, read by the click its release sends.
   const dragged = useRef(false)
   // The bar holds a tab only while a press is on it, as Pinned holds a pin
@@ -95,6 +100,7 @@ const Tab = forwardRef<HTMLDivElement, TabProps>(function Tab({ tab, useTitle, n
       className={active ? 'titlebar-tab is-active' : 'titlebar-tab'}
       role="tab"
       aria-selected={active}
+      {...dropAttributes(tab.id, dropPage, active)}
       onClick={() => {
         if (dragged.current) return
         onSwitch()
@@ -134,6 +140,7 @@ export function TabStrip<T extends { id: string }>({
   tabs,
   activeId,
   useTitle,
+  useDropPage = useNoDropPage,
   nodeOf,
   onSwitch,
   onClose,
@@ -146,6 +153,8 @@ export function TabStrip<T extends { id: string }>({
   tabs: readonly T[]
   activeId: string | null
   useTitle: (tab: T) => string
+  /** Where rows dragged onto a tab go; none for a strip that takes no drop. */
+  useDropPage?: (tab: T) => DropPage | null
   /** The node a tab shows, whose icon goes before its title. */
   nodeOf: (tab: T) => string | null
   onSwitch: (id: string) => void
@@ -170,6 +179,7 @@ export function TabStrip<T extends { id: string }>({
               key={t.id}
               tab={t}
               useTitle={useTitle as (tab: { id: string }) => string}
+              useDropPage={useDropPage as (tab: { id: string }) => DropPage | null}
               node={nodeOf(t)}
               active={t.id === activeId}
               bar={bar}
@@ -189,6 +199,14 @@ export function TabStrip<T extends { id: string }>({
   )
 }
 
+const useNoDropPage = (): DropPage | null => null
+
+/** Where rows dragged onto a window tab go. */
+function useViewTabDropPage(tab: TabSummary): DropPage | null {
+  const { block } = useBlock(tab.view.type === 'block' ? tab.view.blockId : '')
+  return dropPageOfView(tab.view, block?.kind)
+}
+
 /** The node a window tab shows: its page's, none for a section. */
 function viewTabNode(tab: TabSummary): string | null {
   return tab.view.type === 'block' ? tab.view.blockId : null
@@ -206,6 +224,7 @@ export function TabBar() {
       tabs={tabs}
       activeId={shownTabId}
       useTitle={useViewTabTitle}
+      useDropPage={useViewTabDropPage}
       nodeOf={viewTabNode}
       onSwitch={switchTab}
       onClose={(id) => { closeTab(id) }}

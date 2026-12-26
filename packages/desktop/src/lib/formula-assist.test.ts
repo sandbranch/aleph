@@ -326,6 +326,22 @@ describe('what a pick puts in', () => {
     expect(getCursorOffset(el)).toBe(5)
   })
 
+  it('takes the list for the word under the caret when the key comes before the caret move is heard (backlog #1995)', () => {
+    type('=SUM')
+    expect(keys()).toEqual(['f:SUM', 'f:SUMIF'])
+    // The arrow has moved the caret, and `selectionchange` has not arrived.
+    setCursorAt(el, '=SU'.length)
+    expect(assist.key('Enter', false)).toBe(true)
+    expect(serializeEditorDOM(el)).toBe('=SUBSTITUTE(')
+  })
+
+  it('leaves Enter to the row when the caret has left the word before the list heard of it', () => {
+    type('=1+SUM')
+    setCursorAt(el, '=1+'.length - 1)
+    expect(assist.key('Enter', false)).toBe(false)
+    expect(serializeEditorDOM(el)).toBe('=1+SUM')
+  })
+
   it('puts a word in, in capitals', () => {
     type('=SUM(abo')
     assist.key('Enter', false)
@@ -789,6 +805,21 @@ describe('nodes, lists and a property’s name (FX6)', () => {
     type('=FILTER(CHILDREN; CHILDREN>1)[@Pr')
     expect(picker()).toBeNull()
     expect(fieldsAsked).toHaveLength(before)
+  })
+
+  it('lists the properties of what a name LET binds stands for: every one and no @ for a list, a node’s own with it (#1709)', async () => {
+    type('=LET(r; REFS(THIS); SUM(r[Pr')
+    expect(fieldsAsked[0]).toMatchObject({ of: 'all', own: false, query: 'Pr' })
+    fieldsAsked[0]?.answer.resolve([{ id: PRICE, name: 'Price', type: 'number' }])
+    await settle()
+    expect(assist.key('Enter', false)).toBe(true)
+    expect(serializeEditorDOM(el)).toBe(`=LET(r; REFS(THIS); SUM(r[${formatOrgLink(PRICE, 'Price')}]`)
+    type('=LET(n; PARENT; n[Pr')
+    expect(fieldsAsked[1]).toMatchObject({ of: 'parent', own: true, query: 'Pr' })
+    fieldsAsked[1]?.answer.resolve([{ id: PRICE, name: 'Price', type: 'number' }])
+    await settle()
+    expect(assist.key('Enter', false)).toBe(true)
+    expect(serializeEditorDOM(el)).toBe(`=LET(n; PARENT; n[@${formatOrgLink(PRICE, 'Price')}]`)
   })
 
   it('tells the empty list of every property from a node’s, and opens none for [@ where a name goes or for a word typed there', async () => {

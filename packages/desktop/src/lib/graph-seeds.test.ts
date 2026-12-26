@@ -31,6 +31,7 @@ function shapeFrom(places: Place[], edges: Array<[number, number]>): GraphShape 
     source,
     target,
     edgeKind: new Uint8Array(edges.length).fill(1),
+    edgeSlots: Int32Array.from(edges, (_, e) => e),
     firstNeighbour,
     neighbours,
     tags: [],

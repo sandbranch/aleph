@@ -254,6 +254,8 @@ export function installState(s: SessionOpen): void {
   s.noticeUnread(new Map([...s.opened.unread].filter(([, code]) => !keptOnline(code))))
   /** The files the index holds back: those it couldn't write are written once they read (`releaseHeld`). */
   s.held = new Set(readAheadIfAny(s.opened.db))
+  /** The recorded files the folder lacks: the first reload that finds one gone starts its minute (#2019). */
+  s.gone = new Map()
   // Holding the role as it opens, its tenure names each file as the open recorded it (#1845).
   s.role.opened(new Map([...readOrgFileRecords(s.db)].map(([path, r]) => [path, r.blob])), trashRecord(s.db)?.sha256 ?? null)
 

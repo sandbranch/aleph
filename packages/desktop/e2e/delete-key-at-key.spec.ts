@@ -8,8 +8,12 @@
 //
 // A row with rows under it goes at the key with them, on a short page and on a
 // page of 1,200 rows, and its undo brings it back with its rows in the undo's
-// first frame (#1958). Both waited for the main process. A row with a clone
-// under it still waits for the main process's delete.
+// first frame (#1958). Both waited for the main process. A row under it typed
+// into just before comes back with every letter in that frame too (#1967),
+// where its list still held the text from before the typing's save. A row
+// with a clone under it still waits for the main process's delete. A formula
+// row comes back from its stored form, its decimal comma kept, in the first
+// frame (#1987).
 
 import { expect, test, type Page } from '@playwright/test'
 import { caretAtEnd, drawer, firstFrameAndAfter, firstFrameAndAfterClick, focusMark, editorOf, readCaret, withHome, withPills } from './at-key-frames.js'
@@ -113,6 +117,50 @@ test.describe('a row with rows deleted at its key', () => {
     })
   })
 
+  test('a row typed into just before its parent goes at the key comes back with every letter, in the undo’s first frame and after', async () => {
+    await withHome(async (page, ws) => {
+      await caretAtEnd(page, 'b1')
+      // The row and the lists read again after the typing's save come late,
+      // as on a busy Mac: the window still holds the row's text from before
+      // when the key comes.
+      await tapInvokes(ws.app, 'calls', { record: DELETE_WAYS, delay: { channels: ['get_child_under', 'get_children', 'read_children_windows'], ms: 250 } })
+      await page.keyboard.type(' typed')
+      await page.keyboard.press('ArrowUp')
+      const gone = await firstFrameAndAfter(page, DELETE_KEY, readCaret)
+      expect(from(gone.first, 'Alpha', 1)).toEqual(['Alpha', 'Charlie'])
+      const back = await firstFrameAndAfter(page, UNDO_KEY, readCaret)
+      expect({ first: from(back.first, 'Alpha', 4), after: from(back.after, 'Alpha', 4) }).toEqual({
+        first: ['Alpha', 'Bravo', '  b1 typed', '  b2', 'Charlie'],
+        after: ['Alpha', 'Bravo', '  b1 typed', '  b2', 'Charlie'],
+      })
+      expect(await channels(ws)).toEqual(new Set(['apply_outline_edit']))
+    })
+  })
+
+  test('a formula row typed into just before it goes at the key comes back with its decimal comma, in the undo’s first frame and after', async () => {
+    const ws = await launchWith(FORMULA_ROW)
+    try {
+      await gotoSection(ws.page, 'Notebook')
+      // A decimal comma: a number the editor holds as typed, taken for the
+      // stored form, draws its comma as the separator between arguments.
+      await ws.page.evaluate(() => window.aleph.setWorkspaceSettings({ numbers: { decimalMark: ',', separator: ';' } }))
+      await ws.page.locator(`.app-main .outline-item-row[data-row-block-id="${TOTAL}"] .formula-rest`).click()
+      await ws.page.keyboard.press('End')
+      await tapInvokes(ws.app, 'calls', { record: DELETE_WAYS })
+      await ws.page.keyboard.type('+1,5')
+      const gone = await firstFrameAndAfter(ws.page, DELETE_KEY, readCaret)
+      expect(texts(gone.first)).toEqual(['Alpha', 'Charlie'])
+      const back = await firstFrameAndAfter(ws.page, UNDO_KEY, readCaret)
+      expect({ first: texts(back.first), after: texts(back.after) }).toEqual({
+        first: ['Alpha', '=SUM(1;2)+1,5', 'Charlie'],
+        after: ['Alpha', '=SUM(1;2)+1,5', 'Charlie'],
+      })
+      expect(await channels(ws)).toEqual(new Set(['apply_outline_edit']))
+    } finally {
+      await ws.close()
+    }
+  })
+
   for (const by of ['key', 'menu'] as const) {
     test(`on a page of 1,200 rows, ${by === 'key' ? 'Cmd+Shift+Backspace' : "the row menu's Delete"} takes the row with its rows, and the undo brings them back, each in its first frame`, async () => {
       await withLongPage(async (page, ws) => {
@@ -158,6 +206,14 @@ test.describe('a row with rows deleted at its key', () => {
     }
   })
 })
+
+const TOTAL = 'c1987000-0000-4000-a000-000000000001'
+const FORMULA_ROW = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** Alpha
+*** =SUM(1;2)
+${drawer(TOTAL, ':KIND: formula\n')}*** Charlie
+`
 
 // Bravo's first row has a second place in Home, so it is a clone (decision 9).
 const B1 = 'c1958000-0000-4000-a000-000000000001'

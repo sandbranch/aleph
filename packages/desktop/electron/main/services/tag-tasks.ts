@@ -30,12 +30,12 @@ import {
 } from '@aleph/shared'
 import { AppError, type Ctx, type WriteSteps } from './context.js'
 import { statement } from '../db/statements.js'
-import { fieldCount } from './node-places.js'
+import { fieldCount, inFieldSql } from './node-places.js'
 import { runSteps } from './write-line.js'
 import { isCalendarBlock } from './calendar-blocks.js'
 import { isSchemaBlock } from './schema-blocks.js'
 import { blocksAtOrBelow, effectiveFieldIds, lineageOf, liveTagIdOf } from './tag-lineage.js'
-import { ensureFieldRow, fieldRowId } from './tag-fields.js'
+import { ensureFieldRow, fieldRowId, nameBasedId } from './tag-fields.js'
 import { deleteTaken } from './taken-rows.js'
 
 // ---------------------------------------------------------------------------
@@ -258,8 +258,74 @@ function newValueBlock(db: Database, content: string, now: number): string {
   return id
 }
 
+/** The namespace of `loadedValueId`'s name-based UUIDs. */
+const LOADED_VALUE_NAMESPACE = Buffer.from('5d0c7e1f92b84a36b1e47f08c6a35d29', 'hex')
+
+/**
+ * The id of the node a load writes for a Boolean's `true` or `false`: worked
+ * out from the node and the field, so two loads of the same files, on one
+ * computer or on two, make one node (backlog #1961). It is an exception to
+ * the file's rule 1, whose `newBlockId` gives another id at every call.
+ *
+ * The first id may be in use: the value it was made for sits in the Trash, was
+ * given a row of its own, or is linked from a text. That node keeps it, and
+ * the next id is tried, as every load of those files does. A node nothing
+ * holds or links is in no file (a value the session let go), so a load would
+ * not find it: it goes, and its id is taken again.
+ */
+function loadedValueId(db: Database, blockId: string, fieldId: string): string {
+  for (let n = 0; ; n++) {
+    const id = nameBasedId(LOADED_VALUE_NAMESPACE, `${blockId}/${fieldId}/${String(n)}`)
+    if (contentOf(db, id) === null) return id
+    if (isHeldOrLinked(db, id)) continue
+    deleteTaken(db, [id])
+    statement(db, 'DELETE FROM trash WHERE block_id = ?').run(id)
+    return id
+  }
+}
+
+/** Whether a node has a place (one in the Trash included), rows under it, a field holding it, or a text out of the Trash linking it (a load makes a node for that link). */
+function isHeldOrLinked(db: Database, id: string): boolean {
+  const held = statement(
+    db,
+    `SELECT EXISTS (SELECT 1 FROM placements WHERE block_id = @id)
+         OR EXISTS (SELECT 1 FROM placements WHERE parent_id = @id)
+         OR ${inFieldSql('@id')}
+         OR EXISTS (SELECT 1 FROM block_links WHERE target = @id AND kind = 'id' AND source_kind = 'block'
+                      AND source_id NOT IN (SELECT block_id FROM trash))`,
+    { pluck: true },
+  ).get({ id }) as number
+  return held !== 0
+}
+
+/**
+ * The node a load writes for a Boolean's value. Its time is its holder's, to
+ * the minute the file keeps, which is the same at every load.
+ */
+function loadedValueBlock(db: Database, field: { blockId: string; fieldId: string }, content: string): string {
+  const id = loadedValueId(db, field.blockId, field.fieldId)
+  statement(
+    db,
+    'INSERT INTO blocks (id, content, type, created_at, updated_at) ' +
+      'SELECT ?, ?, NULL, made, made FROM (SELECT created_at / 60000 * 60000 AS made FROM blocks WHERE id = ?)',
+  ).run(id, content, field.blockId)
+  return id
+}
+
+/** When a field is set, and whether a load, a reload or a take sets it, with no gesture behind it. */
+interface FieldWrite {
+  now: number
+  atLoad?: boolean
+}
+
+/** The node of a Boolean's new value: the one every load makes, or a new one for a gesture's. */
+function booleanBlock(db: Database, field: { blockId: string; fieldId: string }, text: string, write: FieldWrite): string {
+  return write.atLoad === true ? loadedValueBlock(db, field, text) : newValueBlock(db, text, write.now)
+}
+
 /** Set the mapped field to Done or Not done. A no-op when it already reads so. */
-function setField(db: Database, blockId: string, m: Mapping, done: boolean, now: number): void {
+function setField(db: Database, blockId: string, m: Mapping, done: boolean, write: FieldWrite): void {
+  const { now } = write
   if (fieldIsDone(db, blockId, m) === done && (m.boolean || done || fieldHolds(db, blockId, m, present(m.todo).id))) return
   const rowId = fieldRowFor(db, blockId, m.fieldId, now)
   if (m.boolean) {
@@ -271,7 +337,8 @@ function setField(db: Database, blockId: string, m: Mapping, done: boolean, now:
       statement(db, 'UPDATE block_property_values SET value = ?, updated_at = ? WHERE id = ?').run(text, now, only.id)
     } else {
       trashValuesOff(db, rowId, now)
-      insertValue(db, rowId, { value: text, refBlockId: newValueBlock(db, text, now), position: 0 }, now)
+      const made = booleanBlock(db, { blockId, fieldId: m.fieldId }, text, write)
+      insertValue(db, rowId, { value: text, refBlockId: made, position: 0 }, now)
     }
   } else {
     const target = done ? present(m.done) : present(m.todo)
@@ -357,7 +424,7 @@ export function applyBoxToFields(db: Database, blockId: string, state: TaskState
   const before: TaskFieldSnapshot[] = []
   for (const m of mappings) {
     before.push(snapshotField(db, blockId, m.fieldId))
-    setField(db, blockId, m, state === 'done', now)
+    setField(db, blockId, m, state === 'done', { now })
   }
   return before
 }
@@ -376,7 +443,7 @@ function syncBoxFromField(db: Database, blockId: string, defId: string, now: num
   const next: TaskState = fieldIsDone(db, blockId, m) ? 'done' : 'todo'
   if (next === current) return
   writeBox(db, blockId, next, now)
-  for (const other of mappings) if (other !== m) setField(db, blockId, other, next === 'done', now)
+  for (const other of mappings) if (other !== m) setField(db, blockId, other, next === 'done', { now })
 }
 
 /**
@@ -414,12 +481,14 @@ export function syncBoxFromFieldRow(db: Database, fieldRowId: string, now: numbe
  * now reaches gets an unticked box (ticked when a mapped field holds Done);
  * one no tag reaches any more loses its box. `before` is each block's
  * makes-task answer from before the change. A block that stays a task has
- * its fields put in step with its box, the keyword winning.
+ * its fields put in step with its box, the keyword winning. `atLoad`: the
+ * load's pass, whose values take the ids every load gives them.
  */
 export function reconcileBoxes(
   db: Database,
   before: Map<string, boolean>,
   now: number,
+  atLoad = false,
 ): { boxes: TaskBoxChange[]; fields: TaskFieldSnapshot[] } {
   const boxes: TaskBoxChange[] = []
   const fields: TaskFieldSnapshot[] = []
@@ -442,7 +511,7 @@ export function reconcileBoxes(
       for (const m of rule.mappings) {
         if (fieldIsDone(db, blockId, m) === (state === 'done')) continue
         fields.push(snapshotField(db, blockId, m.fieldId))
-        setField(db, blockId, m, state === 'done', now)
+        setField(db, blockId, m, state === 'done', { now, atLoad })
       }
     }
   }
@@ -480,7 +549,7 @@ export function reconcileTaskFieldsAtLoad(db: Database, now: number, among?: rea
     { pluck: true },
   ).all(...(among === undefined ? [] : [JSON.stringify(among)])) as string[]
   const made = tasks.filter(id => blockTaskRule(db, id).makesTask)
-  reconcileBoxes(db, new Map(made.map(id => [id, true])), now)
+  reconcileBoxes(db, new Map(made.map(id => [id, true])), now, true)
 }
 
 // ---------------------------------------------------------------------------

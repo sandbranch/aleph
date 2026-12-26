@@ -1,25 +1,27 @@
-import express from 'express'
-import { createExpressMiddleware } from '@trpc/server/adapters/express'
-import { appRouter } from './routers/_app.js'
-import { createContext, type ApiRequest, type ApiResponse } from './trpc.js'
-import { config } from './config.js'
+// The instance's entry: it checks the Node it runs on, reads its configuration, starts, and
+// closes when it is told to stop.
 
-const app = express()
+import path from 'node:path'
+import { now } from '@aleph/shared'
+import { readConfig } from './config.js'
+import { runtimeProblems } from './runtime.js'
+import { startInstance } from './server.js'
 
-app.use(express.json())
+/** Says why the instance can't start, and ends the process. */
+function giveUp(reason: string): never {
+  console.error(reason)
+  process.exit(1)
+}
 
-app.use(
-  '/trpc',
-  createExpressMiddleware({
-    router: appRouter,
-    createContext,
-  }),
-)
+const problems = runtimeProblems(process.versions)
+if (problems.length > 0) giveUp(problems.join('\n'))
 
-app.get('/health', (_req: ApiRequest, res: ApiResponse) => {
-  res.json({ ok: true })
-})
-
-app.listen(config.port, () => {
-  console.log(`Aleph API running on http://localhost:${config.port}`)
-})
+try {
+  const config = readConfig(process.env)
+  const instance = await startInstance({ config, databasePath: path.join(config.dataDir, 'instance.db'), clock: now, log: console.info })
+  console.info(`The instance for ${config.settings.domain} is listening at ${instance.origin}`)
+  for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, () => void instance.close())
+} catch (error) {
+  // why: the reason is the operator's to read, printed by `giveUp`, and the process ends with it.
+  giveUp(error instanceof Error ? error.message : String(error))
+}

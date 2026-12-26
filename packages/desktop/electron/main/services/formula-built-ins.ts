@@ -36,11 +36,11 @@ import { statement } from '../db/statements.js'
 import { dayIso } from './calendar-blocks.js'
 import { CELL_EMPTY, CELL_VALUE, type Cell } from './formula-cells.js'
 import { FieldColumn, type KeptList, type RowHash } from './formula-columns.js'
+import { Slice } from './formula-slices.js'
 import { ANCESTOR_LEVELS, STEP_UP } from './formula-world.js'
 import type { Ctx } from './context.js'
 
-/** A long column is filled this long at a time, this many rows a statement. */
-const SLICE_MS = 8
+/** A long column is filled this many rows a statement, as many statements a turn as fit a slice (`formula-slices.ts`). */
 const SLICE_ROWS = 64
 
 const EMPTY: FormulaValue = { kind: 'empty' }
@@ -269,8 +269,8 @@ function fillLater(host: BuiltInHost, ctx: Ctx, list: KeptList, column: FieldCol
         resolve()
         return
       }
-      const start = performance.now()
-      while (column.stale > 0 && performance.now() - start <= SLICE_MS) fillBuiltIn(ctx.db, list, column, column.staleRows(SLICE_ROWS), host)
+      const time = new Slice()
+      while (column.stale > 0 && time.fits()) fillBuiltIn(ctx.db, list, column, column.staleRows(SLICE_ROWS), host)
       if (column.stale > 0) {
         setImmediate(slice)
         return

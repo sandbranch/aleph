@@ -13,11 +13,14 @@
 // row, and the main process refuses any write that gets through.
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { GHOST_PREFIX, type NodeVersion, type OpenedVersion } from '@aleph/shared'
 import { useDataVersion } from './DataVersion.js'
 import { useNavigationContext } from './NavigationContext.js'
 import { localDataService } from '../services/local-data-service.js'
-import { historyScope, setHistoryScope } from '../lib/history-scope.js'
+import { useSidePaneInfo } from './SidePaneContext.js'
+import { useReadInScope, type Settle } from '../hooks/usePrefetchPage.js'
+import { historyScope, inScope, setHistoryScope } from '../lib/history-scope.js'
 import { markTouched } from '../lib/undo-mark.js'
 import { freezeOutline } from '../lib/freeze-outline.js'
 import { tabToHistoryBar } from '../lib/history-bar-tab.js'
@@ -82,6 +85,19 @@ export function useHistoryInView(): boolean {
   return useContext(HistoryMarksContext).inView
 }
 
+/** Where the version on screen stands in another list: itself, else the newest at or before it. */
+function placeOf(versions: readonly NodeVersion[], shown: { commit: string; at: number } | undefined): number {
+  if (shown === undefined) return 0
+  const same = versions.findIndex((v) => v.commit === shown.commit)
+  if (same !== -1) return same
+  const before = versions.findIndex((v) => v.at <= shown.at)
+  return before === -1 ? versions.length - 1 : before
+}
+
+/** Resolves to null once `signal` aborts. */
+const aborted = (signal: AbortSignal) =>
+  new Promise<null>((resolve) => { signal.addEventListener('abort', () => { resolve(null) }) })
+
 /** Keys that change the outline, stopped while a version is in view. Typing is stopped at `beforeinput`. */
 /** In the outline the version draws: the main view, its bar aside. */
 const inMain = (target: EventTarget | null) =>
@@ -92,21 +108,78 @@ export function HistoryProvider({ children }: { children: ReactNode }) {
   const stateRef = useRef(state)
   stateRef.current = state
   const { refreshEverything: refreshNow } = useDataVersion()
-  const { jumpToBlock: jumpNow, navigateToSection: navigateToSectionNow, view } = useNavigationContext()
+  const { readJump: readJumpNow, navigateToSection: navigateToSectionNow, view } = useNavigationContext()
   const viewRef = useRef(view)
   viewRef.current = view
   // Read through refs, so the actions stay the same functions for the session.
-  const jumpRef = useRef(jumpNow)
-  jumpRef.current = jumpNow
+  const readJumpRef = useRef(readJumpNow)
+  readJumpRef.current = readJumpNow
   const refreshRef = useRef(refreshNow)
   refreshRef.current = refreshNow
-  const jumpToBlock = useCallback((id: string, via: 'link') => jumpRef.current(id, via), [])
   const sectionRef = useRef(navigateToSectionNow)
   sectionRef.current = navigateToSectionNow
-  const navigateToSection = useCallback((section: 'home') => { sectionRef.current(section) }, [])
-  // A version opened or closed: every list reads from the version, or from
-  // today again, so everything on screen is read (EA6 keeps this one).
-  const refreshEverything = useCallback(() => { refreshRef.current() }, [])
+  const side = useSidePaneInfo()
+  const sideRef = useRef(side)
+  sideRef.current = side
+  const read = useReadInScope()
+  const readRef = useRef(read)
+  readRef.current = read
+  // Each action starts where the one before it landed: the bar is up while the
+  // first version is still being read, and its Older must step from there.
+  const turns = useRef<Promise<unknown>>(Promise.resolve())
+  const inTurn = useCallback((action: () => Promise<void>): Promise<void> => {
+    const done = turns.current.then(action)
+    turns.current = done.catch(() => { /* why: its caller has the failure; the next action still runs. */ })
+    return done
+  }, [])
+
+  /** `blockId`'s view, read in `scope` while this page stays, and null when there is nowhere to open it. */
+  const readJump = useCallback((blockId: string, scope: string | null) => inScope(scope, () => readJumpRef.current(blockId)), [])
+
+  /** Whether the page in view is `blockId`'s. */
+  const showing = useCallback((blockId: string) => viewRef.current.type === 'block' && viewRef.current.blockId === blockId, [])
+
+  /**
+   * Goes to `scope` in one commit (backlog #1831,
+   * docs/plans/history-first-frame.md). The page on screen stays while what
+   * the next one draws is read: every list on screen, `page`'s own, and each
+   * side page's title. Then the version, its rows, its title, the view
+   * (`go`) and History's own state (`commit`) change together.
+   */
+  const switchTo = useCallback(
+    async (scope: string | null, page: string | null, go: (() => void) | null, commit: () => void) => {
+      const sides = Object.values(sideRef.current).flatMap((info) => (info.page === null ? [] : [info.page]))
+      // A read that fails primes nothing, and that part reads for itself after.
+      const rest = Promise.allSettled([
+        ...(page === null ? [] : [readRef.current.page(page, scope)]),
+        ...sides.map((id) => readRef.current.title(id, scope)),
+      ])
+      await new Promise<void>((landed) => {
+        refreshRef.current(undefined, {
+          scope,
+          ...(page === null ? {} : { page }),
+          land: (lists) => {
+            void rest.then((reads) => {
+              try {
+                const primes = reads.flatMap((r: PromiseSettledResult<Settle>) => (r.status === 'fulfilled' ? [r.value()] : []))
+                // Drawn at once: the lists tell React as they land, and the
+                // rest would otherwise wait a commit behind them.
+                flushSync(() => {
+                  lists()
+                  primes.forEach((prime) => { prime() })
+                  commit()
+                  go?.()
+                })
+              } finally {
+                landed()
+              }
+            })
+          },
+        })
+      })
+    },
+    [],
+  )
 
   /** The node in view: what Restore restores and Close returns to. */
   const nodeInView = useCallback((): string | null => {
@@ -116,97 +189,151 @@ export function HistoryProvider({ children }: { children: ReactNode }) {
     return stateRef.current?.node ?? null
   }, [])
 
-  const show = useCallback(
-    async (index: number) => {
-      const s = stateRef.current
+  /** The version at `index` of `s`'s list, opened and switched to. */
+  const openAt = useCallback(
+    async (index: number, s: HistoryState | null = stateRef.current) => {
       if (s === null) return
       const version = s.versions[index]
       if (version === undefined) return
       const opened = await localDataService.historyOpen(version.commit, s.node)
       if (opened === null) return
-      setHistoryScope(opened.scope)
-      setState({ ...s, index, opened, shown: { commit: version.commit, at: version.at } })
-      document.documentElement.dataset['history'] = 'open'
-      // Every list reads again, from the version.
-      refreshEverything()
-      if (opened.exists) await jumpToBlock(s.node, 'link').catch(() => { /* why: a jump that fails leaves the version open where it is. */ })
+      const page = opened.exists ? s.node : null
+      // A jump that fails leaves the version open where it is.
+      const push = page === null || showing(page) ? null : await readJump(page, opened.scope)
+      await switchTo(opened.scope, page, push === null ? null : () => { push('link') }, () => {
+        const next: HistoryState = { ...s, index, opened, shown: { commit: version.commit, at: version.at } }
+        stateRef.current = next
+        setState(next)
+        document.documentElement.dataset['history'] = 'open'
+      })
     },
-    [refreshEverything, jumpToBlock],
+    [readJump, showing, switchTo],
   )
 
+  // A link in a past page opens its node at the same version (H2). The bar
+  // takes that node's versions, so Older and Newer step the page in view,
+  // where they opened the first node again (your Inbox, 2026-10-18). It
+  // stands at the node's newest version at or before the one on screen,
+  // which shows the page as it is shown. The read takes its turn with the
+  // actions (backlog #2091): a press made meanwhile waits for it, and none
+  // under way writes the list before it back.
+  const takeList = useCallback(async (letGo: AbortSignal) => {
+    // Again for as long as another link is followed during the read.
+    while (!letGo.aborted) {
+      const s = stateRef.current
+      const inView = viewRef.current
+      if (s === null || inView.type !== 'block' || inView.blockId.startsWith(GHOST_PREFIX) || inView.blockId === s.node) return
+      const node = inView.blockId
+      const versions = await Promise.race([localDataService.historyVersions(node), aborted(letGo)])
+      if (versions === null) return
+      if (!showing(node)) continue
+      if (versions.length === 0) return
+      // The version on screen, which the list may no longer name.
+      const next = { ...s, node, versions, index: placeOf(versions, s.shown ?? s.versions[s.index]) }
+      stateRef.current = next
+      setState(next)
+      return
+    }
+  }, [showing])
+
+  // Close and Restore go by the page in view and need no list of its
+  // versions, so they let go of one still being read, or waiting to be.
+  const lists = useRef(new AbortController())
+  const letListGo = useCallback(() => {
+    lists.current.abort()
+    lists.current = new AbortController()
+  }, [])
+
+  const show = useCallback((index: number) => {
+    // A step does need it: a Close pressed after one leaves it to be read.
+    lists.current = new AbortController()
+    // `index` counts in the list the bar showed as it was pressed. A link's
+    // list taken since gets the same step, from where it stands.
+    const seen = stateRef.current
+    return inTurn(() => {
+      const now = stateRef.current
+      const moved = now !== null && seen !== null && now.node !== seen.node
+      return openAt(moved ? now.index + index - seen.index : index)
+    })
+  }, [inTurn, openAt])
+
+  // With no version in view the bar comes first, over today's page. With one
+  // in view (the reload toast's "Show what changed") the page, its marks and
+  // the bar stay until the next is read: letting go of it first drew today's
+  // page over its rows (backlog #1906).
   const openHistory = useCallback(
-    async (blockId: string, choose?: (versions: readonly NodeVersion[]) => number) => {
+    (blockId: string, choose?: (versions: readonly NodeVersion[]) => number) => inTurn(async () => {
       const versions = await localDataService.historyVersions(blockId)
       const chosen = choose === undefined ? 0 : choose(versions)
       const index = chosen >= 0 && chosen < versions.length ? chosen : 0
       const next: HistoryState = { node: blockId, versions, index, opened: null, shown: null }
-      stateRef.current = next
-      setState(next)
-      if (versions.length > 0) await show(index)
-    },
-    [show],
+      if (stateRef.current?.opened == null) {
+        stateRef.current = next
+        setState(next)
+      }
+      await openAt(index, next)
+    }),
+    [inTurn, openAt],
   )
 
   /** Back to today, on `blockId`, or the node the history was opened for. */
   const leave = useCallback(
     async (blockId: string | null) => {
       const s = stateRef.current
-      setHistoryScope(null)
-      delete document.documentElement.dataset['history']
-      setState(null)
-      stateRef.current = null
-      await localDataService.historyClose().catch((e: unknown) => { console.error('[history] closing the history failed', e) })
-      refreshEverything()
       // A live page, always: the page in view, else the node the history
       // opened on, else Home. A node the past held and today doesn't has
       // no page, and the jump to it went nowhere, leaving the past page's
       // view on screen with nothing behind it (2026-10-18).
-      const target = blockId ?? s?.node ?? null
-      if (target !== null && (await jumpToBlock(target, 'link').catch(() => /* why: no page to jump to; the next line tries another. */ false))) return
-      if (s !== null && s.node !== target && (await jumpToBlock(s.node, 'link').catch(() => /* why: no page to jump to; the line below goes Home. */ false))) return
-      navigateToSection('home')
+      let page: string | null = null
+      let push: Awaited<ReturnType<typeof readJump>> = null
+      for (const target of new Set([blockId ?? s?.node ?? null, s?.node ?? null])) {
+        if (target === null) continue
+        push = await readJump(target, null)
+        if (push !== null) {
+          page = target
+          break
+        }
+      }
+      const go = push === null
+        ? () => { sectionRef.current('home') }
+        : page === null || showing(page) ? null : () => { push('link') }
+      await switchTo(null, page, go, () => {
+        stateRef.current = null
+        setState(null)
+        delete document.documentElement.dataset['history']
+      })
+      // After the switch: closing lets go of the version the page read from.
+      await localDataService.historyClose().catch((e: unknown) => { console.error('[history] closing the history failed', e) })
     },
-    [refreshEverything, jumpToBlock, navigateToSection],
+    [readJump, showing, switchTo],
   )
 
-  const close = useCallback(() => leave(nodeInView()), [leave, nodeInView])
+  const close = useCallback(() => {
+    letListGo()
+    return inTurn(() => leave(nodeInView()))
+  }, [inTurn, leave, letListGo, nodeInView])
 
-  const restore = useCallback(async () => {
-    const s = stateRef.current
-    const blockId = nodeInView()
-    if (s?.opened == null || blockId === null) return
-    const receipt = await localDataService.restoreVersion(s.opened.scope, blockId)
-    await leave(blockId)
-    // Undo's wash marks what it changed (design-system D44).
-    requestAnimationFrame(() => requestAnimationFrame(() => { markTouched({ blocks: receipt.blocks, placements: [] }) }))
-  }, [leave, nodeInView])
+  const restore = useCallback(() => {
+    letListGo()
+    return inTurn(async () => {
+      const s = stateRef.current
+      const blockId = nodeInView()
+      if (s?.opened == null || blockId === null) return
+      const receipt = await localDataService.restoreVersion(s.opened.scope, blockId).catch(async (e: unknown) => {
+        // History stays open, so the bar is still owed the list it let go of.
+        await takeList(lists.current.signal).catch(() => { /* why: Restore's own failure is the one to report. */ })
+        throw e
+      })
+      await leave(blockId)
+      // Undo's wash marks what it changed (design-system D44).
+      requestAnimationFrame(() => requestAnimationFrame(() => { markTouched({ blocks: receipt.blocks, placements: [] }) }))
+    })
+  }, [inTurn, leave, letListGo, nodeInView, takeList])
 
-  // A link in a past page opens its node at the same version (H2). The bar
-  // takes that node's versions, so Older and Newer step the page in view,
-  // where they opened the first node again (your Inbox, 2026-10-18). It
-  // stands at the node's newest version at or before the one on screen,
-  // which shows the page as it is shown.
   useEffect(() => {
-    const s = stateRef.current
-    if (s === null || view.type !== 'block' || view.blockId.startsWith(GHOST_PREFIX) || view.blockId === s.node) return
-    const node = view.blockId
-    // The version on screen, which the list may no longer name.
-    const shown = s.shown ?? s.versions[s.index]
-    let cancelled = false
-    void localDataService.historyVersions(node).then((versions) => {
-      const now = stateRef.current
-      if (cancelled || now?.node !== s.node || versions.length === 0) return
-      let at = shown === undefined ? 0 : versions.findIndex((v) => v.commit === shown.commit)
-      if (at === -1 && shown !== undefined) {
-        at = versions.findIndex((v) => v.at <= shown.at)
-        if (at === -1) at = versions.length - 1
-      }
-      const next = { ...now, node, versions, index: at }
-      stateRef.current = next
-      setState(next)
-    }).catch(() => { /* why: the list keeps what it shows. */ })
-    return () => { cancelled = true }
-  }, [view])
+    const { signal } = lists.current
+    inTurn(() => takeList(signal)).catch(() => { /* why: the list keeps what it shows. */ })
+  }, [view, inTurn, takeList])
 
   // A workspace switch or a reload leaves no scope behind.
   useEffect(() => () => { setHistoryScope(null) }, [])

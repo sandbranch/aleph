@@ -15,14 +15,14 @@
 // clause, a tag another extends among them, by tag-inheritance.test.ts's "a
 // child's blocks are the parent's".
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
 import { now as clockNow, present, type FilterNode, type SearchQuery, type SemanticHit } from '@aleph/shared'
 import { DAY, DAY_ROW, DETAIL, DIRECTOR, DONE, HOME, MENTION, NOTE_TAG, PERSON, PROJECT, SOURCE, STATUS, STEP, TODO, seeded, walkOps } from '../../../test-support/writer-workspace.js'
-import { SCENARIOS } from '../../../test-support/scenarios.js'
+import { scenarioSteps } from '../../../test-support/scenario-steps.js'
 import { ChangeSets, type ChangeSetBody } from '../change-sets.js'
 import { DB_FILENAME, openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
@@ -51,16 +51,26 @@ import { changedOutside, reloadInSlices, rowsToChange } from '../../../test-supp
 let dir: string
 let db: Database
 
-beforeEach(() => {
-  dir = mkdtempSync(join(tmpdir(), 'aleph-search-kept-'))
-  db = openDatabase(dir)
-  loadWorkspace(db, SOURCE)
-})
+const newFolder = () => mkdtempSync(join(tmpdir(), 'aleph-search-kept-'))
 
-afterEach(() => {
+/** This folder's index closed, and the folder removed. */
+function removeIndex(): void {
   db.close()
   rmSync(dir, { recursive: true, force: true })
-})
+}
+
+/** A folder of its own for each test of a group; the test opens its index there (`openIndex`, `session`). */
+function aFolderForEachTest(): void {
+  beforeEach(() => { dir = newFolder() })
+  afterEach(removeIndex)
+}
+
+/** The folder's index: the image a session starts from (below), or, with none, a new one with the fixture loaded. */
+function openIndex(image?: Buffer): void {
+  if (image !== undefined) writeFileSync(join(dir, DB_FILENAME), image)
+  db = openDatabase(dir)
+  if (image === undefined) loadWorkspace(db, SOURCE)
+}
 
 /** Thrown by a case's check to end the case after the step it names. */
 class StoppedAfterStep extends Error {}
@@ -198,20 +208,11 @@ function setUp(ctx: Ctx): { parts: string[]; nodes: Nodes } {
 /**
  * What `setUp` made, as the file's first session left it: the index's image (the fixture's rows, the fields, the
  * chain of parts and the sixty search nodes) with the ids and the pools it chose. Making the nodes takes about two
- * seconds, and a scenario case starts a session again for each step it writes (below), so the set-up is made once for
+ * seconds, and a scenario starts a session for each step it writes (below), so the set-up is made once for
  * the file and every later session starts from the image (#1947). What the keeper, the writer and the change sets
  * hold in memory starts empty in each session, as it did on an index made afresh.
  */
 let made: { image: Buffer; pools: Map<string, SemanticHit[]>; partOf: string; parts: string[]; nodes: Nodes } | null = null
-
-/** This case's index in place of the one `beforeEach` opened: the image's. */
-function restoreImage(image: Buffer): void {
-  db.close()
-  rmSync(dir, { recursive: true, force: true })
-  mkdirSync(dir, { recursive: true })
-  writeFileSync(join(dir, DB_FILENAME), image)
-  db = openDatabase(dir)
-}
 
 /** The index as a session holds it, its search results kept as the change sets come. */
 function session(): {
@@ -223,7 +224,7 @@ function session(): {
   slice: () => void
 } {
   const kept = made
-  if (kept !== null) restoreImage(kept.image)
+  openIndex(kept?.image)
   const writer = new OrgWriter(db)
   writer.install()
   // The image was taken after this render, and holds the writes since it.
@@ -304,6 +305,8 @@ function session(): {
 }
 
 describe('a search node\'s kept results', () => {
+  aFolderForEachTest()
+
   it('equal a run of its query once asked, and find rows for most queries', async () => {
     const { ctx, nodes, check } = session()
     await check('asked')
@@ -312,40 +315,36 @@ describe('a search node\'s kept results', () => {
     expect(found).toBeGreaterThan(nodes.length * 0.6)
   })
 
-  for (const [name, run] of SCENARIOS) {
-    it(`follow the writes: ${name}`, async () => {
-      const { ctx, check } = session()
-      await check('asked')
-      const steps: string[] = []
-      run(ctx, label => steps.push(label))
-      await check(`after ${steps.join(', ')}`)
-      expect(steps.length, 'the case wrote at least one step').toBeGreaterThan(0)
-      // And after every step before the last. The check reads through promises, which the case's own steps
-      // cannot wait for, so the case runs again on a fresh index for each step, stopped after it, and compared
-      // there: a step that leaves the kept results wrong fails, though a later step repairs them. A new session
-      // starts from the image of the first one's set-up, so each run costs its writes and its check. Its searches
-      // are asked before the writes, as the first run's are: a session asked nothing keeps nothing, and its check
-      // would compare two fresh runs of each query (#1947).
-      for (let stopAt = 1; stopAt < steps.length; stopAt++) {
-        const again = session()
-        await again.check('asked')
+  // A test for each step of each case: the case's writes on a session of its own, stopped after the step, and the
+  // kept results compared there, so a step that leaves them wrong fails, though a later step repairs them. The check
+  // reads through promises, which the case's own steps cannot wait for, so each step is compared by a run of its own.
+  // A session starts from the image of the first one's set-up, so each costs its writes and its checks. Its searches
+  // are asked before the writes: a session asked nothing keeps nothing, and its check would compare two fresh runs of
+  // each query (#1947). The last step's test runs the case to its end.
+  for (const { name, run, steps } of scenarioSteps()) {
+    // A case that wrote no step still has its test, which fails.
+    for (let stopAt = 1; stopAt <= Math.max(steps.length, 1); stopAt++) {
+      it(`follow the writes: ${name}, step ${stopAt}: ${steps[stopAt - 1] ?? 'none'}`, async () => {
+        const { ctx, check } = session()
+        await check('asked')
         const seen: string[] = []
         try {
-          run(again.ctx, label => {
+          run(ctx, label => {
             seen.push(label)
-            if (seen.length === stopAt) throw new StoppedAfterStep()
+            if (seen.length === stopAt && stopAt < steps.length) throw new StoppedAfterStep()
           })
         } catch (err) {
           if (!(err instanceof StoppedAfterStep)) throw err
         }
-        await again.check(`after ${seen.join(', ')}`)
-      }
-      // Its own timeout (#1935): a case runs again and checks sixty searches for every step it writes, so its time
-      // grows with its steps. The slowest took 1.5 s beside another run, and 13 s with the load at 26 (#1947).
-    }, 60_000)
+        await check(`after ${seen.join(', ')}`)
+        expect(seen.length, 'the case wrote at least one step').toBeGreaterThan(0)
+        expect(seen, 'the steps the case was read to write').toEqual(steps.slice(0, stopAt))
+      })
+    }
   }
 
   it('reaches a query that needs a node through that node, never through a list the node sits in', async () => {
+    openIndex()
     const writer = new OrgWriter(db)
     writer.install()
     const changes = new ChangeSets(db)
@@ -381,6 +380,7 @@ describe('a search node\'s kept results', () => {
   })
 
   it('keep a query by meaning with its pool, until a semantic pass names its text (P5)', async () => {
+    openIndex()
     let pool: SemanticHit[] = [PROJECT, PERSON, STEP].map((blockId, i) => ({ blockId, score: 0.9 - i / 10 }))
     const semantic = { pool: async () => pool } as unknown as NonNullable<Ctx['semantic']>
     const ctx: Ctx = { db, requestOrgSync: () => {}, semantic }
@@ -478,84 +478,119 @@ describe('a search node\'s kept results', () => {
     expect(size).toBeGreaterThanOrEqual(50)
     expect(slices).toBeGreaterThan(50)
     await check('reloaded in slices')
-  }, 60_000)
+  })
+})
 
-  const STEPS = Number(process.env['ALEPH_WALK_STEPS'] ?? 300)
-  it(`follow a random walk of ${STEPS} steps`, async () => {
-    const { ctx, nodes, parts, pass, check, slice } = session()
-    await check('asked')
-    const random = seeded(Number(process.env['ALEPH_WALK_SEED'] ?? 0x5ea8))
-    const { ops, at, pick } = walkOps(ctx, random)
-    const live = () =>
-      db
-        .prepare("SELECT id FROM blocks WHERE id NOT IN (SELECT block_id FROM trash) AND kind IS NULL AND id NOT LIKE '00000000-0000-0000-0000-%' ORDER BY rowid")
+/** The walk, begun: a session, its searches asked, and `to`, which takes it on to a step. */
+async function startWalk(): Promise<{ to: (end: number) => Promise<void>; taken: () => number }> {
+  const { ctx, nodes, parts, pass, check, slice } = session()
+  await check('asked')
+  const random = seeded(Number(process.env['ALEPH_WALK_SEED'] ?? 0x5ea8))
+  const { ops, at, pick } = walkOps(ctx, random)
+  const live = () =>
+    db
+      .prepare("SELECT id FROM blocks WHERE id NOT IN (SELECT block_id FROM trash) AND kind IS NULL AND id NOT LIKE '00000000-0000-0000-0000-%' ORDER BY rowid")
+      .pluck()
+      .all() as string[]
+  ops.push(
+    () => { trashBlock(ctx, pick(live())) },
+    () => setTagExtends(ctx, NOTE_TAG, random() < 0.5 ? [] : ['task']),
+    () => { renameTag(ctx, pick(['idea', 'thought']), pick(['idea', 'thought'])) },
+    () => updatePropertyDefinition(ctx, STATUS, { name: pick(['status', 'state']) }),
+    () => updatePropertyDefinition(ctx, DIRECTOR, { name: pick(['director', 'directed by']) }),
+    // A semantic pass over what the writes changed (P5).
+    pass,
+    // A chain of parts joined or cut (P5).
+    () => partOfValue(ctx, pick([...parts, ...live()]), pick([...parts, ...parts, ...live()])),
+    () => {
+      const values = db
+        .prepare('SELECT v.id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE bp.property_id = ? ORDER BY v.rowid')
         .pluck()
-        .all() as string[]
-    ops.push(
-      () => { trashBlock(ctx, pick(live())) },
-      () => setTagExtends(ctx, NOTE_TAG, random() < 0.5 ? [] : ['task']),
-      () => { renameTag(ctx, pick(['idea', 'thought']), pick(['idea', 'thought'])) },
-      () => updatePropertyDefinition(ctx, STATUS, { name: pick(['status', 'state']) }),
-      () => updatePropertyDefinition(ctx, DIRECTOR, { name: pick(['director', 'directed by']) }),
-      // A semantic pass over what the writes changed (P5).
-      pass,
-      // A chain of parts joined or cut (P5).
-      () => partOfValue(ctx, pick([...parts, ...live()]), pick([...parts, ...parts, ...live()])),
-      () => {
-        const values = db
-          .prepare('SELECT v.id FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE bp.property_id = ? ORDER BY v.rowid')
-          .pluck()
-          .all(PART_OF) as string[]
-        if (values.length > 0) removePropertyValue(ctx, pick(values))
-      },
-      // A word typed in a node values name, its labels deferred to the
-      // edit's end, and the edit ended (EA15b part 2): a clause on its
-      // field reads the node, and no holder's row changes.
-      () => {
-        const named = db.prepare('SELECT DISTINCT ref_block_id FROM block_property_values WHERE ref_block_id IS NOT NULL ORDER BY rowid').pluck().all() as string[]
-        const id = pick(named)
-        const content = db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string | undefined
-        if (content !== undefined) updateBlock(ctx, id, pick([`${content} ${at.n}`, `Directed by Ana ${at.n}`, 'Directed by Ana', '']), null, { labels: 'later' })
-      },
-      () => {
-        const typed = db.prepare('SELECT id FROM blocks ORDER BY rowid').pluck().all() as string[]
-        for (const id of typed) if (deferredLabelsFrom(db, id) !== undefined) settleLabels(ctx, id)
-      },
-      // A search node moved: its "this node" is another.
-      () => {
-        const [, id] = pick(nodes)
-        const placement = db.prepare('SELECT id FROM placements WHERE block_id = ? ORDER BY rowid LIMIT 1').pluck().get(id) as string | undefined
-        if (placement !== undefined) db.prepare('UPDATE placements SET parent_id = ? WHERE id = ?').run(pick([HOME, PROJECT, STEP]), placement)
-      },
-    )
-    for (at.n = 0; at.n < STEPS; at.n++) {
-      if (at.n % 100 === 0) await new Promise(resolve => setImmediate(resolve))
-      const write = () => {
-        try {
-          pick(ops)()
-        } catch {
-          // A refused operation changes nothing, or rolls back what it began.
+        .all(PART_OF) as string[]
+      if (values.length > 0) removePropertyValue(ctx, pick(values))
+    },
+    // A word typed in a node values name, its labels deferred to the
+    // edit's end, and the edit ended (EA15b part 2): a clause on its
+    // field reads the node, and no holder's row changes.
+    () => {
+      const named = db.prepare('SELECT DISTINCT ref_block_id FROM block_property_values WHERE ref_block_id IS NOT NULL ORDER BY rowid').pluck().all() as string[]
+      const id = pick(named)
+      const content = db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(id) as string | undefined
+      if (content !== undefined) updateBlock(ctx, id, pick([`${content} ${at.n}`, `Directed by Ana ${at.n}`, 'Directed by Ana', '']), null, { labels: 'later' })
+    },
+    () => {
+      const typed = db.prepare('SELECT id FROM blocks ORDER BY rowid').pluck().all() as string[]
+      for (const id of typed) if (deferredLabelsFrom(db, id) !== undefined) settleLabels(ctx, id)
+    },
+    // A search node moved: its "this node" is another.
+    () => {
+      const [, id] = pick(nodes)
+      const placement = db.prepare('SELECT id FROM placements WHERE block_id = ? ORDER BY rowid LIMIT 1').pluck().get(id) as string | undefined
+      if (placement !== undefined) db.prepare('UPDATE placements SET parent_id = ? WHERE id = ?').run(pick([HOME, PROJECT, STEP]), placement)
+    },
+  )
+  // A step that fails stops the walk there, and every later stretch fails with it.
+  let failed: { error: unknown } | null = null
+  const to = async (end: number) => {
+    if (failed !== null) throw failed.error
+    try {
+      for (; at.n < end; at.n++) {
+        if (at.n % 100 === 0) await new Promise(resolve => setImmediate(resolve))
+        const write = () => {
+          try {
+            pick(ops)()
+          } catch {
+            // A refused operation changes nothing, or rolls back what it began.
+          }
         }
+        // One step in ten is a large write of three (EA15b part 3): in slices,
+        // inside one transaction, the keeper taking each slice's change set.
+        if (throughLineAt(at.n)) await throughLine(db, [write, write, write], slice)
+        else write()
+        await check(`step ${at.n}`)
       }
-      // One step in ten is a large write of three (EA15b part 3): in slices,
-      // inside one transaction, the keeper taking each slice's change set.
-      if (throughLineAt(at.n)) await throughLine(db, [write, write, write], slice)
-      else write()
-      await check(`step ${at.n}`)
+    } catch (error) {
+      failed = { error }
+      throw error
     }
-    expect(at.n).toBe(STEPS)
-  }, 300_000)
+  }
+  return { to, taken: () => at.n }
+}
+
+// A random walk over the writer's operations, taken a stretch of steps to a test, so no test's time grows with the
+// walk's length (#1947). The stretches are one walk: one session and one draw of random numbers, each going on from
+// where the last stopped. A stretch run alone (`-t`) takes the steps before it first.
+const WALK_STEPS = Number(process.env['ALEPH_WALK_STEPS'] ?? 300)
+const STRETCH = 10
+
+describe(`a search node's kept results over a random walk of ${WALK_STEPS} steps`, () => {
+  let walk: ReturnType<typeof startWalk> | undefined
+  // One folder for the whole walk, since its stretches share their session.
+  beforeAll(() => { dir = newFolder() })
+  afterAll(removeIndex)
+
+  for (let from = 0; from < WALK_STEPS; from += STRETCH) {
+    const end = Math.min(from + STRETCH, WALK_STEPS)
+    it(`equal a run after each of steps ${from} to ${end - 1}`, async () => {
+      const { to, taken } = await (walk ??= startWalk())
+      await to(end)
+      expect(taken()).toBe(end)
+    })
+  }
 })
 
 // A write that moves only a row's edited time names it in `edited` (#1910, docs/plans/field-edit-refresh.md): the
 // queries it could change test it again, and a search node is named only where its results changed, or where its
 // own view reads the time.
 describe('a search node and its rows whose edited time alone moved', () => {
+  aFolderForEachTest()
+
   const MARCH = Date.parse('2026-03-18T10:00:00')
   const LONG_AGO = Date.parse('2025-06-01T10:00:00')
 
   /** A keeper taking the change sets, three rows under a list of their own, and their times set by hand. */
   function edited() {
+    openIndex()
     const writer = new OrgWriter(db)
     writer.install()
     writer.render()
@@ -641,19 +676,42 @@ describe('a search node and its rows whose edited time alone moved', () => {
 
 // The kept searches let go of the tenth asked least lately past 20,000 (MB14, docs/test-audit.md).
 describe('the kept searches past their number', () => {
-  it('let go of the least recently asked, and keep the rest', async () => {
-    let runs = 0
-    const keeper = new SearchKeeper({
-      runs: () => {
-        runs++
-        return Promise.resolve([])
-      },
+  let runs = 0
+  const keeper = new SearchKeeper({
+    runs: () => {
+      runs++
+      return Promise.resolve([])
+    },
+  })
+  let ctx: Ctx
+  let node = ''
+  let asked = 0
+  const ask = (n: number) => keeper.ids(ctx, node, { filter: { kind: 'text', text: `word${String(n)}` } })
+  /** Asks the searches not yet asked, up to the `to`th. */
+  const fill = async (to: number) => {
+    for (; asked < to; asked++) await ask(asked)
+  }
+
+  // One keeper for the group, filled a part to a test, so no test takes the whole of the filling (#1947). A test
+  // run alone (`-t`) asks the parts before it first.
+  beforeAll(() => {
+    dir = newFolder()
+    openIndex()
+    ctx = { db, requestOrgSync: () => {}, searches: keeper }
+    node = createBlock(ctx, 'Asked many ways', null, HOME, positionAfterLast(db, HOME)).block.id
+  })
+  afterAll(removeIndex)
+
+  // 20,000 kept: the most the keeper holds.
+  for (const to of [5_000, 10_000, 15_000, 20_000]) {
+    it(`keep each of the first ${String(to)} asked`, async () => {
+      await fill(to)
+      expect(runs).toBe(to)
     })
-    const ctx: Ctx = { db, requestOrgSync: () => {}, searches: keeper }
-    const node = createBlock(ctx, 'Asked many ways', null, HOME, positionAfterLast(db, HOME)).block.id
-    const ask = (n: number) => keeper.ids(ctx, node, { filter: { kind: 'text', text: `word${String(n)}` } })
-    // 20,000 kept: the most the keeper holds.
-    for (let n = 0; n < 20_000; n++) await ask(n)
+  }
+
+  it('let go of the least recently asked, and keep the rest', async () => {
+    await fill(20_000)
     expect(runs).toBe(20_000)
     // The first asked again, so it is the newest; the next ask goes over the number.
     await ask(0)
@@ -669,5 +727,5 @@ describe('the kept searches past their number', () => {
     expect(runs).toBe(20_002)
     await ask(1_999)
     expect(runs).toBe(20_003)
-  }, 300_000)
+  })
 })

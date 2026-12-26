@@ -30,6 +30,7 @@ import {
 import { setTaskState } from './block-edits.js'
 import { addTagProperty } from './tag-schema.js'
 import { getBlockProperties, removePropertyValue } from './block-properties.js'
+import { takeValueBack } from './value-removal.js'
 import { deleteRendering } from './delete-rendering.js'
 import { settleDayRows } from './day-rows.js'
 import { settleGraph } from './graph-kept.js'
@@ -406,7 +407,11 @@ describe("a tag's delete undone and redone in one call each", () => {
     for (const twinDir of dirs.splice(0)) rmSync(twinDir, { recursive: true, force: true })
   })
 
-  /** The undo of the tag off each of `items` as the window replayed it: a call a carrier, and the calls each asks for. */
+  /**
+   * The undo of the tag off each of `items` a call a carrier, as the window
+   * replayed it, and the calls each asks for: a default the tag writes again
+   * goes with the node made for it (backlog #1857).
+   */
   function backByCalls({ ctx }: Opened, items: readonly TagBackItem[]): void {
     for (const { blockId, boxes } of items) {
       const added = addTag(ctx, blockId, 'proj')
@@ -421,7 +426,7 @@ describe("a tag's delete undone and redone in one call each", () => {
       if ((added.undeclined?.length ?? 0) > 0) restoreTemplateDeclines(ctx, blockId, present(added.undeclined))
       for (const value of added.defaulted ?? []) {
         try {
-          removePropertyValue(ctx, value)
+          takeValueBack(ctx, value)
         } catch {
           // Gone already.
         }

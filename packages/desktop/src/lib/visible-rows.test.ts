@@ -148,6 +148,47 @@ describe('RowsModel', () => {
     ])
   })
 
+  it('a formula listing its own typed rows: the arrows stop at each copy too, and a selection knows each row once (#1708)', () => {
+    const { m, ids, row, list } = build()
+    /** An item of the list, which names it by a key of its own (`ListedRows`); its row's key is its placement's. */
+    const item = (key: string) => {
+      const id = m.newId()
+      ids.set(`item:${key}`, id)
+      m.setEntry(id, present(ids.get('formula')), `item:${key}`, rowEl(`item ${key}`), facts(key))
+    }
+    row('formula', null)
+    row('after', null)
+    list(null, [RANK.children], ['formula', 'after'])
+    row('three', 'formula')
+    row('nine', 'formula')
+    item('nine')
+    item('three')
+    item('elsewhere')
+    list('formula', [RANK.children], ['three', 'nine'])
+    list('formula', [RANK.formulaList], ['item:nine', 'item:three', 'item:elsewhere'])
+    // The first copy is open: the row under it is drawn again too.
+    row('under nine', 'nine')
+    list('nine', [RANK.children], ['under nine'])
+    row('under nine', 'item:nine')
+    list('item:nine', [RANK.children], ['under nine'])
+    expect(m.focusables().map((el) => el.textContent)).toEqual([
+      'formula#0',
+      'three#0',
+      'nine#0',
+      'under nine#0',
+      'item nine#0',
+      'under nine#0',
+      'item three#0',
+      'item elsewhere#0',
+      'after#0',
+    ])
+    // A selection names a row by its key: with a key met twice, Shift+↓ would stand still at the copy.
+    const once = ['formula', 'three', 'nine', 'under nine', 'elsewhere', 'after']
+    expect(m.visible().map((r) => r.key)).toEqual(once)
+    expect(m.known().map((r) => r.key)).toEqual(once)
+    expect(m.unlisted()).toEqual([])
+  })
+
   it('a key under two parents is two rows, each in its parent’s place', () => {
     const { m, row, list } = build()
     row('p', null)

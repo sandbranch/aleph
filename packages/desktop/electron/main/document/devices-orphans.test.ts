@@ -4,9 +4,10 @@
 // list it stood in belongs to a row gone. The files write a row only at a
 // place, so the computer that writes them saved them without it, and a load
 // of its files read otherwise than its index: the devices join walk found a
-// clipping that way. The computer that writes the files files such a row in
-// the Library as it takes the merge (`merge-upkeep.ts`), where a row that
-// outlived the delete of its last place goes (`fileIfUnplaced`).
+// clipping that way. Such a row goes to the Trash, filed in the Library, which
+// gives it a heading in the Trash's file (`stranded.ts`): the user's answer of
+// 2026-12-24 (#1956). It went live into the Library until then. An undo's
+// taking away and a delete for good leave the same document behind.
 
 import { describe, expect, it } from 'vitest'
 import { LIBRARY_BLOCK_ID } from '@aleph/shared'
@@ -32,7 +33,7 @@ const standing = (d: Device, id: string) => ({
 describe('a row made on one computer under a row the other takes away for good', () => {
   for (const [what, make] of Object.entries(MADE)) {
     for (const writer of ['a', 'b'] as const) {
-      it(`${what} is filed in the Library on both, and the files hold it, ${writer} writing them`, async () => {
+      it(`${what} is in the Trash on both, filed in the Library, and the files hold it, ${writer} writing them`, async () => {
         await withDevices(
           (a, b) => {
             const { receipt } = pasteRows(a.ctx, { target: { kind: 'end', parentId: PROJECT }, payload: null, text: '- A pasted row' })
@@ -47,7 +48,7 @@ describe('a row made on one computer under a row the other takes away for good',
             same(a, b, 'after')
             for (const d of [a, b]) {
               expect(d.ctx.db.prepare('SELECT 1 FROM blocks WHERE id = ?').get(host), 'the pasted row, gone').toBeUndefined()
-              expect(standing(d, made)).toEqual({ places: [LIBRARY_BLOCK_ID], trashed: false })
+              expect(standing(d, made)).toEqual({ places: [LIBRARY_BLOCK_ID], trashed: true })
               expect(loadsAsSaved(d.ctx.db)).toEqual([])
             }
           },

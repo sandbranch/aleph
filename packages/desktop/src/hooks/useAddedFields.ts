@@ -1,4 +1,4 @@
-// The fields given to a node by hand that hold no value yet (Add field…,
+// The fields given to a node by hand that hold no value yet (Add property…,
 // docs/plans/ad-hoc-keys.md, backlog #3).
 //
 // Nothing is stored for such a field: its first value makes its row in the
@@ -12,6 +12,7 @@ import type { BlockProperty, PropertyDefinition } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { useCollapseContext } from '../contexts/CollapseContext.js'
 import { useOutlinerContext } from '../contexts/OutlinerContext.js'
+import { useEndWritingMode } from '../contexts/WritingModeContext.js'
 import { fieldFocusKey, propertiesCollapseKey } from '../lib/property-keys.js'
 import type { PromptRendering } from './useRequiredFieldPrompt.js'
 
@@ -45,14 +46,14 @@ export async function addFieldToNode(blockId: string, propertyId: string): Promi
   return field
 }
 
-/** What Add field… lists for `blockId`: every property, and the ids it already shows. */
+/** What Add property… lists for `blockId`: every property, and the ids it already shows. */
 export async function loadAddableFields(blockId: string): Promise<{ defs: PropertyDefinition[]; exclude: Set<string> }> {
   const [defs, held] = await Promise.all([localDataService.getPropertyDefinitions(), localDataService.getBlockProperties(blockId)])
   const exclude = new Set([...held, ...addedFieldsOf(blockId)].flatMap((p) => (p.propertyId === null ? [] : [p.propertyId])))
   return { defs, exclude }
 }
 
-/** Add field…'s Create: a Text property of `name` holding several values; resolves to its id. */
+/** Add property…'s Create: a Text property of `name` holding several values; resolves to its id. */
 export async function createFieldProperty(name: string): Promise<string> {
   return (await localDataService.createPropertyDefinition(name, 'free', true)).id
 }
@@ -96,20 +97,24 @@ export function withAddedFields(read: BlockProperty[], extra: readonly BlockProp
 }
 
 /**
- * Add field…'s pick: the field joins the node, the rendering the menu or the
+ * Add property…'s pick: the field joins the node, the rendering the menu or the
  * table opened on opens onto its Properties, and the caret goes to the field's
  * + row, where typing starts its value, as a tag's required field asks.
+ * Writing mode draws no fields, so the pick ends it as the field appears
+ * (backlog #2071): the field was asked for, and has to show.
  */
 export function useAddFieldTo(): (blockId: string, propertyId: string, rendering: PromptRendering) => Promise<void> {
   const { ensureExpanded } = useCollapseContext()
   const { requestFocus } = useOutlinerContext()
+  const endWriting = useEndWritingMode()
   return useCallback(
     async (blockId, propertyId, rendering) => {
       if ((await addFieldToNode(blockId, propertyId)) === null) return
+      endWriting()
       if (rendering.collapseKey !== null) ensureExpanded(rendering.collapseKey)
       ensureExpanded(propertiesCollapseKey(blockId, rendering.placementId))
       requestFocus(fieldFocusKey(blockId, rendering.placementId, propertyId))
     },
-    [ensureExpanded, requestFocus],
+    [endWriting, ensureExpanded, requestFocus],
   )
 }

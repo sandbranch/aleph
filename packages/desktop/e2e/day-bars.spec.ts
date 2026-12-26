@@ -53,8 +53,9 @@ test('a day’s bar is as wide as its rows, every level down, on a curve to the 
     expect(await width(3)).toBe(0)
     await expect(cell(1).locator('.calendar-date-picker-cell-bar')).toHaveAttribute('aria-label', '2 rows')
     // The numbers on one line, bar or none; the bar centred under its number.
+    // The 2nd and the 3rd share a week: the 1st is a Sunday, which ends one.
     const numTop = (d: number) => cell(d).locator('.calendar-date-picker-cell-num').evaluate((el) => el.getBoundingClientRect().top)
-    expect(await numTop(1)).toBeCloseTo(await numTop(3), 1)
+    expect(await numTop(2)).toBeCloseTo(await numTop(3), 1)
     const centres = await cell(1).evaluate((el) => {
       const inPage = <T,>(v: T | null | undefined): T => { if (v === null || v === undefined) throw new Error('expected a value'); return v }
       const num = inPage(el.querySelector('.calendar-date-picker-cell-num')).getBoundingClientRect()

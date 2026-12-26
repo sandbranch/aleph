@@ -89,7 +89,7 @@ describe('the settings file', () => {
 })
 
 describe('PreToolUse', () => {
-  it('denies an edit to each protected file, with a reason that names the file and the way through', () => {
+  it('denies an edit to each protected file, with a reason that names the file and the gates session to hand it to', () => {
     for (const rel of PROTECTED_FILES.filter((f: string) => !f.startsWith('.claude/'))) {
       const r = hook('pre-tool-use.mjs', edit(path.join(root, rel)))
       expect(r.status, rel).toBe(0)
@@ -98,6 +98,8 @@ describe('PreToolUse', () => {
       expect(d?.permissionDecision, rel).toBe('deny')
       expect(d?.permissionDecisionReason).toContain(rel)
       expect(d?.permissionDecisionReason).toContain('ALEPH_GATES_OVERRIDE')
+      expect(d?.permissionDecisionReason).toContain('hand the change to the gates session')
+      expect(d?.permissionDecisionReason).toContain('SendMessage reaches it')
     }
   }, 60_000)
 
@@ -191,6 +193,16 @@ describe('PreToolUse', () => {
       expect(r.status).toBe(0)
       expect(r.stdout).toBe('')
     })
+
+    it.each(['git commit -m "ratchet: allow more"', "git commit -F - <<'EOF'\nratchet: the limit\n\nbody\nEOF"])(
+      'sends a ratchet: commit to the gates session: %s',
+      (command) => {
+        const reason = decision(hook('pre-tool-use.mjs', bash(command)).stdout)?.permissionDecisionReason
+        expect(reason).toContain('only the gates session makes one')
+        expect(reason).toContain('SendMessage reaches it')
+        expect(reason).toContain('ALEPH_GATES_OVERRIDE=<reason> claude')
+      },
+    )
 
     it('never lets the commit hooks be skipped, override or not, and lets the rest through under the override', () => {
       const env = { ALEPH_GATES_OVERRIDE: 'reason' }
@@ -498,6 +510,14 @@ type Table = { notes: unknown[]; runs: unknown[]; jobs: unknown[]; annotations: 
 
 /** Runs the hook once for `event` against `table`; `state` is the session record dir, reused across calls. */
 function board(table: Table, event: string, state: string, bin: string, extra: Record<string, string> = {}): string {
+  for (const [name, rows] of Object.entries({
+    notes: table.notes,
+    runs: { workflow_runs: table.runs },
+    jobs: { jobs: table.jobs },
+    annotations: table.annotations,
+  })) {
+    writeFileSync(path.join(bin, `${name}.json`), JSON.stringify(rows))
+  }
   const r = spawnSync(process.execPath, [path.join(hooks, 'session-board.mjs')], {
     cwd: root,
     input: JSON.stringify({ hook_event_name: event, session_id: 'red-run-test' }),
@@ -506,7 +526,6 @@ function board(table: Table, event: string, state: string, bin: string, extra: R
       ...process.env,
       ...NO_OVERRIDE,
       PATH: `${bin}${path.delimiter}${process.env.PATH ?? ''}`,
-      FAKE_GH: JSON.stringify(table),
       ALEPH_BOARD_STATE_DIR: state,
       CLAUDE_PROJECT_DIR: state, // why: no workspace here; the stand-in pnpm answers the Inbox read
       ...extra,
@@ -520,18 +539,21 @@ function setup(): { state: string; bin: string } {
   const state = mkdtempSync(path.join(tmpdir(), 'aleph-board-state-'))
   const bin = mkdtempSync(path.join(tmpdir(), 'aleph-board-bin-'))
   boardDirs.push(state, bin)
+  // A shell script: the hook calls gh five times a run, and a node process for each (~200 ms on the Mac, several
+  // seconds under load) took the red run's three hook runs past vitest's limit (backlog #2030). It answers from the
+  // files `board` writes beside it.
   writeFileSync(
     path.join(bin, 'gh'),
-    `#!${process.execPath}
-const a = process.argv.slice(2).join(' ')
-const t = JSON.parse(process.env.FAKE_GH)
-const out = (v) => process.stdout.write(JSON.stringify(v))
-if (a.startsWith('auth token')) process.exit(1)
-else if (a.includes('aleph-backlog/issues')) out(t.notes)
-else if (a.includes('/workflows/unit.yml/runs')) out({ workflow_runs: t.runs })
-else if (/\\/actions\\/runs\\/\\d+\\/jobs/.test(a)) out({ jobs: t.jobs })
-else if (a.includes('/annotations')) out(t.annotations)
-else process.exit(1)
+    `#!/bin/sh
+case "$*" in
+  'auth token'*) exit 1 ;;
+  *aleph-backlog/issues*) rows=notes ;;
+  */workflows/unit.yml/runs*) rows=runs ;;
+  */actions/runs/*/jobs*) rows=jobs ;;
+  */annotations*) rows=annotations ;;
+  *) exit 1 ;;
+esac
+exec cat "\${0%/*}/$rows.json"
 `,
     { mode: 0o755 },
   )

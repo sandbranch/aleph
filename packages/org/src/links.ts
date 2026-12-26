@@ -1,6 +1,9 @@
 // Org link scanning — a byte-faithful port of the Rust `walk_link`,
 // `flatten_org_label`, `parse_org_link` and `parse_sole_placement_heading`.
 //
+// `flattenOrgLabel` reads a label's text in `label-reading.ts`, which works on
+// the string and gives no offsets.
+//
 // WHY BYTES. The Rust operates on `&[u8]` and returns byte offsets. JavaScript
 // string indices are UTF-16 code units. `ACME.org` contains 40 link labels with
 // non-ASCII characters ("Reunião sobre coisas", "Bruno"), so a port using
@@ -9,7 +12,8 @@
 //
 // See docs/plans/a1-org-spec/read-path.md and compat-and-edges.md.
 
-import { codeTitle, escapeOrgLabel, plainInlineFormula, present, readInlineFormulaAt, readStyled, readWebLinkAt, unescapeOrgLabel, type InlineSegment } from '@aleph/shared'
+import { codeTitle, escapeOrgLabel, present, unescapeOrgLabel } from '@aleph/shared'
+import { labelText } from './label-reading.js'
 
 const enc = new TextEncoder()
 const dec = new TextDecoder()
@@ -32,9 +36,6 @@ function startsWithAt(bytes: Uint8Array, at: number, needle: Uint8Array): boolea
 
 const ID_PREFIX = enc.encode('[[id:')
 const REF_PREFIX = enc.encode('[[ref:')
-const FILE_PREFIX = enc.encode('[[file:')
-const WEB_PREFIX = enc.encode('[[http')
-const FORMULA_PREFIX = enc.encode('{=')
 const BRACKET = 0x5d // ']'
 const OPEN_BRACKET = 0x5b // '['
 
@@ -56,7 +57,7 @@ function labelStartOf(bytes: Uint8Array, idStart: number): number | null {
 /**
  * Where the label that starts at `labelStart` ends: the first `]]` at depth 1.
  * Every `[[id:` opens a level and so does `other`'s prefix when one is given
- * (the `file:` and `ref:` walkers); the `[[id:` test comes first. Null when
+ * (the `ref:` walker); the `[[id:` test comes first. Null when
  * the label never closes.
  */
 function labelEndOf(bytes: Uint8Array, labelStart: number, other: Uint8Array | null): number | null {
@@ -106,32 +107,6 @@ export function walkLink(
 export { escapeOrgLabel, unescapeOrgLabel }
 
 /**
- * Byte offsets of a `[[file:PATH][LABEL]]` starting at `start`, the shape
- * `walkLink` returns for an id link (docs/plans/attachments.md). Depth
- * counts both `[[id:` and `[[file:`, since a copied label may hold either.
- */
-function walkFileLink(bytes: Uint8Array, start: number): [number, number, number] | null {
-  if (!startsWithAt(bytes, start, FILE_PREFIX)) return null
-  const pathSearchStart = start + 7
-  const labelStart = labelStartOf(bytes, pathSearchStart)
-  if (labelStart === null) return null
-  const labelEnd = labelEndOf(bytes, labelStart, FILE_PREFIX)
-  return labelEnd === null ? null : [pathSearchStart, labelStart, labelEnd]
-}
-
-/**
- * A web link at `start` (`[[https://…][label]]`, or `[[https://…]]`), as the
- * byte offset past it and the text it reads as: its label, or its address.
- */
-function walkWebLink(bytes: Uint8Array, start: number): { end: number; text: string } | null {
-  if (!startsWithAt(bytes, start, WEB_PREFIX)) return null
-  const rest = fromBytes(bytes.subarray(start))
-  const hit = readWebLinkAt(rest, 0)
-  if (hit === null) return null
-  return { end: start + enc.encode(rest.slice(0, hit.end)).length, text: hit.label ?? hit.href }
-}
-
-/**
  * Collapse every `[[id:UUID][LABEL]]` — every `[[file:PATH][LABEL]]`
  * attachment link, and every web link — recursively, to its plain-text
  * label (a web link with no label to its address). Nested links are
@@ -147,7 +122,7 @@ export function flattenOrgLabel(s: string): string {
   // Inner labels come out whole: a caller that writes the result as a label
   // escapes it again. (The text pieces have dropped every zero-width space,
   // a label's escapes with them.)
-  return unescapeOrgLabel(flattenBytes(toBytes(s)))
+  return labelText(s)
 }
 
 /**
@@ -158,66 +133,6 @@ export function flattenOrgLabel(s: string): string {
  */
 export function labelAsText(label: string): string {
   return escapeOrgLabel(flattenOrgLabel(label))
-}
-
-/**
- * The link at `i`, as the byte offset past it and the label it reads as: an
- * id or file link flattens its own label, a web link reads as its label or
- * address, escaped again so the unescape in `flattenOrgLabel` gives it back.
- */
-function inlineLinkAt(b: Uint8Array, i: number): { end: number; label: string } | null {
-  const hit = startsWithAt(b, i, ID_PREFIX)
-    ? walkLink(b, i)
-    : startsWithAt(b, i, FILE_PREFIX)
-      ? walkFileLink(b, i)
-      : null
-  if (hit !== null) {
-    const [, labelStart, labelEnd] = hit
-    return { end: labelEnd + 2, label: flattenBytes(b.subarray(labelStart, labelEnd)) }
-  }
-  const web = walkWebLink(b, i)
-  return web === null ? null : { end: web.end, label: escapeOrgLabel(web.text) }
-}
-
-/**
- * The formula in a sentence at `i` (FX5, docs/plans/fx5-formulas-in-a-sentence.md
- * 2.8), as the byte offset past it and the text it reads as: `{=`, its body
- * with each link by its label and no zero-width space, and `}`. Found by the
- * scanner the windows use, the way `walkWebLink` finds a web link, and
- * escaped again as a web link's text is.
- */
-function inlineFormulaAt(b: Uint8Array, i: number): { end: number; label: string } | null {
-  if (!startsWithAt(b, i, FORMULA_PREFIX)) return null
-  const rest = fromBytes(b.subarray(i))
-  const hit = readInlineFormulaAt(rest, 0)
-  if (hit === null) return null
-  return { end: i + enc.encode(rest.slice(0, hit.end)).length, label: escapeOrgLabel(plainInlineFormula(hit.body, flattenOrgLabel)) }
-}
-
-// The text between links, and each link as written, kept whole: emphasis
-// can hold a link (E1), so the stretches are read together. A formula in a
-// sentence is kept whole as a link is, and the one that starts first wins.
-function flattenBytes(b: Uint8Array): string {
-  const segments: InlineSegment[] = []
-  const labels: string[] = []
-  let i = 0
-  let textStart = 0
-  while (i < b.length) {
-    const link = inlineLinkAt(b, i) ?? inlineFormulaAt(b, i)
-    if (link === null) {
-      i += 1
-      continue
-    }
-    if (i > textStart) segments.push({ kind: 'text', text: fromBytes(b.subarray(textStart, i)) })
-    labels[segments.length] = link.label
-    segments.push({ kind: 'atom', text: fromBytes(b.subarray(i, link.end)) })
-    i = link.end
-    textStart = i
-  }
-  if (textStart < b.length) segments.push({ kind: 'text', text: fromBytes(b.subarray(textStart)) })
-  return readStyled(segments)
-    .map(p => (p.kind === 'atom' ? present(labels[p.index]) : p.text))
-    .join('')
 }
 
 /**

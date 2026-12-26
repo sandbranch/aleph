@@ -5,12 +5,16 @@
 //
 // A watch on `captures/` hears a file arrive, and the session's 5 s poll reads
 // the folder too: a watch can miss an event, and the folder doesn't exist
-// until the phone's first capture. A file waits 300 ms to settle and is read
-// asynchronously: an iCloud file downloads as it is read, and a synchronous
-// read would hold the main process meanwhile. One that doesn't parse waits
-// for the next pass, as a half-synced file does; one that never parses stays
-// where it is, logged once, and is never deleted. A hidden or temporary file
-// is never read.
+// until the phone's first capture, so the session's watch on the workspace
+// hands it the first one (#2027). A file is read as soon as it arrives, since
+// the phone writes each capture in one rename, and asynchronously: an iCloud
+// file downloads as it is read, and a synchronous read would hold the main
+// process meanwhile. Events that come while a pass runs, or while another
+// waits, wait for 300 ms of quiet, so a burst files together. A file that
+// doesn't parse at once may still be syncing: it is read again after the
+// quiet, and one that doesn't parse then waits for the next pass; one that
+// never parses stays where it is, logged once, and is never deleted. A
+// hidden or temporary file is never read.
 //
 // A pass files what it read in the order it was captured, through the
 // session (`FileCaptures`), which saves and commits what Aleph holds first
@@ -87,6 +91,12 @@ export class PhoneCaptures {
   /** A pass is under way; `again`: another was asked for meanwhile. */
   private running = false
   private again = false
+  /**
+   * A pass at once found a file it couldn't read, which may still be syncing,
+   * or a capture's filing waited (an edit made outside Aleph still loading):
+   * the folder is read again after the quiet.
+   */
+  private doubted = false
   /** Files whose captures the index holds, by path: they go once the org file holds them too. */
   private readonly filed = new Map<string, Read>()
   /** Files that didn't read, by name: the stamp they last failed at, and whether that was logged. */
@@ -105,14 +115,28 @@ export class PhoneCaptures {
   start(): void {
     this.stopped = false
     this.watchFolder()
-    this.soon()
+    this.soon(false)
   }
 
   /** The session's poll: the folder is read, and watched once it exists. */
   poll(): void {
     if (this.stopped) return
     this.watchFolder()
-    this.soon()
+    this.soon(false)
+  }
+
+  /**
+   * The session's watch on the workspace saw `name` change in the folder
+   * (#2027): the folder is watched from now on, and a capture is read. The
+   * folder's own watch may hear it too, or may have started too late to (the
+   * phone's rename comes a moment after the temporary file that started it):
+   * a second call while the first's pass runs makes one more pass after the
+   * quiet, which finds nothing new.
+   */
+  heard(name: string): void {
+    if (this.stopped) return
+    this.watchFolder()
+    if (isCaptureName(name)) this.soon(true)
   }
 
   /** The org file was written: the captures the index holds are in it, and their files go. */
@@ -142,7 +166,7 @@ export class PhoneCaptures {
     let watcher: FSWatcher
     try {
       watcher = watch(this.dir, (_event, name) => {
-        if (name === null || isCaptureName(name)) this.soon()
+        if (name === null || isCaptureName(name)) this.soon(true)
       })
     } catch {
       // why: with no folder yet, or a watch the system refuses, the session's 5 s poll still reads the folder and asks for the watch again.
@@ -156,39 +180,62 @@ export class PhoneCaptures {
     this.watcher = watcher
   }
 
-  /** A pass, once the folder has been quiet for a moment. */
-  private soon(): void {
+  /**
+   * A pass: at once when none runs or waits, so a lone capture lands without a
+   * wait (#2027); otherwise after the quiet. `heard`: a watch heard a capture
+   * arrive, so a filing that waits is tried again after the quiet, which a
+   * poll's leaves to the next poll (on a computer that doesn't write the
+   * files, every filing waits).
+   */
+  private soon(heard: boolean): void {
+    if (this.stopped) return
+    if (this.timer === null && !this.running) void auditScope('captures-poll', () => this.pass(true, heard))
+    else this.afterQuiet()
+  }
+
+  /** A pass, once the folder has been quiet for `SETTLE_MS`. */
+  private afterQuiet(): void {
     if (this.stopped) return
     if (this.timer !== null) clearTimeout(this.timer)
     this.timer = setTimeout(() => {
       this.timer = null
-      void auditScope('captures-poll', () => this.pass())
+      void auditScope('captures-poll', () => this.pass(false, false))
     }, SETTLE_MS)
   }
 
-  private async pass(): Promise<void> {
+  /**
+   * `atOnce`: the pass came with the event, so a file that doesn't read yet
+   * may still be syncing. `retry`: a filing that waits is tried again after
+   * the quiet.
+   */
+  private async pass(atOnce: boolean, retry: boolean): Promise<void> {
     if (this.running) {
       this.again = true
       return
     }
     this.running = true
+    this.doubted = false
     try {
-      const found = await this.read()
-      if (found.length > 0 && !this.stopped) auditScope('captures', () => { this.fileAll(found) })
+      const found = await this.read(atOnce)
+      if (found.length > 0 && !this.stopped) {
+        const done = auditScope('captures', () => this.fileAll(found))
+        if (!done && retry) this.doubted = true
+      }
     } catch (err) {
       // A save that failed leaves the files: the next pass finds them filed, and its save carries them.
       console.error('[captures] the pass failed; the next one tries again:', err)
     } finally {
       this.running = false
-      if (this.again) {
+      if (this.again || this.doubted) {
         this.again = false
-        this.soon()
+        this.doubted = false
+        this.afterQuiet()
       }
     }
   }
 
   /** The folder's captures that read, oldest first. */
-  private async read(): Promise<Read[]> {
+  private async read(atOnce: boolean): Promise<Read[]> {
     let names: string[]
     try {
       names = (await readdir(this.dir)).filter(isCaptureName)
@@ -202,11 +249,11 @@ export class PhoneCaptures {
     for (const map of [this.unread, this.stuck]) {
       for (const name of map.keys()) if (!present.has(name)) map.delete(name)
     }
-    const found = await Promise.all(names.map(name => this.readOne(name)))
+    const found = await Promise.all(names.map(name => this.readOne(name, atOnce)))
     return found.filter((r): r is Read => r !== null).sort(byTime)
   }
 
-  private async readOne(name: string): Promise<Read | null> {
+  private async readOne(name: string, atOnce: boolean): Promise<Read | null> {
     const path = join(this.dir, name)
     let stamp = ''
     let text: string
@@ -214,11 +261,13 @@ export class PhoneCaptures {
       const s = await stat(path)
       stamp = `${s.size}:${s.mtimeMs}`
       if (this.stuck.get(name) === stamp) return null
+      // Filed, and waiting for the write that carries it: read again only if it changed.
+      if (this.filed.get(path)?.stamp === stamp) return null
       text = await readFile(path, 'utf8')
     } catch (err) {
       // why: a file gone since the listing was filed or taken back; any other failure goes to didNotRead, which prints it once for each version of the file, and the file stays.
       if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null
-      this.didNotRead(name, stamp, err)
+      this.didNotRead(name, stamp, err, atOnce)
       return null
     }
     let raw: unknown
@@ -226,11 +275,12 @@ export class PhoneCaptures {
       raw = JSON.parse(text)
     } catch (err) {
       // why: didNotRead prints it once for each version of the file, which stays in the folder until it reads.
-      this.didNotRead(name, stamp, err)
+      this.didNotRead(name, stamp, err, atOnce)
       return null
     }
     if (!isPhoneCapture(raw)) {
-      this.didNotRead(name, stamp, new Error('it holds no capture this build reads'))
+      // A file that parses is whole: what it holds won't change as it syncs.
+      this.didNotRead(name, stamp, new Error('it holds no capture this build reads'), false)
       return null
     }
     this.unread.delete(name)
@@ -240,10 +290,15 @@ export class PhoneCaptures {
   /**
    * A file that doesn't read waits for the next pass, as one still syncing
    * does. Found the same at the next, it isn't being written: it is logged,
-   * once, and stays where it is.
+   * once, and stays where it is. A pass that came with the event judges
+   * only a file it has seen before: a new one is read again after the quiet.
    */
-  private didNotRead(name: string, stamp: string, err: unknown): void {
+  private didNotRead(name: string, stamp: string, err: unknown, atOnce: boolean): void {
     const last = this.unread.get(name)
+    if (atOnce && last?.stamp !== stamp) {
+      this.doubted = true
+      return
+    }
     if (last?.stamp !== stamp) {
       this.unread.set(name, { stamp, logged: false })
       return
@@ -257,8 +312,9 @@ export class PhoneCaptures {
    * File what a pass read, oldest first, through the session. The files go
    * once the org file holds their captures: at the filing's save, or now
    * when nothing was filed, since the session saved what it held first.
+   * False when the filing waits for a later pass.
    */
-  private fileAll(found: Read[]): void {
+  private fileAll(found: Read[]): boolean {
     let filed = 0
     const done = this.file(ctx =>
       asWindow(NO_WINDOW, () => {
@@ -280,5 +336,6 @@ export class PhoneCaptures {
       }),
     )
     if (done && filed === 0) this.written()
+    return done
   }
 }

@@ -17,6 +17,8 @@ import type {
   FormulaItems,
   FormulaPreview,
   FormulaValue,
+  GraphLineFilter,
+  GraphLinesWhole,
   HistoryWriter,
   KeptFormula,
   LongWriteKind,
@@ -32,6 +34,7 @@ import type {
   WorkspaceDevices,
 } from '@aleph/shared'
 import { readNames } from './names.js'
+import type { RelatedFrame } from './related-frame.js'
 
 /**
  * What every service function needs: the database, and a way to tell the
@@ -80,11 +83,23 @@ export interface Ctx {
    */
   unlinked?: UnlinkedPort
   /**
+   * The open workspace's long pages, what Related reads of each one's
+   * subtree kept as the writes come (`related-frame.ts`, backlog #1976);
+   * absent in tests and in a past version, where Related reads it whole.
+   */
+  related?: RelatedPort
+  /**
    * The open workspace's Calendar days, kept in date order as the writes come
    * (`days-kept.ts`, E110); absent in tests and in a past version, where a read
    * reads them whole.
    */
   days?: { list(db: Database): Promise<CalendarDay[]> }
+  /**
+   * The Graph's lines read whole on the search thread, null when it can't
+   * (`graph-lines.ts`); absent in tests and in a past version, where the
+   * asker reads them itself.
+   */
+  graphLines?: (filter: GraphLineFilter) => Promise<GraphLinesWhole | null>
   /**
    * The open workspace's filtered lists, the rows each shows kept as the
    * writes come (`list-filter.ts`, docs/plans/view-filter.md); absent in
@@ -271,6 +286,10 @@ export interface KeptOrder {
   indexOf(id: string, byBlock: boolean): number
   /** The rows from `start`, `count` of them at most: each one's placement, its group, and whether it heads it. */
   window(start: number, count: number): Array<{ placement: string; group: ViewGroup | null; headed: boolean }>
+  /** Where the group holding the row at `index` starts: what a numbered window counts from. */
+  groupStart(index: number): number
+  /** The blocks of the rows from `start` to `end`, in the order kept. */
+  blocks(start: number, end: number): string[]
 }
 
 /** The holders of nodes many values name, kept (`holders-kept.ts`). */
@@ -299,6 +318,11 @@ export interface HolderEntry {
 export interface UnlinkedPort {
   ready(ctx: Ctx, pageId: string): Promise<boolean>
   placesOf(pageId: string): readonly string[] | null
+}
+
+/** The long pages' frames for Related, kept by change (`related-frame.ts`). */
+interface RelatedPort {
+  read(db: Database, page: string, depth: number): RelatedFrame
 }
 
 /** The filtered lists, the rows each shows kept (`list-filter.ts`). */
@@ -351,8 +375,19 @@ export interface ActivityPort {
    * `beforeId` when given: what Recent reads.
    */
   recentViews(limit: number, beforeId?: number): Array<{ id: number; block: string }>
+  /**
+   * Each page open between `from` and `to`, with the days of `zone` it was
+   * open and for how long, idle time out: what the weekly review reads.
+   */
+  visits(from: number, to: number, zone: string): PageVisits[]
   /** Ends what is open, records the close, and closes the file. */
   close(): void
+}
+
+/** A page's time open, by day (`activity-visits.ts`). */
+export interface PageVisits {
+  page: string
+  days: Array<{ day: string; ms: number }>
 }
 
 /** The workspace's history (`history/workspace-history.ts`). */

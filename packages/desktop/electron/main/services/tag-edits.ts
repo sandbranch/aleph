@@ -10,13 +10,13 @@
 import { statement } from '../db/statements.js'
 import { pluckGet, rawAll } from './sql-rows.js'
 import { findTagBlock, findOrCreateTagBlock, copiesUnder, seedLineageTemplates, syncTagTemplate } from './tag-blocks.js'
-import { removePropertyValue } from './block-properties.js'
 import { rewriteSavedQueries, filterNamesField } from './query-rewrite.js'
 import { runSteps } from './write-line.js'
 import type { AddedTag, TaskBoxChange, TagBackItem, TagUsage, DeletedTag, TaggedBlock } from '@aleph/shared'
 import { TAGS_BLOCK_ID } from '@aleph/org'
 import { applyFieldDefaults } from './field-defaults.js'
 import { fillFromParent } from './field-from-parent.js'
+import { takeValueBack } from './value-removal.js'
 import { AppError, type Ctx, type WriteSteps } from './context.js'
 import { joinTag } from './tag-join.js'
 import { reconcileLibraryFiling, reconcileLibraryFilingOf } from './library-filing.js'
@@ -204,7 +204,7 @@ export function putTagBackSteps(ctx: Ctx, tag: string, items: readonly TagBackIt
         if ((added.undeclined?.length ?? 0) > 0) restoreTemplateDeclines(ctx, blockId, present(added.undeclined))
         for (const id of added.defaulted ?? [])
           alone(() => {
-            removePropertyValue(ctx, id)
+            takeValueBack(ctx, id)
           })
         if (boxes !== undefined && boxes.length > 0) {
           runSteps(undoTagTaskSteps(ctx, null, { before: null, after: null, boxes, fields: [] }).steps)

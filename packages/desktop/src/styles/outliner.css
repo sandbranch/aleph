@@ -659,6 +659,23 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
   position: relative;
   top: -0.07em;
 }
+/* A page title sets the same parts at twice the row's size, its gaps a step up
+   to match: at the row's, the name and its = read as one word. Its serif sets =
+   on the capitals' middle already: raised there too, it stood 1.75 px high
+   (e2e/formula-rows.spec.ts). */
+.hoist-title-run > .formula-rest > .formula-name {
+  margin-inline-end: var(--space-5);
+}
+.hoist-title-run > .formula-rest > .formula-name:has(+ .formula-sign) {
+  margin-inline-end: var(--space-4);
+}
+.hoist-title-run > .formula-rest > .formula-sign {
+  margin-inline-end: var(--space-5);
+  top: 0;
+}
+.hoist-title-run > .formula-rest > .formula-error {
+  margin-inline-end: var(--space-4);
+}
 .formula-value {
   font-variant-numeric: tabular-nums;
 }
@@ -908,7 +925,7 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
    docs/design-system.md, "Note text". */
 .block-note {
   field-sizing: content;
-  --note-inset: var(--text-inset, 24px);
+  --note-inset: calc(var(--text-inset, 24px) + var(--row-number-width, 0px));
   flex: 0 0 calc(100% - var(--note-inset));
   margin: 0 0 var(--space-1) var(--note-inset);
   box-sizing: border-box;
@@ -1545,29 +1562,32 @@ body.outliner-dnd-copy .outline-item-row.is-drag-source {
    with no box of its own, so the title stands in the morph as it always
    has. A built title's run is one block of lines, beside a task's box or an
    icon, its title inline, so its parts and its text wrap together; the run
-   keeps the 12px under the title the title's margin keeps elsewhere. */
+   keeps the 12px under the title the title's margin keeps elsewhere. A
+   formula's title is such a run too: its name and value at rest, and the
+   faint result after the formula while it is edited (FX2, #1493). */
 .hoist-title-run {
   display: contents;
 }
-.hoist-title-morph.is-built > .hoist-title-run {
+.hoist-title-morph:is(.is-built, .is-formula) > .hoist-title-run {
   display: block;
   min-width: 0;
   padding-bottom: 12px;
 }
-.hoist-title-morph.is-built > .hoist-title-run > :is(.hoist-title, .hoist-title-rest) {
+.hoist-title-morph:is(.is-built, .is-formula) > .hoist-title-run > :is(.hoist-title, .hoist-title-rest) {
   display: inline;
   margin: 0;
 }
-/* A built row's page at rest: its built text in the title's place, the
-   title's editor kept beside it, out of sight and focusable, holding the
-   typed text, as a row's is (`.is-built-rest`). */
+/* A built row's page at rest, and a formula's: the built text, or the name
+   and value, in the title's place, the title's editor kept beside it, out of
+   sight and focusable, holding the typed text, as a row's is
+   (`.is-built-rest`, `.is-formula-rest`). */
 .hoist-title-rest {
   cursor: text;
 }
-.hoist-title-morph.is-built-rest {
+.hoist-title-morph:is(.is-built-rest, .is-formula-rest) {
   position: relative;
 }
-.hoist-title-morph.is-built-rest > .hoist-title-run > .hoist-title {
+.hoist-title-morph:is(.is-built-rest, .is-formula-rest) > .hoist-title-run > .hoist-title {
   position: absolute;
   inset-block-start: 0;
   inset-inline-start: 0;
@@ -2354,6 +2374,75 @@ code.inline-code {
   color: transparent;
 }
 
+/* The weekly review (docs/plans/weekly-review.md): the week's title with the
+   arrows to the week before and after, then three lists, each name the node's
+   own row under its tag, indented as a view's group labels are. */
+.week-review-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-5);
+  margin-bottom: var(--space-5);
+}
+
+/* 32px: a chrome button's height, centred on the title's line, where the
+   title's capitals and figures have their middle. Centred on the header, the
+   8px under the title set the arrows 4px low (read from the pixels). */
+.week-review-arrows {
+  margin-top: calc((var(--type-title-size) * var(--type-title-leading) - 32px) / 2);
+}
+
+.week-review-arrows {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.week-review-heading {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-4);
+  margin: var(--space-7) 0 0;
+  font-size: var(--type-heading-size);
+  font-weight: var(--weight-semibold);
+  color: var(--color-text-strong);
+}
+
+.week-review-count {
+  font-size: var(--type-caption-size);
+  font-weight: var(--weight-regular);
+  color: var(--ink-muted);
+}
+
+/* Two classes: the empty state's list size sets its padding after this file. */
+.empty-state.week-review-none,
+.week-review-capped {
+  padding-left: 24px;
+}
+
+.week-review-capped {
+  font-size: var(--type-caption-size);
+  color: var(--ink-muted);
+}
+
+.week-review-days {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--space-5);
+  margin-top: var(--space-4);
+  padding-left: 24px;
+  font-size: var(--type-caption-size);
+  color: var(--ink-muted);
+}
+
+.references-entry-note {
+  margin-left: var(--space-4);
+  align-self: center;
+  white-space: nowrap;
+  font-size: var(--type-caption-size);
+  color: var(--ink-muted);
+}
+
 /* The Trash (TV1, docs/plans/trash-view.md): a section title and Empty
    trash on one line, then each trashed block as a references entry: a line
    with its path, when it went and its two actions, then the row read-only,
@@ -2994,7 +3083,7 @@ span.file-chip-thumb {
   /* The row is a wrapping flex line (bullet, content, extras); the figures
      take a full line below the text, indented to it, the way the note
      does. */
-  --note-inset: var(--text-inset, 24px);
+  --note-inset: calc(var(--text-inset, 24px) + var(--row-number-width, 0px));
   flex: 0 0 calc(100% - var(--note-inset));
   min-width: 0;
   margin-left: var(--note-inset);
@@ -7753,9 +7842,9 @@ button.day-heading-label:hover {
    which ran it past a narrower column (a field's value in the properties
    table), where the card's `max-width: 100%` now takes it in. */
 .web-embed {
-  flex: 0 0 calc(100% - var(--text-inset, 24px));
+  flex: 0 0 calc(100% - var(--text-inset, 24px) - var(--row-number-width, 0px));
   min-width: 0;
-  margin-left: var(--text-inset, 24px);
+  margin-left: calc(var(--text-inset, 24px) + var(--row-number-width, 0px));
   padding: var(--space-2) 0;
 }
 
@@ -7917,7 +8006,11 @@ button.day-heading-label:hover {
   color: var(--ink-muted);
   flex: 0 1 auto;
   /* Its fill and ink as it turns active or comes under the pointer (motion rule 6). */
-  transition: background-color var(--motion-quick) var(--ease-out), color var(--motion-quick) var(--ease-out);
+  /* The edge a drag of rows lights (`[data-drop-over]`), drawn inside the tab. */
+  outline: 2px solid transparent;
+  outline-offset: -2px;
+  transition: background-color var(--motion-quick) var(--ease-out), color var(--motion-quick) var(--ease-out),
+    outline-color var(--motion-quick) var(--ease-out);
 }
 
 .titlebar-tab:hover {
@@ -9145,4 +9238,36 @@ button.day-heading-label:hover {
   pointer-events: none;
   user-select: none;
   animation: none;
+}
+
+/* A numbered list's number (docs/plans/numbered-rows.md): between the bullet
+   and the text, in the text's size on the first line, its column as wide as
+   the list's widest, so every row's text keeps one left edge. It is no part of
+   the text: never selected or copied with it. In a document's heading it takes
+   the heading's size. */
+.row-number {
+  flex: none;
+  align-self: flex-start;
+  box-sizing: content-box;
+  padding: var(--row-text-pad) 6px 0 0;
+  font-size: var(--doc-heading-size, var(--type-body-size));
+  line-height: var(--doc-heading-line, var(--type-body-leading));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  color: var(--ink-muted);
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.outline-item-row.is-code-block > .row-number {
+  padding-top: var(--code-pad-y);
+}
+
+/* A tab a drag of rows is over, where letting go moves them into its page
+   (docs/plans/drag-to-a-tab.md): the drop-inside box's fill and edge
+   (`.outliner-dnd-drop-on`), on the tab itself, over `quick` as its fill
+   turns. */
+.titlebar-tab[data-drop-over] {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-hover));
+  outline-color: var(--color-accent);
 }

@@ -32,12 +32,22 @@ function write(value: unknown): string {
     case 'string':
       return quote(value)
     case 'object':
-      if (Array.isArray(value)) return `[${value.map(write).join(',')}]`
+      if (Array.isArray(value)) return writeList(value)
       if (!isPlainObject(value)) throw new Error('canonicalJson: an object is not plain.')
       return writeObject(value as Record<string, unknown>)
     default:
       throw new Error(`canonicalJson: a ${typeof value} has no JSON form.`)
   }
+}
+
+function writeList(list: readonly unknown[]): string {
+  // A hole is no value at all: `map` would skip it and print `[,"a"]`, which isn't JSON.
+  const items: string[] = []
+  for (let i = 0; i < list.length; i++) {
+    if (!(i in list)) throw new Error('canonicalJson: a list has a hole.')
+    items.push(write(list[i]))
+  }
+  return `[${items.join(',')}]`
 }
 
 function writeObject(object: Record<string, unknown>): string {
@@ -54,9 +64,10 @@ function writeObject(object: Record<string, unknown>): string {
 /**
  * The canonical form of a JSON value as RFC 8785 defines it: members sorted by UTF-16 code
  * unit, numbers as ECMAScript prints them, strings as `JSON.stringify` escapes them, no
- * whitespace. Throws on a number that is not finite, on `undefined`, a function, a symbol, a
- * bigint, an object that is not plain and a string with a lone surrogate, because none has
- * one agreed form and a signature over a guess would not verify elsewhere. The parameter is
+ * whitespace. Throws on a number that is not finite, on `undefined`, a hole in a list, a
+ * function, a symbol, a bigint, an object that is not plain and a string with a lone
+ * surrogate, because none has one agreed form and a signature over a guess would not verify
+ * elsewhere. The parameter is
  * `unknown` so that a typed record (a statement without its signature) needs no cast.
  */
 export function canonicalJson(value: unknown): string {

@@ -27,7 +27,15 @@
       "ignore": ["scripts/quality/eslint-rules/fixtures/**"]
     },
     "packages/desktop": {
-      "entry": ["e2e/**/*.ts", "audit/**/*.ts", "scripts/*.ts", "test-support/**/*.ts", "src/window-gone.ts"],
+      "entry": [
+        "e2e/**/*.ts",
+        "audit/**/*.ts",
+        "scripts/*.ts",
+        "test-support/**/*.ts",
+        "src/window-gone.ts",
+        "electron/main/phone-engine/entry.ts",
+        "electron/main/phone-engine/ports/*.ts"
+      ],
       "project": ["electron/**/*.ts", "src/**/*.{ts,tsx}", "e2e/**/*.ts", "audit/**/*.ts", "scripts/*.ts", "test-support/**/*.ts"],
       "ignoreBinaries": ["vm_stat", "chflags"],
       "ignoreDependencies": ["graphology-layout-forceatlas2", "onnxruntime-node", "@huggingface/tokenizers", "@mozilla/readability", "emojibase-data"]

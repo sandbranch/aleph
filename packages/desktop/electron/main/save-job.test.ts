@@ -16,13 +16,14 @@
 // and emacs-roundtrip in org-sync. org-writer.test.ts's check of every file
 // holds the saves to the same full render, and none of the render itself.
 
+import { randomUUID } from 'node:crypto'
 import { afterAll, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { Database } from 'better-sqlite3'
 import { hostTimeZone, present } from '@aleph/shared'
-import { DAY_ROW, DIRECTOR, HOME, PROJECT, SOURCE, STATUS, type Check } from '../../test-support/writer-workspace.js'
+import { DAY_ROW, DIRECTOR, HOME, PROJECT, SOURCE, STATUS, placementOf, type Check } from '../../test-support/writer-workspace.js'
 import { SCENARIOS } from '../../test-support/scenarios.js'
 import { openDatabase } from './db/index.js'
 import { blobId, leftOut, recordUnwritten, unwrittenBlocks, type Unwritten } from './org-file-state.js'
@@ -36,6 +37,7 @@ import { addTag } from './services/tag-edits.js'
 import { createBlock, updateBlock } from './services/block-edits.js'
 import { addPropertyValue } from './services/block-properties.js'
 import { hideBlockField } from './services/value-removal.js'
+import { fieldRowId } from './services/tag-fields.js'
 import { deferredLabelsFrom, settleLabels } from './services/labels.js'
 import type { Ctx } from './services/context.js'
 import { trashBlock } from './services/trash.js'
@@ -308,6 +310,31 @@ describe('what the job answers', () => {
       ws.check('its name typed on, the typing not ended')
       settleLabels(ws.ctx, typed)
       ws.check('the typing ended')
+    }))
+
+  // A node with no row of its own stands under its holder, so a row's last place outside the rows under it can be
+  // the one under such a value: with that place taken, the row, the rows under it and its values leave the files
+  // together. The record of what the files leave out asked about the rows under the row and passed by the values
+  // that live in their fields, so the next open kept nodes no load reads (#1930, the widened walk's seed 1).
+  it('a row whose last place is under a value its own row holds leaves the files with its values, and the record names them', () =>
+    withWorkspace(ws => {
+      const shelf = createBlock(ws.ctx, 'Shelf', null, HOME, 'zz').block.id
+      const box = createBlock(ws.ctx, 'Box', null, shelf, 'a0').block.id
+      const field = { id: fieldRowId(box, DIRECTOR), blockId: box, propertyId: DIRECTOR }
+      const lid = createBlock(ws.ctx, 'Lid', null, null, '').block.id
+      addPropertyValue(ws.ctx, field, 'Lid', lid)
+      const hinge = createBlock(ws.ctx, 'Hinge', null, null, '').block.id
+      addPropertyValue(ws.ctx, field, 'Hinge', hinge)
+      const screw = createBlock(ws.ctx, 'Screw', null, hinge, 'a0').block.id
+      // One computer refuses this place (#1981); a merge of two computers' steps, each allowed on its own, can still leave it.
+      ws.ctx.db
+        .prepare('INSERT INTO placements (id, block_id, parent_id, position, created_at, is_reference) VALUES (?, ?, ?, ?, ?, 0)')
+        .run(randomUUID(), shelf, lid, 'a0', Date.now())
+      ws.check('a row placed again under a value its own row holds, beside another value with a row under it')
+      // And the other computer's removal of its first place lands through a take, where no delete's rule runs.
+      ws.ctx.db.prepare('DELETE FROM placements WHERE id = ?').run(placementOf(ws.ctx.db, shelf, HOME))
+      ws.check('its first place taken away')
+      expect(unwrittenBlocks(ws.ctx.db)).toEqual(expect.arrayContaining([shelf, box, lid, hinge, screw]))
     }))
 
   it('a computer that does not write the files stages nothing', () =>

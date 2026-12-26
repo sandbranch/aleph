@@ -7,14 +7,14 @@
 // first edit made inside it.
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, renderHook, waitFor } from '@testing-library/react'
+import { act, render, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { present, type BlockReferences, type UnlinkedMentions } from '@aleph/shared'
 import { DataVersionProvider, useDataVersion } from '../contexts/DataVersion.js'
 import { useRowTravel } from '../contexts/RowTravel.js'
 import { localDataService } from '../services/local-data-service.js'
 import { mockedMethod } from '../../test-support/mocked-method.js'
-import { useBlockReferences } from './useBlockReferences.js'
+import { preloadBlockReferences, useBlockReferences } from './useBlockReferences.js'
 
 /** What the change sets named since the last read, as a test sets it. */
 const named = vi.hoisted(() => ({ since: { ids: [] as string[], all: true } }))
@@ -247,5 +247,42 @@ describe('useBlockReferences', () => {
 
     await act(async () => { resolveFirst(refs(1)) })
     expect(result.current.r.references?.mentionedInTotal).toBe(7)
+  })
+})
+
+describe('References read ahead of their sections', () => {
+  it('stay with every reader when another reader’s read answers first', async () => {
+    await preloadBlockReferences('ahead', 'parent-1', () => 0)
+    const asked: Array<() => void> = []
+    getRefs.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          asked.push(() => {
+            resolve(refs(1))
+          }),
+        ),
+    )
+    const shown: Record<string, Array<number | undefined>> = { first: [], second: [] }
+    function Reader({ name }: { name: 'first' | 'second'; tick: number }) {
+      const { references } = useBlockReferences('ahead', 'parent-1')
+      present(shown[name]).push(references?.mentionedInTotal)
+      return null
+    }
+    const page = (tick: number) => (
+      <DataVersionProvider>
+        <Reader name="first" tick={tick} />
+        <Reader name="second" tick={tick} />
+      </DataVersionProvider>
+    )
+    const view = render(page(0))
+    // The first reader's read answers; the second's is still out when the page draws again.
+    await act(async () => {
+      present(asked[0])()
+      await Promise.resolve()
+    })
+    view.rerender(page(1))
+    expect(asked.length).toBe(2)
+    expect(shown['second']).not.toContain(undefined)
+    expect([shown['first']?.at(-1), shown['second']?.at(-1)]).toEqual([1, 1])
   })
 })

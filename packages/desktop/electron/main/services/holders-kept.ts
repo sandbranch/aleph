@@ -13,8 +13,9 @@
 // touched (`take`): their entries leave, and the holders are read again
 // starting from each one (`holdersAmong`, 0.02 ms a holder at any size) and
 // placed by a binary search. A change to a definition or to a tag's
-// settings, a value block that comes to mention the node, or a change past
-// 2,000 ids lets the node's list go, and its next ask sorts it again. The
+// settings, a value block that comes to mention the node or one that does
+// and takes or loses a place, or a change past 2,000 ids lets the node's
+// list go, and its next ask sorts it again. The
 // holders the edit's end names as followers move nothing (their entries'
 // order and sections stay as they were).
 //
@@ -100,11 +101,15 @@ export class HolderKeeper extends KeptEntries<'holder', HolderEntry, HolderColum
     }
     // A value block that comes to mention the node, or stops: its holders
     // enter or leave the list, named by no write of theirs. The block has
-    // no place; asked once a take, and only when a node kept is named.
+    // no place, or its places changed: a first place takes its holders off,
+    // a last one gone brings them back (#1959). Asked only when a node kept
+    // is named.
     const refs = new Set(changes.refs)
     let unplaced: boolean | null = null
     const mentionedAnew = (nodeId: string): boolean => {
-      if (!refs.has(nodeId) || changes.blocks.length === 0) return false
+      if (!refs.has(nodeId)) return false
+      if (changes.places.length > 0 && valueMentionMoved(ctx, nodeId, changes.places)) return true
+      if (changes.blocks.length === 0) return false
       unplaced ??=
         statement(
           ctx.db,
@@ -143,6 +148,19 @@ export class HolderKeeper extends KeptEntries<'holder', HolderEntry, HolderColum
 /** How many values name the node, from the kept count of its fields (`value_fields`): one row a definition, whatever the count. */
 function valuesNaming(ctx: Ctx, nodeId: string): number {
   return statement(ctx.db, 'SELECT coalesce(sum(count), 0) FROM value_fields WHERE node = ?', { pluck: true }).get(nodeId) as number
+}
+
+/** Whether a value's node that mentions the node is among `placed`: index lookups for each id, none for the rest of the workspace. */
+function valueMentionMoved(ctx: Ctx, nodeId: string, placed: readonly string[]): boolean {
+  return (
+    statement(
+      ctx.db,
+      `SELECT EXISTS (SELECT 1 FROM json_each(?) j CROSS JOIN block_links l ON l.source_id = j.value
+        WHERE l.source_kind = 'block' AND l.kind = 'id' AND l.target = ?
+          AND EXISTS (SELECT 1 FROM block_property_values WHERE ref_block_id = j.value))`,
+      { pluck: true },
+    ).get(JSON.stringify(placed), nodeId) === 1
+  )
 }
 
 /** The nodes' holders kept, those heavy enough, before a read of them: nothing without a keeper. */

@@ -27,6 +27,7 @@ import { newWindow, onCloseTab, onNewTab, onOpenBlock, openCapture, onOpenSettin
 import { TabBar, TabStrip } from './components/TabBar.js'
 import { UpdateButton } from './components/UpdateButton.js'
 import { useViewTitle } from './hooks/useViewTitle.js'
+import { sideTabNode, sideTabTitle, useSideTabDropPage } from './hooks/useSideTabStrip.js'
 import { markPasteAsClones, runSelectAll } from './lib/edit-menu.js'
 import {
   NavigationProvider,
@@ -70,6 +71,7 @@ import { useStaysInLibraryToast } from './hooks/useStaysInLibraryToast.js'
 import { DIGIT_SECTIONS, FOLDED_SECTIONS, SECTION_LABELS, SIDEBAR_SECTIONS, sectionKeys, sectionOn, shownSections } from './lib/sections.js'
 import { features as currentFeatures, useFeatures } from './lib/features.js'
 import { TrashView } from './components/TrashView.js'
+import { WeekReviewPage } from './components/WeekReviewPage.js'
 import { ConnectTool } from './components/ConnectTool.js'
 import { SortOffDialog } from './components/SortOffDialog.js'
 import { TagJoinDialog } from './components/TagJoinDialog.js'
@@ -601,7 +603,7 @@ const AppContent = memo(function AppContent({ mainEl }: { mainEl: React.RefObjec
   useWorkspaceReloadToast()
   // A delete that left a node in the Library alone, kept by what names it.
   useStaysInLibraryToast()
-  const { view, navigateToSection, navigateToBlock, navigateBack, navigateForward, jumpToBlock } = useNavigationContext()
+  const { view, navigateToSection, navigateToReview, navigateToBlock, navigateBack, navigateForward, jumpToBlock } = useNavigationContext()
   // Back and Forward give a view back its scroll (`useHistoryScroll`).
   useHistoryScroll(mainEl)
   const { bump } = useDataVersion()
@@ -704,6 +706,7 @@ const AppContent = memo(function AppContent({ mainEl }: { mainEl: React.RefObjec
       .map((s) => ({ id: `go.${s}`, name: SECTION_LABELS[s], group: 'Go to' as const, keys: sectionKeys(s, features), run: () => { navigateToSection(s) } })),
     { id: 'go.today', name: 'Today', group: 'Go to', keys: 'Mod+Shift+1', run: goToday },
     { id: 'go.random', name: 'Random node', group: 'Go to', keys: 'Mod+Shift+L', run: goRandom },
+    { id: 'go.review', name: 'Weekly review', group: 'Go to', run: () => { navigateToReview(null) } },
     { id: 'go.back', name: 'Back', group: 'Go to', keys: 'Mod+[', run: navigateBack },
     { id: 'go.forward', name: 'Forward', group: 'Go to', keys: 'Mod+]', run: navigateForward },
     {
@@ -870,7 +873,6 @@ const AppContent = memo(function AppContent({ mainEl }: { mainEl: React.RefObjec
       {searchOpen && <GlobalSearch onClose={() => { setSearchOpen(false) }} insertTarget={insertTarget} initialQuery={searchSeed} inNewTab={searchInNewTab} />}
       <SelectionToolbar />
       <TooltipLayer />
-      <ToastLayer />
       <LongWriteGate />
     </>
   )
@@ -917,6 +919,8 @@ function ViewBody({ view, side = false }: { view: AppView; side?: boolean }) {
         initialPathFrom={view.pathFrom}
       />
     )
+  } else if (view.type === 'review') {
+    body = <WeekReviewPage key={view.week ?? 'this-week'} week={view.week} />
   } else {
     const section = view.section
     if (section === 'calendar') {
@@ -938,13 +942,7 @@ function ViewBody({ view, side = false }: { view: AppView; side?: boolean }) {
     } else if (section === 'home') {
       body = <Outliner key={`root:${HOME_BLOCK_ID}`} rootId={HOME_BLOCK_ID} title={SECTION_LABELS[section]} />
     } else {
-      body = (
-        <Outliner
-          key={`root:${LIBRARY_BLOCK_ID}`}
-          rootId={LIBRARY_BLOCK_ID}
-          title={SECTION_LABELS[section]}
-        />
-      )
+      body = <Outliner key={`root:${LIBRARY_BLOCK_ID}`} rootId={LIBRARY_BLOCK_ID} title={SECTION_LABELS[section]} />
     }
   }
 
@@ -1029,8 +1027,6 @@ function SidePane() {
 }
 
 /** A tab's name in the strip (a view's from its report, a tool's from its kind), and the page whose icon goes before it. */
-const sideTabTitle = (tab: { id: string; title: string }): string => tab.title
-const sideTabNode = (tab: { page: string | null }) => tab.page
 
 /**
  * The pane's bar (D75, D106, D135): with one tab, as it was: a page's or a
@@ -1042,7 +1038,7 @@ function SidePaneBar() {
   const { tabs, activeId, back, forward, closeTab, switchTab, reorderTabs } = useSidePane()
   const infos = useSidePaneInfo()
   const stripTabs = useMemo(
-    () => tabs.map((t) => (t.kind === 'tool' ? { id: t.id, title: TOOL_NAMES[t.tool.kind], page: null } : { id: t.id, title: infos[t.id]?.title ?? '', page: infos[t.id]?.page ?? null })),
+    () => tabs.map((t) => (t.kind === 'tool' ? { id: t.id, title: TOOL_NAMES[t.tool.kind], page: null, view: null } : { id: t.id, title: infos[t.id]?.title ?? '', page: infos[t.id]?.page ?? null, view: infos[t.id]?.view ?? null })),
     [tabs, infos],
   )
   const only = tabs.length === 1 ? present(tabs[0]) : null
@@ -1076,6 +1072,7 @@ function SidePaneBar() {
           tabs={stripTabs}
           activeId={activeId}
           useTitle={sideTabTitle}
+          useDropPage={useSideTabDropPage}
           nodeOf={sideTabNode}
           onSwitch={(id) => { switchTab(id as SideTabId) }}
           onClose={(id) => { closeTab(id as SideTabId) }}
@@ -1148,8 +1145,8 @@ function SideView({ id }: { id: SideViewId }) {
   useEffect(() => () => { register(id, null) }, [register, id])
   const page = view.type === 'block' ? view.blockId : null
   useLayoutEffect(() => {
-    report(id, { title, page, canGoBack, canGoForward })
-  }, [report, id, title, page, canGoBack, canGoForward])
+    report(id, { title, page, view, canGoBack, canGoForward })
+  }, [report, id, title, page, view, canGoBack, canGoForward])
   useLayoutEffect(() => () => { report(id, null) }, [report, id])
   return (
     <main className="app-main app-main--side" ref={scroller}>
@@ -1435,6 +1432,7 @@ function AppShell({ workspacePath, movedFrom }: { workspacePath: string | null; 
         </main>
         <SidePaneSlot />
       </div>
+      <ToastLayer />{/* above MainContent's `key`: a switch of version keeps a toast as it is */}
       </FileNodesProvider>
       </LooksProvider>
       </PropertyDefinitionsProvider>

@@ -98,7 +98,11 @@ export function useTitleRowMenu({
   const rowsClipboard = useRowsClipboard()
   const hasMenu = !ANCHOR_BLOCK_IDS.has(blockId)
   const wrapperRef = useRef<HTMLDivElement | null>(null)
-  useTagWave(blockId, () => wrapperRef.current?.querySelector<HTMLElement>('.hoist-title') ?? null)
+  // A formula's title at rest is its name and value (#1493).
+  useTagWave(blockId, () => {
+    const wrapper = wrapperRef.current
+    return wrapper?.querySelector<HTMLElement>('.hoist-title-run > .formula-rest') ?? wrapper?.querySelector<HTMLElement>('.hoist-title') ?? null
+  })
   const setWrapper = useCallback(
     (el: HTMLDivElement | null) => {
       wrapperRef.current = el

@@ -435,7 +435,7 @@ function TagSettingRow({
   const label = `Listed on the value as, for ${setting.tag}`
   const switchLabel = `A ${setting.tag} is part of its ${contentToPlainText(def.name)}`
   const choices: Array<Choice<boolean | null>> = [
-    { value: null, label: `As the field (${def.partOf ? 'On' : 'Off'})` },
+    { value: null, label: `As the property (${def.partOf ? 'On' : 'Off'})` },
     { value: true, label: 'On' },
     { value: false, label: 'Off' },
   ]

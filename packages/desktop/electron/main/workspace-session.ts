@@ -47,7 +47,7 @@ import type { OpenedByJob } from './open-job.js'
 import type { StartRebuild } from './rebuild-behind.js'
 import type { RunningJob, WorkspaceJobs } from './workspace-jobs.js'
 import { LOAD_STAMP } from './org-sync/load-version.js'
-import { createUnreadNotices, type UnreadListener } from './unread-notice.js'
+import { createUnreadNotices, refusedBy, type UnreadListener } from './unread-notice.js'
 import { LastWritten, holdsHome, lastWrittenDir, listOrgFiles, orgWriteStaging } from './workspace-folder.js'
 import { GONE_LOOK_MS, findMoved, movePointers, type GoneFolder } from './workspace-moved.js'
 import { canonicalPath } from './recents.js'
@@ -71,6 +71,8 @@ import { installBuilds } from './session/builds.js'
 import { installVersions } from './session/versions.js'
 import { installCheck } from './session/check.js'
 import { installOutside } from './session/outside.js'
+import { installGone } from './session/gone.js'
+import { installReturning } from './session/returning.js'
 import { installReload } from './session/reload.js'
 import { installSwap } from './session/swap.js'
 import { installDevices } from './session/devices.js'
@@ -493,7 +495,7 @@ export function createWorkspaceSession(
           if (result.error === 'stopped') return
           console.error('[startup] the jobs process could not build the index:', result.error)
           writeStartupError(appDataDir, result.error)
-          status = { path: homePath, dir: next.dir, status: 'unreadable', ...(o.progress === undefined ? {} : { failedIn: o.progress.phase }) }
+          status = { path: homePath, dir: next.dir, status: 'unreadable', ...(o.progress === undefined ? {} : { failedIn: o.progress.phase }), ...(result.unreadFile === undefined ? {} : { unreadFile: result.unreadFile }) }
           onStatus(statusNow())
           return
         }
@@ -619,7 +621,7 @@ export function createWorkspaceSession(
       const detail = opened.error instanceof Error ? (opened.error.stack ?? opened.error.message) : String(opened.error)
       console.error('[org] the workspace could not be loaded:', detail)
       writeStartupError(appDataDir, detail)
-      status = { path: homePath, dir: next.dir, status: 'unreadable' }
+      status = { path: homePath, dir: next.dir, status: 'unreadable', ...refusedBy(opened.error) }
       lock.release()
       return
     }
@@ -657,6 +659,8 @@ export function createWorkspaceSession(
     installVersions(s)
     installCheck(s)
     installOutside(s)
+    installGone(s)
+    installReturning(s)
     installReload(s)
     installSwap(s)
     installDevices(s)
@@ -708,7 +712,9 @@ export function createWorkspaceSession(
         lists: s.lists,
         holders: s.holders,
         unlinked: s.unlinked,
+        related: s.related,
         days: s.days,
+        ...(s.searchRuns === null ? {} : { graphLines: filter => s.searchRuns?.graphLines(filter) ?? Promise.resolve(null) }),
         filters: s.filters,
         formulas: s.formulas,
         workspace: workspaceKey(folder),

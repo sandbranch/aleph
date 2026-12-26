@@ -1,30 +1,34 @@
-import { SIGNING_PREFIX, type PublicKeyHex } from '@aleph/shared'
+import { createHash } from 'node:crypto'
+import { GRANT_PURPOSE, SIGNING_PREFIX, type DigestHex, type PublicKeyHex } from '@aleph/shared'
 import { canonicalJson } from './canonical-json.js'
 import { verifyBytes } from './keys.js'
 
-// What every document of the format shares: the bytes a signature covers, the time stamps,
-// and the shape checks a reader runs on a document that arrived from a file anyone can write.
+// What every document of the format shares: the bytes a signature covers, the digest, the
+// time stamps, and the shape checks a reader runs on a document that arrived from a file
+// anyone can write.
 
-/** The purposes of the format's own documents: the person's statements, the request, and the two HMACs. */
+/** The purposes of what no device's signature is: the person's statements, the publishing grant, the request, and the two HMACs. */
 export const PURPOSES = {
   device: 'device',
   removal: 'device-removal',
   holder: 'device-holder',
+  grant: GRANT_PURPOSE,
   request: 'device-request',
   proof: 'device-request-proof',
   seal: 'device-approval-seal',
 } as const
 
 /**
- * The purposes reserved for the format's own documents. Each has its own maker and its own
- * check, so a device's signature of anything else never uses one: `signAs` refuses them and
- * `checkSigned` answers `bad-signature` for them. Otherwise a device could sign a body shaped
- * like a statement, and a reader that took the check's answer as the person's word would be fooled.
+ * The purposes reserved for those. Each has its own maker and its own check, so a device never
+ * signs under one: `signAs` refuses them and `checkSigned` answers `bad-signature` for them.
+ * Otherwise a device could sign a body shaped like a statement, and a reader that took the
+ * check's answer as the person's word would be fooled. A block's purpose and a change's are not
+ * reserved, and neither are the instance's three (`unpublish`, `handle`, `handle-release`),
+ * because a device is what signs those, with `signAs`, and `checkSigned` reads them.
  */
 export const RESERVED_PURPOSES: ReadonlySet<string> = new Set<string>(Object.values(PURPOSES))
 
 const PUBLIC_HEX = /^[0-9a-f]{64}$/
-const STAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
 
 /**
  * The bytes a signature or an HMAC of this format covers: the UTF-8 of `aleph-sig-v1`, a
@@ -51,18 +55,14 @@ export function verifiesUnder(key: PublicKeyHex, purpose: string, body: unknown,
   }
 }
 
-/** A time in milliseconds since the epoch as the format writes it: ISO 8601 in UTC, whole seconds. */
-export function stampOf(at: number): string {
-  return new Date(Math.floor(at / 1000) * 1000).toISOString().replace('.000Z', 'Z')
+/** The SHA-256 of a text's UTF-8 bytes, or of the bytes given, as 64 lowercase hex characters. */
+export function digestOf(data: string | Uint8Array): DigestHex {
+  return createHash('sha256').update(data).digest('hex')
 }
 
-/** The time a stamp names, in milliseconds, or null when it is not a stamp of the format. */
-export function timeOf(stamp: unknown): number | null {
-  if (typeof stamp !== 'string' || !STAMP.test(stamp)) return null
-  const time = Date.parse(stamp)
-  // The round trip refuses a date that does not exist, such as the 30th of February.
-  return Number.isNaN(time) || stampOf(time) !== stamp ? null : time
-}
+// The time stamp's rule has its one home in `@aleph/shared`, which the published format's
+// shape check reads too; the package's own documents take it from here.
+export { stampOf, timeOf } from '@aleph/shared'
 
 /** Whether a value is an ed25519 public key as the format writes one: 64 lowercase hex characters. */
 export function isPublicKey(value: unknown): value is PublicKeyHex {

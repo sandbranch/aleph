@@ -363,7 +363,10 @@ describe('the finish', () => {
     expect(before).toBeGreaterThan(0.3)
     expect(theirs).toBeLessThan(0.02)
     expect(ours).toBeLessThanOrEqual(theirs + 0.005)
-  })
+    // Its work is fixed and costs about 1.2 s of processor time: three reads
+    // of the 2 million pairs (0.27 s each) and d3's finish (0.4 s). A load
+    // near 20 has stretched it past vitest's 5 s, so it has 25 times its cost.
+  }, 30_000)
 
   it('parts hubs past the ordinary size from the nodes around them as d3 does, asleep or not', () => {
     // 1,500 small discs in clusters with 40 hubs of 40 to 96px among them

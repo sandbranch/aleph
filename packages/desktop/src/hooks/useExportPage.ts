@@ -5,10 +5,10 @@ import { useProvideActions } from '../lib/action-registry.js'
 import { onExportPage } from '../lib/export-bridge.js'
 import { runPageExport, type PageExport } from '../lib/print-page.js'
 
-/** The node the page in front shows, which an export writes; null for a view that is no page (the graph, the Map, the Calendar). */
+/** The node the page in front shows, which an export writes; null for a view that is no page (the graph, the Map, the Calendar, the weekly review). */
 function exportTarget(view: AppView): string | null {
   if (view.type === 'block') return view.blockId
-  return view.section === 'home' ? HOME_BLOCK_ID : null
+  return view.type === 'section' && view.section === 'home' ? HOME_BLOCK_ID : null
 }
 
 const KINDS: readonly PageExport[] = ['print', 'pdf', 'markdown', 'word']

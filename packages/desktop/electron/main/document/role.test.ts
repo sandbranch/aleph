@@ -188,6 +188,7 @@ describe('two computers over one folder', () => {
       lineage: () => lineage,
       baseLineage: () => opts.baseLineage ?? null,
       base: () => here.base,
+      rejoined: () => ({ rejoined: null }),
     }
     // Its device file, as its document's open writes it.
     const folder = new DocumentFolder(join(root, 'folder'), id)
@@ -235,6 +236,16 @@ describe('two computers over one folder', () => {
     pass(10_000, a, b)
     expect(a.role.writing).toBe(true)
     expect(b.role.writing).toBe(false)
+  })
+
+  it('names in its file how far its log holds what it wrote apart, at each write of it (#1952)', () => {
+    const a = computer('a')
+    const b = computer('b')
+    a.role.tick()
+    b.role.tick()
+    a.role.wrote(new Map([['calendar/2026-11.org', 'blob-1']]))
+    pass(60_000, a, b)
+    expect(new DocumentFolder(join(root, 'folder'), 'b').readDevice('a')?.rejoined).toBeNull()
   })
 
   it('knows the trash file a writer named: its own, and the other computer’s once it has the role', () => {
@@ -565,6 +576,7 @@ describe('the devices Settings › Workspace lists (EA13c)', () => {
         lineage: () => null,
         baseLineage: () => null,
         base: () => null,
+        rejoined: () => ({}),
       },
       () => T,
     )
@@ -597,6 +609,7 @@ describe('the devices Settings › Workspace lists (EA13c)', () => {
         lineage: () => null,
         baseLineage: () => null,
         base: () => null,
+        rejoined: () => ({}),
       },
       () => T,
     )

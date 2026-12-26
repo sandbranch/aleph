@@ -4,7 +4,8 @@
 
 import { describe, expect, it } from 'vitest'
 import { act, render } from '@testing-library/react'
-import { SelectionProvider, useSelectionContext } from './SelectionContext.js'
+import { pageHasSelection, SelectionProvider, useSelectionContext } from './SelectionContext.js'
+import { InsideSidePaneProvider } from './SidePaneContext.js'
 import { present } from '@aleph/shared'
 
 function setup() {
@@ -65,5 +66,47 @@ describe('how a selection ended', () => {
     })
     expect(now().endRef.current).toBe('acted')
     expect(now().selectedIds.size).toBe(2)
+  })
+})
+
+describe('whether the page has rows selected', () => {
+  it('says so from the first row taken until the selection is let go', () => {
+    const now = setup()
+    expect(pageHasSelection()).toBe(false)
+    act(() => {
+      now().setSelectedIds(new Set(['a', 'b']))
+    })
+    expect(pageHasSelection()).toBe(true)
+    act(() => {
+      now().clear('dismissed')
+    })
+    expect(pageHasSelection()).toBe(false)
+  })
+
+  it('leaves out a selection in the side pane, and one whose outline is gone', () => {
+    let selection: ReturnType<typeof useSelectionContext> | null = null
+    function Reader() {
+      selection = useSelectionContext()
+      return null
+    }
+    const outline = (
+      <SelectionProvider>
+        <Reader />
+      </SelectionProvider>
+    )
+    const side = render(<InsideSidePaneProvider>{outline}</InsideSidePaneProvider>)
+    act(() => {
+      present(selection).setSelectedIds(new Set(['a']))
+    })
+    expect(pageHasSelection()).toBe(false)
+    side.unmount()
+
+    const page = render(outline)
+    act(() => {
+      present(selection).setSelectedIds(new Set(['a']))
+    })
+    expect(pageHasSelection()).toBe(true)
+    page.unmount()
+    expect(pageHasSelection()).toBe(false)
   })
 })

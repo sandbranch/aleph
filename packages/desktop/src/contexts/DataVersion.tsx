@@ -4,17 +4,17 @@ import { heardSeq, setBumpBridge, whenHeard } from '../services/data-version-bri
 import { localDataService } from '../services/local-data-service.js'
 import { rowPresence, type RowPresence, type SwappedPlacement } from '../lib/row-presence.js'
 import { snapshotRowLayouts } from '../lib/row-layout-group.js'
-import { historyScope } from '../lib/history-scope.js'
+import { historyScope, inScope } from '../lib/history-scope.js'
+import { useScopeSwitch, type ScopeSwitch } from '../hooks/useScopeSwitch.js'
 import { auditBump, auditNotify } from '../lib/audit.js'
 import { answeredUpTo } from '../lib/ipc.js'
 import { landingFor, mergeChanges, namesList, relinkedBy, type OnScreen, type ShownEntries } from '../lib/land-changes.js'
 import { landEdited } from '../lib/edited-times.js'
-import { keepUnchangedRows } from '../lib/keep-rows.js'
 import { forgetMadeUnder } from '../lib/child-tags.js'
 import { parseSoleLink } from '../lib/render-links.js'
 import { viewEntries } from '../lib/view-rows.js'
 import { shownCheck } from '../lib/shown-check.js'
-import { fitEdit, heldOf, heldWhole, indexOf, isWhole, keepWithin, NO_HELD, readsFor, readsOf, runAt, windowOfWhole, withWindows, type HeldList, type WindowRead } from '../lib/held-list.js'
+import { fitEdit, heldFrom, heldOf, heldWhole, indexOf, isWhole, keepWithin, NO_HELD, readsFor, readsOf, runAt, sameHeld, windowsOfWhole, withWindows, type HeldList, type WindowRead } from '../lib/held-list.js'
 import { historyStore } from '../services/history/history-store.js'
 
 /**
@@ -36,6 +36,13 @@ export interface BumpOptions {
   swapped?: SwappedPlacement[]
 }
 type BumpFn = (topics?: string[], afterNotify?: () => void, options?: BumpOptions) => void
+
+/** Lists read together, and the last edit made at the key they hold (`editSeq`). */
+interface ReadBatch {
+  keys: readonly string[]
+  lists: HeldList[]
+  upTo: number
+}
 
 export interface PrimeOptions {
   arrive?: boolean
@@ -85,27 +92,6 @@ function readsOfList(key: string, held: HeldList | undefined, opts: ListOptions)
   return reads.map((r) => ({ parentId: parentOfKey(key), at: r.at, count: r.count, ...(opts.orphansOnly === true ? { orphansOnly: true } : {}), ...(opts.within !== undefined ? { within: opts.within } : {}) }))
 }
 
-/** A list read back as it is held: the same rows, as they were, in the same runs, at the same length. */
-function sameHeld(was: HeldList, now: HeldList): boolean {
-  return (
-    was.length === now.length &&
-    was.runs.length === now.runs.length &&
-    was.runs.every(([start, count], i) => present(now.runs[i])[0] === start && present(now.runs[i])[1] === count) &&
-    keepUnchangedRows(was.rows, now.rows) === was.rows
-  )
-}
-
-/** A list read whole by `fetchLists`, cut into the windows asked: how a test's fetcher answers. */
-function windowsOfWhole(fetchLists: FetchLists): FetchWindows {
-  return async (reads) => {
-    const lists = await fetchLists(reads.map((r) => r.parentId))
-    return reads.map((r, i) => {
-      const whole = r.orphansOnly === true ? present(lists[i]).filter((row) => row.orphan === true) : present(lists[i])
-      return windowOfWhole(whole, { at: r.at, count: r.count })
-    })
-  }
-}
-
 interface DataVersionContextValue {
   /** Subscribe to a specific topic. Returns the current version for that topic. */
   subscribe: (topic: string, callback: () => void) => () => void
@@ -128,8 +114,9 @@ interface DataVersionContextValue {
   /**
    * Every list and row on screen reads again: a version of History opened or
    * closed, whose lists read from the version; a reload of the whole index.
+   * With `to`, read in that scope before the page changes (`ScopeSwitch`).
    */
-  refreshEverything: (afterNotify?: () => void) => void
+  refreshEverything: (afterNotify?: () => void, to?: ScopeSwitch) => void
   /** A change set heard; `own` when this window's calls wrote it, or no window's did. */
   hear: (changes: ChangeSet, own: boolean) => void
   /**
@@ -582,6 +569,7 @@ export function DataVersionProvider({
   const queue = useRef<ChangeSet[]>([])
   const ownPause = useRef<ReturnType<typeof setTimeout> | null>(null)
   const otherPause = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const scopeSwitch = useScopeSwitch()
   // The edits made at the key (P4), in the order made, and the list reads in
   // flight, each with the last edit made when it was sent.
   const editSeq = useRef(0)
@@ -682,23 +670,23 @@ export function DataVersionProvider({
   /**
    * Lists read in one call by window (EA10), each brought up to date where
    * it is held (`readsOf`: each run again from its first row) or read from
-   * its start, with every edit made while they were read applied.
+   * its start, with every edit made while they were read applied. `at`: read
+   * in that version's scope, for a page not in view yet, where no edit of
+   * this one's applies.
    */
-  const fetchGuarded = useCallback((keys: readonly string[]) => {
-    return guardedRead(keys, async () => {
+  const fetchGuarded = useCallback((keys: readonly string[], at?: string | null, page?: string) => {
+    const read = async () => {
       const plan = keys.map((key) => {
         const held = mountedLists.current.has(key) ? shownRows.current.get(key) : undefined
-        return { key, reads: readsOfList(key, held, optsOf(key)) }
+        // A page not on screen yet, read as its own page reads it (U4, drift 5).
+        const opts = key === page && !mountedLists.current.has(key) ? { within: key } : optsOf(key)
+        return { key, reads: readsOfList(key, held, opts) }
       })
       const reads: ChildrenWindowRead[] = plan.flatMap(({ reads }) => reads)
-      const windows = await fetchRef.current(reads)
-      let at = 0
-      return plan.map(({ reads }) => {
-        const own = windows.slice(at, at + reads.length)
-        at += reads.length
-        return own.length === 1 ? heldOf(present(own[0])) : withWindows({ rows: [], runs: [], length: own[0]?.length ?? 0 }, own)
-      })
-    })
+      const windows = await inScope(at === undefined ? historyScope() : at, () => fetchRef.current(reads))
+      return heldFrom(windows, plan.map(({ reads }) => reads.length))
+    }
+    return at === undefined ? guardedRead(keys, read) : read()
   }, [guardedRead, optsOf])
 
   /**
@@ -706,20 +694,18 @@ export function DataVersionProvider({
    * first time: a row an undo brings back, or a merge moves, mounts its own
    * list in the same commit, and would otherwise fetch it a frame late.
    */
-  const fetchWithNewRows = useCallback(async (first: string[]) => {
-    const keys = [...first]
-    const lists = await fetchGuarded(first)
+  const fetchWithNewRows = useCallback(async (first: string[], scope?: string | null, page?: string): Promise<ReadBatch[]> => {
+    let batch = await fetchGuarded(first, scope, page)
+    const batches: ReadBatch[] = [{ keys: first, lists: batch, upTo: editSeq.current }]
     const known = new Set([...first, ...mountedLists.current.keys()])
-    let batch = lists
     for (let depth = 0; depth < NEW_ROW_DEPTH; depth++) {
       const fresh = [...new Set(batch.flatMap((held) => held.rows).map((row) => row.block.id))].filter((id) => !known.has(id))
       if (fresh.length === 0) break
       fresh.forEach((id) => known.add(id))
-      batch = await fetchGuarded(fresh)
-      keys.push(...fresh)
-      lists.push(...batch)
+      batch = await fetchGuarded(fresh, scope)
+      batches.push({ keys: fresh, lists: batch, upTo: editSeq.current })
     }
-    return { keys, lists }
+    return batches
   }, [fetchGuarded])
 
   /**
@@ -729,10 +715,10 @@ export function DataVersionProvider({
    * them, as a whole read gives it. A list one of whose rows is no longer
    * under it is read whole.
    */
-  const readRows = useCallback(async (reads: Array<[string, string[]]>) => {
+  const readRows = useCallback(async (reads: Array<[string, string[]]>): Promise<ReadBatch[]> => {
     const keys: string[] = []
     const lists: HeldList[] = []
-    if (reads.length === 0) return { keys, lists }
+    if (reads.length === 0) return []
     const pairs = reads.flatMap(([key, ids]) => ids.map((id): [string, string] => [key, id]))
     const sentAt = editSeq.current
     const fresh = await fetchRowsRef.current(pairs)
@@ -760,18 +746,14 @@ export function DataVersionProvider({
         }),
       })
     }
+    const batches: ReadBatch[] = [{ keys, lists, upTo: editSeq.current }]
     if (whole.length > 0) {
-      keys.push(...whole)
-      lists.push(...(await fetchGuarded(whole)))
+      const wholes = await fetchGuarded(whole)
+      batches.push({ keys: whole, lists: wholes, upTo: editSeq.current })
     }
-    return { keys, lists }
+    return batches
   }, [fetchGuarded])
 
-  /**
-   * Read `keys` in one call per level, and the rows `rows` names alone,
-   * hand every list to its hooks in one notification with `toNotify`, then
-   * `afterNotify`. `global`: every topic moves, a refresh of everything.
-   */
   /**
    * Hand `lists` to their hooks in one notification with `toNotify`, then
    * `afterNotify`: every list stashed for the version its hook will read
@@ -790,7 +772,7 @@ export function DataVersionProvider({
     const notified = new Set(toNotify)
     const at = ++bumpCount.current
     // Rows come and go only where they travel.
-    if (landing.global || landing.travel) {
+    if (landing.travel) {
       presence.current = { ...rowPresence(shown.current, fetched, lists.map((held) => [...held.rows]), new Set(landing.still), landing.swapped), at }
       // Every row's layout snapshot, taken now, while the DOM still shows
       // the lists as they were: a row that moves morphs from this box
@@ -851,9 +833,23 @@ export function DataVersionProvider({
     for (const key of reading) refreshing.current.set(key, (refreshing.current.get(key) ?? 0) + 1)
     // The version of a node's history the lists are read from (`Stash.scope`).
     const scopeAt = historyScope()
-    Promise.all([keys.length === 0 ? { keys: [], lists: [] } : fetchWithNewRows(keys), readRows(rows)]).then(
-      ([whole, alone]) => ({ keys: [...whole.keys, ...alone.keys], lists: [...whole.lists, ...alone.lists] }),
-    ).then(
+    // A list read waits here for the reads that follow it, the lists under
+    // its rows: an edit made at the key meanwhile is kept, and applied to it
+    // as it lands. Landed as read, it took away the row an Enter had just
+    // made, and the caret with it (backlog #1966).
+    const waiting = ++readCount.current
+    listReads.current.set(waiting, editSeq.current)
+    const landed = () => {
+      listReads.current.delete(waiting)
+      sweepEdits()
+    }
+    Promise.all([keys.length === 0 ? [] : fetchWithNewRows(keys), readRows(rows)]).then((read) => {
+      const batches = read.flat()
+      return {
+        keys: batches.flatMap((b) => b.keys),
+        lists: batches.flatMap((b) => reapply(b.keys, b.lists, b.upTo)),
+      }
+    }).finally(landed).then(
       ({ keys: fetched, lists }) => {
         settle()
         // A list read back as it shows lands nothing: an edit the window
@@ -886,7 +882,7 @@ export function DataVersionProvider({
         shownCheck.landed(landing.seqs)
       },
     )
-  }, [notify, fetchWithNewRows, readRows, landLists])
+  }, [notify, fetchWithNewRows, readRows, landLists, reapply, sweepEdits])
 
   /** What the window shows, as the map reads it (`lib/land-changes.ts`). */
   const onScreen = useCallback((): OnScreen => {
@@ -923,12 +919,28 @@ export function DataVersionProvider({
   }, [])
 
   /** Every mounted list, and every topic: a refresh of everything. */
-  const refreshEverything = useCallback((afterNotify?: () => void) => {
+  const refreshEverything = useCallback((afterNotify?: () => void, to?: ScopeSwitch) => {
     const seqs = queue.current.map((c) => c.seq)
     queue.current = []
     clearPauses()
-    fetchAndNotify([...mountedLists.current.keys()], [GLOBAL_TOPIC], afterNotify, { global: true, travel: true, still: [], swapped: [], seqs })
-  }, [clearPauses, fetchAndNotify])
+    if (to === undefined) {
+      fetchAndNotify([...mountedLists.current.keys()], [GLOBAL_TOPIC], afterNotify, { global: true, travel: true, still: [], swapped: [], seqs })
+      return
+    }
+    scopeSwitch.start(to, {
+      mounted: () => mountedLists.current.keys(),
+      read: fetchWithNewRows,
+      // The page mounts anew, so no row travels, comes or goes.
+      land: (keys, lists, scope) => { landLists(keys, lists, [GLOBAL_TOPIC], afterNotify, { global: true, travel: false, still: [], swapped: [] }, scope) },
+      failed: () => { notify([GLOBAL_TOPIC]); afterNotify?.() },
+      landed: (heard) => {
+        shownCheck.landed(seqs)
+        queue.current.push(...heard)
+        // After the commit this is part of.
+        if (heard.length > 0) queueMicrotask(() => { landRef.current(NO_CALLER) })
+      },
+    })
+  }, [clearPauses, fetchAndNotify, fetchWithNewRows, landLists, notify, scopeSwitch])
 
   /**
    * Land the change sets queued, with a caller's lists and how its edit
@@ -1004,6 +1016,9 @@ export function DataVersionProvider({
     fetchAndNotify(keys, toNotify, afterNotify, { global: false, travel, still: caller.still, swapped: caller.swapped, seqs: changes.seqs }, rows)
   }, [clearPauses, notify, fetchAndNotify, onScreen])
 
+  const landRef = useRef(land)
+  landRef.current = land
+
   /** Land once the window has heard every change set the answers so far named. */
   const landHeard = useCallback((caller: Caller) => {
     const upTo = answeredRef.current()
@@ -1057,8 +1072,12 @@ export function DataVersionProvider({
 
   const hear = useCallback((changes: ChangeSet, own: boolean) => {
     // A version of History in view reads from the version: closing it reads
-    // everything, so nothing heard meanwhile is kept.
-    if (historyScope() !== null) return
+    // everything, so nothing heard meanwhile is kept, but for what arrives
+    // while that read is out.
+    if (historyScope() !== null) {
+      scopeSwitch.miss(changes)
+      return
+    }
     queue.current.push(changes)
     if (changes.all === true) {
       land(NO_CALLER)
@@ -1077,7 +1096,7 @@ export function DataVersionProvider({
     }
     if (pause.current !== null) clearTimeout(pause.current)
     pause.current = setTimeout(fire, ms)
-  }, [land])
+  }, [land, scopeSwitch])
 
   const primeChildren = useCallback((parentKey: string, items: readonly BlockWithPlacement[] | HeldList, options?: PrimeOptions) => {
     const version = getVersion(CHILDREN_PREFIX + parentKey)

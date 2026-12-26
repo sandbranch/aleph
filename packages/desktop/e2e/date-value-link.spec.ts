@@ -40,7 +40,7 @@ async function openMeeting(ws: Workspace) {
  * A press in the widget's room right of the date, 8px from its end. The
  * value row comes in as Meeting's fold grows, clipped until the fold reaches
  * it, so a press read off its box at once could land under the fold's edge,
- * and did once + Add field stood above the table and the row sat lower
+ * and did once + Add property stood above the table and the row sat lower
  * (2026-12-20). The locator's click waits until the point takes the press.
  */
 async function pressRightOf(widget: Locator) {

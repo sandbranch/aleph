@@ -9,7 +9,23 @@ import path from 'node:path'
 /** Where the override is read from: set in the environment Claude Code starts with, by the person running it. */
 export const OVERRIDE_VAR = 'ALEPH_GATES_OVERRIDE'
 
-/** Files a session may not change: each holds a gate, a number a gate counts, or the hooks themselves. A change goes through the user. */
+/**
+ * Who makes a change the hooks refuse: the gates session, which runs with the
+ * override, decides what weakens nothing and takes the rest to the user
+ * (docs/quality/gates.md, What reaches the user). Named here so a refused
+ * session knows whom to hand the change to.
+ */
+const GATES_SESSION =
+  `The gates session is the one started with ${OVERRIDE_VAR}. It is named Gates in ListAgents, its working note on the board gives the name it runs under, and SendMessage reaches it. ` +
+  `When no gates session is running, tell the user, who starts one with ${OVERRIDE_VAR}=<reason> claude.`
+
+/** The refusal of a `ratchet:` commit without the override. */
+const RATCHET_MESSAGE =
+  'A commit that starts with `ratchet:` says a number the gates hold may rise, and only the gates session makes one. ' +
+  'Hand it the change and the reason: it commits a routine raise itself and takes any other raise to the user (docs/quality/gates.md, The override). ' +
+  GATES_SESSION
+
+/** Files a session may not change: each holds a gate, a number a gate counts, or the hooks themselves. A change goes through the gates session. */
 export const PROTECTED_FILES = [
   'eslint.config.mjs',
   'eslint-suppressions.json',
@@ -60,8 +76,9 @@ export function isClaudeConfig(abs) {
 export function protectedMessage(rel) {
   return (
     `${rel} is protected: it holds a gate (a lint, a size, a boundary, a number the ratchet keeps) or the hooks that run them, and a session that changes it can loosen the gate it answers to. ` +
-    `Fix the code the gate complains about instead. A change to this file goes through the user: ask them, and tell them what you want changed and why. ` +
-    `They can allow it for a session by starting Claude Code with ${OVERRIDE_VAR}=<reason> in its environment (docs/quality/gates.md, The Claude Code hooks).`
+    'Fix the code the gate complains about first. When this file itself has to change, hand the change to the gates session: send it the diff and the reason. ' +
+    'It reads the diff, commits a change that weakens nothing, and takes a change that weakens a protection to the user (docs/quality/gates.md, What reaches the user). ' +
+    GATES_SESSION
   )
 }
 
@@ -224,8 +241,7 @@ export function bashVerdict(command, env = process.env) {
             // The marker counts on the first line of the message, which the first -m holds.
             if ((a === '-m' || a === '--message') && !message) {
               message = true
-              if (!overridden && /^\s*ratchet(\([^)]*\))?:/.test(g.args[i + 1] ?? ''))
-                return "A commit that starts with `ratchet:` says a number the gates hold may rise, and that is the user's call. Ask them."
+              if (!overridden && /^\s*ratchet(\([^)]*\))?:/.test(g.args[i + 1] ?? '')) return RATCHET_MESSAGE
             }
             i++
             continue
@@ -261,7 +277,7 @@ export function bashVerdict(command, env = process.env) {
   }
   // A message passed as a heredoc (`git commit -F - <<'EOF'` or `-m "$(cat <<'EOF' …`) with the marker on its first line.
   if (!overridden && /\bgit\b[^\n]*\bcommit\b/.test(command) && /<<-?\s*['"]?\w+['"]?\s*\n\s*ratchet(\([^)]*\))?:/.test(command)) {
-    return "A commit that starts with `ratchet:` says a number the gates hold may rise, and that is the user's call. Ask them."
+    return RATCHET_MESSAGE
   }
   return null
 }

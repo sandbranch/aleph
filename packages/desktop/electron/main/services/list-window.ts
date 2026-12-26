@@ -18,6 +18,7 @@ import type { Ctx, KeptOrder } from './context.js'
 import { statement } from '../db/statements.js'
 import { libraryOrphans, libraryOrphansAmong } from './library-filing.js'
 import { childRowsIn, countChildRows, countChildRowsUpTo, type ChildRowsWindow } from './child-rows.js'
+import { blocksAhead, countsHeadings, placeHeadings } from './list-headings.js'
 import { finishRows } from './complete-rows.js'
 import { attachRowFacts } from './row-facts.js'
 import { attachViews, getBlockView, placeInView, placeWindowInView, viewExtras } from './views.js'
@@ -77,6 +78,7 @@ export function readChildrenWindow(ctx: Ctx, read: ChildrenWindowRead): ListWind
   if (kept !== null) {
     const window = fromKept(ctx, present(parentId), present(view), kept, { at: read.at, count })
     finishWindow(ctx, parentId, window.rows)
+    if (countsHeadings(view)) placeHeadings(ctx, window.rows, () => kept.blocks(groupStartOf(kept, view, window.start), window.start))
     return window
   }
   const base = onlyIds(ctx, read, library, shows)
@@ -85,7 +87,16 @@ export function readChildrenWindow(ctx: Ctx, read: ChildrenWindowRead): ListWind
   const window = ordered ? inViewOrder(ctx, present(parentId), view, base, cut) : inYourOrder(ctx, parentId, view, base, cut)
   finishWindow(ctx, parentId, window.rows)
   if (filter !== null) countShown(window.rows, filter)
-  return window
+  if (countsHeadings(view)) placeHeadings(ctx, window.rows, window.before, filter?.shownIn ?? null)
+  return { length: window.length, start: window.start, rows: window.rows, ...(window.hidden === undefined ? {} : { hidden: window.hidden }) }
+}
+
+/** A window cut here, with the blocks of the rows ahead of it, in its group, for a numbered document to count. */
+type CutWindow = ListWindow & { before: () => readonly string[] }
+
+/** Where the group of a kept order's row at `start` begins: the list's start where it groups none. */
+function groupStartOf(kept: KeptOrder, view: BlockView | null, start: number): number {
+  return view?.groupPropertyId == null ? 0 : kept.groupStart(start)
 }
 
 /** A row's count is of its rows the filter shows: its bullet says what opening it shows. */
@@ -193,7 +204,7 @@ interface Cut {
 }
 
 /** The window in your order, read by the list's index. */
-function inYourOrder(ctx: Ctx, parentId: string | null, view: BlockView | null, w: ChildRowsWindow, cut: Cut): ListWindow {
+function inYourOrder(ctx: Ctx, parentId: string | null, view: BlockView | null, w: ChildRowsWindow, cut: Cut): CutWindow {
   const { at, count } = cut
   const base: ChildRowsWindow = view?.hideDone === true ? { ...w, hideDone: true } : w
   const length = countChildRows(ctx, parentId, base)
@@ -201,8 +212,9 @@ function inYourOrder(ctx: Ctx, parentId: string | null, view: BlockView | null, 
   const span = { at, count, length }
   const { start, rows } = (place === null ? null : anchoredRows(ctx, parentId, base, span, place)) ?? jumpRows(ctx, parentId, base, span)
   placeWindowInView(ctx, view, rows, start)
-  if (view?.hideDone !== true && w.shown === undefined) return { length, start, rows }
-  return { length, start, rows, ...hiddenIn(ctx, parentId, rows, { start, length }, { hideDone: view?.hideDone === true, shown: w.shown }) }
+  const before = (): string[] => blocksAhead(ctx, parentId, base, start)
+  if (view?.hideDone !== true && w.shown === undefined) return { length, start, rows, before }
+  return { length, start, rows, before, ...hiddenIn(ctx, parentId, rows, { start, length }, { hideDone: view?.hideDone === true, shown: w.shown }) }
 }
 
 /** A window's cut and its list's length. */
@@ -304,14 +316,18 @@ function hiddenIn(
  * The window of a list a view sorts or groups: every row placed in the
  * view's order, the window cut from it.
  */
-function inViewOrder(ctx: Ctx, parentId: string, view: BlockView, w: ChildRowsWindow, { at, count }: Cut): ListWindow {
+function inViewOrder(ctx: Ctx, parentId: string, view: BlockView, w: ChildRowsWindow, { at, count }: Cut): CutWindow {
   const all = childRowsIn(ctx, parentId, w).rows
   const shown = placeInView(ctx, view, all).sort((a, b) => present(a.view).rank - present(b.view).rank)
   const id = anchorOf(at)
   const byBlock = 'around' in at && at.block === true
   const found = id === null ? -1 : shown.findIndex((row) => (byBlock ? row.block.id : row.placement.id) === id)
   const [start, end] = windowRange(at, count, shown.length, found)
-  return { length: shown.length, start, rows: shown.slice(start, end) }
+  const before = (): string[] => {
+    const group = shown[start]?.view?.group?.key
+    return shown.slice(0, start).filter((row) => row.view?.group?.key === group).map((row) => row.block.id)
+  }
+  return { length: shown.length, start, rows: shown.slice(start, end), before }
 }
 
 /** Where a window starts in a list of `length`, from the index of its anchor when it has one (`found`). */
@@ -335,12 +351,16 @@ function fromKept(ctx: Ctx, parentId: string, view: BlockView, kept: KeptOrder, 
     return row === undefined ? [] : [{ row, s }]
   })
   const extras = viewExtras(ctx, view, rows.map(({ row }) => row))
+  // A numbered list counts each group from 1 (docs/plans/numbered-rows.md).
+  let groupStart = view.numbered === true && view.groupPropertyId !== null ? kept.groupStart(start) : null
   rows.forEach(({ row, s }, i) => {
+    if (groupStart !== null && s.headed) groupStart = start + i
     row.view = {
       rank: start + i,
       group: s.group,
       sorted: view.sort !== null,
       ...(s.headed ? { headed: true as const } : {}),
+      ...(groupStart === null ? {} : { groupAt: start + i - groupStart }),
       ...extras?.(row.block.id),
     }
   })

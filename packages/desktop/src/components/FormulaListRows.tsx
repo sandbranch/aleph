@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, type ComponentType, type MutableRefObject, type ReactNode, type RefObject } from 'react'
 import { formulaShown, type FormulaListValue, type FormulaOptions, type FormulaValue } from '@aleph/shared'
-import { RowList } from '../contexts/RowsModelContext.js'
+import { ListedRows, RowList } from '../contexts/RowsModelContext.js'
 import { LIST_MORE, useFormulaList } from '../hooks/useFormulaList.js'
 import { leaveAsSpace } from '../lib/row-leave.js'
 import { RANK } from '../lib/visible-rows.js'
@@ -44,6 +44,9 @@ interface FormulaListRowsProps {
   Row: ComponentType<OutlineItemProps>
 }
 
+/** Before each item's key in the arrows' order: a formula listing its own typed rows holds each twice under it (#1708). */
+const ITEM = 'item:'
+
 function noop(): void {
   /* a value's dot takes no press */
 }
@@ -55,7 +58,7 @@ export function FormulaListRows({ item, parentBlockId, ancestorIds, tagContext, 
   const options = useFormulaOptions()
   const name = formulaNameOf(item.block.content, options)
   const moreKey = `stop:more-items:${id}`
-  const keys = [...rows.map((row) => row.placement.id), ...(more > 0 ? [moreKey] : [])]
+  const keys = [...rows.map((row) => ITEM + row.placement.id), ...(more > 0 ? [moreKey] : [])]
   const under = [...ancestorIds, id]
   const drawn = rows.length + values.length > 0
   return (
@@ -66,28 +69,30 @@ export function FormulaListRows({ item, parentBlockId, ancestorIds, tagContext, 
       aria-label={name === null ? 'Items of this formula' : `Items of ${name}`}
     >
       <RowList rank={[RANK.formulaList]} keys={keys} />
-      {rows.map((row, index) => (
-        <LeavesAsSpace key={row.block.id} blockId={row.block.id} region={region} leaving={leaving}>
-          <Row
-            item={row}
-            // An item is the node, listed by the formula: its place in the tree is elsewhere.
-            decorationOverrides={SEARCH_RESULT}
-            parentBlockId={id}
-            parentKind={item.block.kind}
-            tagContext={tagContext}
-            parentPlacementId={item.placement?.id}
-            grandparentBlockId={parentBlockId}
-            siblings={rows}
-            selfIndex={index}
-            ancestorIds={under}
-            onHoist={onHoist}
-            // A node already up the chain opens a level at a time, as a child that is its own ancestor does.
-            collapseKey={under.includes(row.block.id) ? `cycle:${row.placement.id}` : undefined}
-            // The same placement stands in the tree too: no morph between the two.
-            disableMorph
-          />
-        </LeavesAsSpace>
-      ))}
+      <ListedRows prefix={ITEM}>
+        {rows.map((row, index) => (
+          <LeavesAsSpace key={row.block.id} blockId={row.block.id} region={region} leaving={leaving}>
+            <Row
+              item={row}
+              // An item is the node, listed by the formula: its place in the tree is elsewhere.
+              decorationOverrides={SEARCH_RESULT}
+              parentBlockId={id}
+              parentKind={item.block.kind}
+              tagContext={tagContext}
+              parentPlacementId={item.placement?.id}
+              grandparentBlockId={parentBlockId}
+              siblings={rows}
+              selfIndex={index}
+              ancestorIds={under}
+              onHoist={onHoist}
+              // A node already up the chain opens a level at a time, as a child that is its own ancestor does.
+              collapseKey={under.includes(row.block.id) ? `cycle:${row.placement.id}` : undefined}
+              // The same placement stands in the tree too: no morph between the two.
+              disableMorph
+            />
+          </LeavesAsSpace>
+        ))}
+      </ListedRows>
       {values.map((value, index) => (
         // A plain value has no identity but its place in the list.
         <FormulaValueRow key={index} value={value} options={options} />

@@ -5,7 +5,10 @@
 // scan that fails runs again in the job, and failed twice names none of the
 // version's changes (EA15b part 12, E87). The job reads its texts in calls
 // of git of a bounded size, a larger text alone, and reads the same at any
-// bound; on demand (ALEPH_PERF=1), a version of a 120 MB file.
+// bound. So does a commit that holds the process, a removed file's old text
+// among them, and no scan that fails drops its version
+// (macedotavares/aleph-backlog#1322). On demand (ALEPH_PERF=1), a version of
+// a 120 MB file.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -127,6 +130,71 @@ describe('a large version', () => {
       expect(await run(join(root, 'fails'), 'fails')).toEqual({ asked: 2, blocks: undefined })
       expect(errors.mock.calls.filter(call => String(call[0]).includes('the scan of a large version failed'))).toHaveLength(2)
       expect(await run(join(root, 'sync'), 'sync')).toEqual({ asked: 0, blocks: 4002 })
+    } finally {
+      errors.mockRestore()
+    }
+  }, 60_000)
+})
+
+describe('a version whose texts git cannot answer in one call (#1322)', () => {
+  /** The first version of `before`, then `changes` as another, git's answer capped at `cap` bytes for the second. */
+  const second = async (dir: string, before: string, changes: Map<string, string | null>, cap: number | null, scan?: HistoryOptions['scan']) => {
+    mkdirSync(dir, { recursive: true })
+    const h = present(WorkspaceHistory.open({ gitPath: GIT, dir, build: 'b1', now: () => clock, ...(scan === undefined ? {} : { scan }) }))
+    h.recordSync(files(before), 'aleph')
+    clock += 60_000
+    if (cap !== null) process.env['ALEPH_GIT_MAX_OUTPUT'] = String(cap)
+    try {
+      if (scan === undefined) h.recordSync(changes, 'aleph')
+      else {
+        h.record(changes, 'aleph')
+        await h.settled()
+      }
+    } finally {
+      delete process.env['ALEPH_GIT_MAX_OUTPUT']
+    }
+    h.close()
+    const git = createGit(GIT, join(dir, HISTORY_REPO))
+    return {
+      versions: Number(git.runSync(['rev-list', '--count', 'main'])),
+      paths: git.runSync(['ls-tree', '-r', '--name-only', 'main']).trim().split('\n'),
+      names: /^Blocks: (.*)$/m.exec(body(dir))?.[1]?.split(' ').sort(),
+    }
+  }
+  const MONTHS = ['library/2026-01.org', 'library/2026-02.org']
+  const removed = () => new Map<string, string | null>(MONTHS.map(path => [path, null]))
+
+  it('large files removed have their old texts read in bounded calls, by the commit and by the job', async () => {
+    const whole = await second(join(root, 'whole'), text('Phase 1'), removed(), null)
+    expect(present(whole.names).length).toBeGreaterThanOrEqual(8000)
+    // Above each month's text, below the two together.
+    expect(await second(join(root, 'here'), text('Phase 1'), removed(), 1024 * 1024)).toEqual(whole)
+    let asked = 0
+    const dir = join(root, 'job')
+    const scan = async (list: ScanFile[]) => {
+      asked++
+      return runVersionScan({ kind: 'scan', gitPath: GIT, repo: join(dir, HISTORY_REPO), files: list })
+    }
+    expect(await second(dir, text('Phase 1'), removed(), 1024 * 1024, scan)).toEqual(whole)
+    expect(asked).toBe(1)
+    expect(whole.paths).not.toContain(MONTHS[0])
+  }, 60_000)
+
+  it('a scan that fails leaves the version, naming none of its changes', async () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const said = () => errors.mock.calls.map(call => String(call[0]))
+    try {
+      // The commit's own scan of a large version: the cap sits under one month's text.
+      const large = await second(join(root, 'large'), text('Phase 1'), files(text('Phase 1 — Local')), 64 * 1024)
+      expect(large.versions).toBe(2)
+      expect(large.names).toBeUndefined()
+      expect(said()).toEqual(['[history] the scan of a large version failed; the version names none of its changes:'])
+      errors.mockClear()
+      // And a small version's, whose month was large before it.
+      const small = await second(join(root, 'small'), text('Phase 1'), new Map([['library/2026-01.org', '#+title: nothing left\n']]), 64 * 1024)
+      expect(small.versions).toBe(2)
+      expect(small.names).toBeUndefined()
+      expect(said()).toEqual(['[history] the scan of a large version failed; the version names none of its changes:'])
     } finally {
       errors.mockRestore()
     }

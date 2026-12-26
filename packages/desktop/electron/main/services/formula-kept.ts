@@ -24,10 +24,9 @@
 // names placed by a binary search, and past 2,000 of them read whole, on the
 // search thread past 5,000 rows), the readers of all of that marked stale,
 // the stale set closed over the reverse maps, and each stale formula
-// evaluated once. A formula met again while it is being evaluated is a
-// cycle: each formula on the way shows `#REF!`, and so does every formula
-// reading one. `take` gives the formulas whose values changed, which the
-// change set names.
+// evaluated once. Each formula of a cycle shows `#REF!`, in any order they are
+// evaluated (`formula-cycles.ts`), and so does every formula reading one.
+// `take` gives the formulas whose values changed, which the change set names.
 //
 // The first build after an open runs as tasks, yielding every 8 ms; each formula is pending until its value lands, and the
 // windows hear the global `formulas` at its end, or after a rebuild only what differs (`formula-rebuild.ts`).
@@ -59,6 +58,7 @@ import { numbersFromIndex, settingsFromIndex } from '../workspace-settings.js'
 import { builtInColumn, builtInsMoved, type BuiltInHost } from './formula-built-ins.js'
 import { CELL_FORMULA, type Cell } from './formula-cells.js'
 import { CELL_STALE, rowHash, type ColumnCell, type FieldColumn, type KeptList, type RowHash } from './formula-columns.js'
+import { Cycles } from './formula-cycles.js'
 import { readCells, readFormulas, readFormulasAmong, readRowBlock, type FormulaRead } from './formula-world.js'
 import { CYCLE, EMPTY, Evaluating, Previewing, type KeeperReads, type Transient } from './formula-evaluating.js'
 import { KeptFields, sameValue, todayIn, type DefState, type FieldChanges, type FieldWorld, type KeptF, type Reads } from './formula-fields.js'
@@ -73,6 +73,7 @@ import { ColumnView, sameEverywhere } from './formula-column-view.js'
 import { Readers } from './formula-readers.js'
 import { KeptAncestors } from './formula-ancestors.js'
 import { readAcross, snapshotFormula } from './formula-snapshot-reads.js'
+import { SLICE_MS, Slice, type Fits } from './formula-slices.js'
 import { WriteHold } from './write-hold.js'
 import type { Ctx, FieldsAcross } from './context.js'
 
@@ -82,8 +83,6 @@ const WHOLE_LIST = 500
 const MOVED_ROWS = 2_000
 /** A whole read past this length goes to the search thread, where there is one. */
 const THREAD_LIST = 5_000
-/** The first build yields to the event loop between formulas once a slice has run this long, ms. */
-const SLICE_MS = 8
 
 /** What a change set names that the keeper reads; `formulaRows` and `formulaDefs` the drain's own (FX4 2.12: the properties). */
 export type FormulaChanges = Pick<ChangeSet, 'results' | 'all'> & FieldChanges & { formulaRows?: readonly string[] }
@@ -116,11 +115,10 @@ export class FormulaKeeper implements KeeperReads {
   private readonly direct = new Map<string, Cell | null>()
   /** The cells of the formulas in sentences (FX5, `formula-inline.ts`). */
   private readonly inline = new KeptInline({ keeper: this, direct: this.direct, byValue: this.byValue, opened: () => this.opened })
-  /** The formulas being evaluated, innermost last, and those found in a cycle among them. */
-  private readonly stack: string[] = []
-  private readonly inCycle = new Set<string>()
+  /** The formulas being evaluated, and those found in a cycle among them. */
+  private readonly cycles = new Cycles()
   /** What is kept of a list result, its items for a formula that links it, and a window's pages (FX6, `formula-list-results.ts`). */
-  private readonly results = new ListResults(this, this.formulas, this.stack, this.inCycle, { direct: this.direct, byValue: this.byValue })
+  private readonly results = new ListResults(this, this.formulas, this.cycles, { direct: this.direct, byValue: this.byValue })
   private options: FormulaOptions = FILE_FORMULA_OPTIONS
   private todayIs = ''
   private zone: string | null = null
@@ -545,8 +543,9 @@ export class FormulaKeeper implements KeeperReads {
   resultFor(ctx: Ctx, id: string, world: { pending: boolean }): FormulaResult {
     const f = this.entry(id)
     if (f === undefined) return EMPTY
-    if (this.stack.includes(id)) return this.cycleThrough(id)
+    if (this.cycles.has(id)) return this.cycleThrough(id)
     if (f.stale) this.evaluate(ctx, f)
+    this.cycles.join(id)
     if (f.value === null) {
       world.pending = true
       return EMPTY
@@ -562,9 +561,9 @@ export class FormulaKeeper implements KeeperReads {
     return this.opened ? this.results.readItems({ ctx, options: this.options, today: this.todayIs }, id, from, count) : { pending: true }
   }
 
-  /** A cycle through `id`, on the stack: each formula from it on shows `#REF!`. */
+  /** A cycle through `id`, being evaluated: each formula from it on shows `#REF!`. */
   private cycleThrough(id: string): FormulaValue {
-    for (let i = this.stack.indexOf(id); i < this.stack.length; i++) this.inCycle.add(this.stack[i] ?? '')
+    this.cycles.meet(id)
     return CYCLE
   }
 
@@ -653,8 +652,9 @@ export class FormulaKeeper implements KeeperReads {
     if (column.computed) {
       const key = columnKey(list.node, def)
       world.values.add(key)
-      if (column.kinds[i] === CELL_STALE && this.stack.includes(key)) return this.cycleThrough(key)
+      if (column.kinds[i] === CELL_STALE && this.cycles.has(key)) return this.cycleThrough(key)
       this.workOut(ctx, list, column, d)
+      this.cycles.join(key)
     } else this.columns.refresh(ctx.db, list, column, d.setBy, this.storedReads(ctx))
     const got = column.out ? null : world.columnRow(list, column, i)
     if (got !== null) return got
@@ -672,8 +672,9 @@ export class FormulaKeeper implements KeeperReads {
     if (column.computed) {
       const key = columnKey(list.node, def)
       world.values.add(key)
-      if (!this.stack.includes(key)) this.workOut(ctx, list, column, d)
+      if (!this.cycles.has(key)) this.workOut(ctx, list, column, d)
       else if (column.stale > 0) cycle = this.cycleThrough(key) === CYCLE
+      this.cycles.join(key)
     } else this.columns.refresh(ctx.db, list, column, d.setBy, this.storedReads(ctx))
     // Rows still out: the formula is pending, and its value is let go, so none is made a row.
     if (!cycle && (column.out || column.stale > 0)) {
@@ -730,7 +731,7 @@ export class FormulaKeeper implements KeeperReads {
     }
     if (column.out || column.stale === 0) return
     if (column.stale > this.limits.whole && !list.now) this.workLater(ctx, list, column, d)
-    else this.workRows(ctx, { list, column, d }, column.staleRows())
+    else this.workRows(ctx, { list, column, d }, column.staleRows(), [])
   }
 
   /**
@@ -739,19 +740,18 @@ export class FormulaKeeper implements KeeperReads {
    * on the column go on the stack beneath it, as they stand there when it is
    * worked out in one go: a row reading one of them is a cycle too.
    */
-  private workRows(ctx: Ctx, at: { list: KeptList; column: FieldColumn; d: DefState }, rows: readonly number[], waiting: readonly string[] = []): void {
+  private workRows(ctx: Ctx, at: { list: KeptList; column: FieldColumn; d: DefState }, rows: readonly number[], waiting: readonly string[], fits?: Fits): void {
     const { list, column, d } = at
     const key = columnKey(list.node, column.def)
-    this.stack.push(...waiting, key)
+    this.cycles.push(key, waiting)
+    let cycle: boolean
     let reads: BuiltReads
     try {
-      reads = this.columns.build({ keeper: this, ctx, today: this.todayIs, options: this.options, hash: this.hash }, list, column, d.column, rows)
+      reads = this.columns.build({ keeper: this, ctx, today: this.todayIs, options: this.options, hash: this.hash, fits }, list, column, d.column, rows)
     } finally {
-      this.stack.length -= waiting.length + 1
-      // Those waiting are not being worked out: a cycle found through them is the column's.
-      for (const id of waiting) this.inCycle.delete(id)
+      cycle = this.cycles.pop(waiting.length)
     }
-    if (this.inCycle.delete(key)) this.columns.cycle(column, rows)
+    if (cycle) this.columns.cycle(column, rows)
     const f = this.columns.entryOf(key)
     if (f.reads === reads.union) this.index(f.id, reads.added, true)
     else this.setReads(f, reads.union)
@@ -765,22 +765,22 @@ export class FormulaKeeper implements KeeperReads {
     let worked = false
     const done = new Promise<void>((resolve) => {
       const slice = () => {
+        const time = new Slice()
         if (generation !== this.generation || !ctx.db.open || this.kept.all.get(list.node) !== list || list.columns.get(column.def) !== column) {
           resolve()
           return
         }
-        const start = performance.now()
         column.out = false
         let stuck = false
         const waiting = this.waitingOn(key)
-        while (column.stale > 0 && !stuck && performance.now() - start <= SLICE_MS) {
+        while (column.stale > 0 && !stuck && !time.over) {
           const before = column.stale
-          this.workRows(ctx, { list, column, d }, column.staleRows(64), waiting)
+          this.workRows(ctx, { list, column, d }, column.staleRows(64), waiting, () => time.fits())
           worked ||= column.stale < before
           // Rows whose reads are out stay stale: they are worked out again when those land.
           stuck = column.stale === before
         }
-        if (column.stale > 0 && !stuck) {
+        if (column.stale > 0 && (!stuck || time.over)) {
           column.out = true
           setImmediate(slice)
           return
@@ -829,8 +829,7 @@ export class FormulaKeeper implements KeeperReads {
     this.fields.reset()
     this.columns.reset()
     this.inline.reset()
-    this.inCycle.clear()
-    this.stack.length = 0
+    this.cycles.clear()
   }
 
   private register(id: string, content: string, placed: boolean): void {
@@ -890,7 +889,7 @@ export class FormulaKeeper implements KeeperReads {
       this.columnStale(f)
       return
     }
-    this.stack.push(f.id)
+    this.cycles.push(f.id)
     const world = new Evaluating(this, ctx, this.fields.selfOf(ctx.db, f), this.todayIs)
     world.slots = this.fields.slotsOf(ctx.db, f, this.options.decimalMark)
     world.ownRows = world.slots !== null
@@ -898,6 +897,7 @@ export class FormulaKeeper implements KeeperReads {
     let value: FormulaResult = FORMULA_ERRORS.parse
     let clock = false
     let values: Iterable<string> = []
+    let cycle: boolean
     try {
       const gate = this.fields.gate(ctx.db, f, world)
       if (gate !== undefined) value = gate
@@ -908,10 +908,9 @@ export class FormulaKeeper implements KeeperReads {
         values = ran.reads.values
       }
     } finally {
-      this.stack.pop()
+      cycle = this.cycles.pop()
     }
-    if (this.inCycle.delete(f.id)) value = CYCLE
-    f.value = world.pending ? null : value
+    f.value = world.pending ? null : cycle ? CYCLE : value
     f.stale = false
     this.setReads(f, world.readsOf(values, clock))
   }

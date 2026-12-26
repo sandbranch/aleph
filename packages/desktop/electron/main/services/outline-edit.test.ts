@@ -102,7 +102,7 @@ import { isCalendarBlock } from './calendar-blocks.js'
 import { isSchemaBlock } from './schema-blocks.js'
 import { canonicalizeContentLinks } from './canonical.js'
 import { drifted } from '../../../test-support/walk-drift.js'
-import { DATED, copied, pastedNodes } from '../../../test-support/walk-copies.js'
+import { DATED, copied, copiedValueLists, pastedNodes } from '../../../test-support/walk-copies.js'
 
 let dir: string
 let db: Database
@@ -495,13 +495,12 @@ const FILLED_AT_LEAST = 1
 describe('a gesture made at the key', () => {
   it('lands in the window as the main process holds it, over the random walk', async () => {
     const ctx = ctxOf()
-    // 0x9ab4 since 2026-12-01, when an empty row's delete went for good
-    // (docs/plans/empty-rows-skip-the-trash.md) and 0x9ab3 fell short of a
-    // link-alone count; 0x9ab3 since 2026-11-20 (P4, `towardTags`); 0x9aa6
-    // to 0x9ab2 fell short of the fills or the view-ordered moves once a link
-    // alone landed at the key (`towardLink`); 900 steps and `towardUnwrap`
-    // since 2026-11-19 (docs/plans/exact-clones.md, revised).
-    const random = seeded(0x9ab4)
+    // 0x9ab5 since 2026-12-24, when the walk's steps picked values that live in their field alone (#1930) and 0x9ab4
+    // fell short of the view-ordered moves and the fills; 0x9ab4 since 2026-12-01, when an empty row's delete went for
+    // good (docs/plans/empty-rows-skip-the-trash.md) and 0x9ab3 fell short of a link-alone count; 0x9ab3 since
+    // 2026-11-20 (P4, `towardTags`); 0x9aa6 to 0x9ab2 fell short of the fills or the view-ordered moves once a link
+    // alone landed at the key (`towardLink`); 900 steps and `towardUnwrap` since 2026-11-19 (docs/plans/exact-clones.md, revised).
+    const random = seeded(0x9ab5)
     // Per-tag field settings and formula rows (FX2) change nothing a gesture reads: left out, the walk keeps its tuned path.
     const { ops, at, pick } = walkOps(ctx, random, { tagSettings: false, formulas: false, restores: false })
     // A row a gesture puts under a new parent fills its status from the row
@@ -1214,7 +1213,8 @@ describe('a gesture made at the key', () => {
         db.prepare('SELECT v.ref_block_id FROM block_properties bp JOIN block_property_values v ON v.property_id = bp.id WHERE bp.block_id = ? AND v.ref_block_id IS NOT NULL').pluck().all(id) as string[],
       )
       const leave = new Set([...elsewhere(edit, before, new Set()), ...linked, ...held])
-      const diff = differences(window, everyList(ctx), leave, touchedBy(edit), readLater(edit, before, leave))
+      // A value copied whole has rows the window reads once it is opened (`copiedValueLists`).
+      const diff = differences(window, everyList(ctx), leave, touchedBy(edit), new Set([...readLater(edit, before, leave), ...copiedValueLists(db, held, before)]))
       expect(diff, `step ${step}: ${JSON.stringify(edit)}`).toEqual([])
       expect(tiesMadeBy(edit), `step ${step}`).toEqual([])
     }

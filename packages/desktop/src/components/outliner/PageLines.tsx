@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect } from 'react'
 import { isRestingView, NO_VIEW } from '@aleph/shared'
 import { useBlockViewSettings } from '../../hooks/useBlockViewSettings.js'
+import { useWritingMode } from '../../contexts/WritingModeContext.js'
 import { usePageViewOptions } from '../../contexts/PageViewOptions.js'
 import { useHoldReveal } from '../../contexts/RevealGate.js'
 import { CollapsibleBody } from '../CollapsibleBody.js'
@@ -44,10 +45,12 @@ export function MadeInLine({ blockId }: { blockId: string }) {
  */
 export function SectionTitle({ title, blockId }: { title: string; blockId: string }) {
   const { block } = useBlock(blockId)
+  // Writing mode leaves the button out, as on a node's title (docs/plans/writing-mode.md).
+  const writing = useWritingMode().on
   return (
     <div className="section-title-wrapper">
       <div className="section-title">{title}</div>
-      <PageViewButton blockId={blockId} view={block?.view} />
+      {!writing && <PageViewButton blockId={blockId} view={block?.view} />}
     </div>
   )
 }

@@ -10,14 +10,14 @@
 // on them — so none of them were touched.
 
 import { rawAll, pluckGet } from './sql-rows.js'
-import type { Block, ContentKind, Placement, BlockWithPlacement, ValueHolder } from '@aleph/shared'
+import { present, type Block, type ContentKind, type Placement, type BlockWithPlacement, type ValueHolder } from '@aleph/shared'
 import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID } from '@aleph/org'
 import type { Ctx } from './context.js'
 import { resolveCanonicalTarget } from './canonical.js'
 import { batchCountBlockMentions, batchUnlistedPlacements } from './complete-rows.js'
 import { pathParentId, buildAncestorPaths } from './ancestor-paths.js'
 import { liveAmong } from './library-filing.js'
-import { fieldCountSql } from './node-places.js'
+import { fieldCountSql, firstLiveFieldHolder } from './node-places.js'
 
 /**
  * The row shape every mention / global-search hit is built from. Kept as one
@@ -249,7 +249,7 @@ export function decorateSearchItems(ctx: Ctx, items: BlockWithPlacement[]): Bloc
 /**
  * Where each field value among `valueIds` is held: its node's path, the node
  * last, and the field's name, the definition's title. A value held twice
- * names its first holder.
+ * names its home, the holder its path runs through (`firstLiveFieldHolder`).
  */
 function valueHolders(ctx: Ctx, valueIds: string[]): Map<string, ValueHolder> {
   const out = new Map<string, ValueHolder>()
@@ -266,10 +266,18 @@ function valueHolders(ctx: Ctx, valueIds: string[]): Map<string, ValueHolder> {
       ORDER BY v.created_at ASC, v.position ASC`,
     ...valueIds,
   )
-  const first = new Map<string, { holder: string; content: string; field: string }>()
+  const held = new Map<string, Array<{ holder: string; content: string; field: string }>>()
   for (const row of rows) {
     const value = row[0] as string
-    if (!first.has(value)) first.set(value, { holder: row[1] as string, content: row[2] as string, field: row[3] as string })
+    const holder = { holder: row[1] as string, content: row[2] as string, field: row[3] as string }
+    const list = held.get(value)
+    if (list === undefined) held.set(value, [holder])
+    else list.push(holder)
+  }
+  const first = new Map<string, { holder: string; content: string; field: string }>()
+  for (const [value, list] of held) {
+    const home = new Set(list.map((h) => h.holder)).size > 1 ? firstLiveFieldHolder(ctx.db, value) : null
+    first.set(value, list.find((h) => h.holder === home) ?? present(list[0]))
   }
   const holderParents = [...first.values()].map(({ holder }) => {
     const parent = pluckGet<string>(

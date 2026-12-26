@@ -8,7 +8,7 @@
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
-import { graphCamera, graphNode, waitForGraph, waitForSettled, worldPositions } from './graph.js'
+import { graphCamera, graphNode, graphScene, waitForGraph, waitForSettled, worldPositions } from './graph.js'
 import { fileHolding, gotoSection, launchWith } from './workspace.js'
 import { present } from '@aleph/shared'
 import { drawer } from '../test-support/org-headings.js'
@@ -232,6 +232,28 @@ async function dragNode(page: Page, nodeId: string): Promise<void> {
   await page.mouse.up()
 }
 
+/**
+ * Drags a node as far as `dragNode`, away from the graph's middle: on a ring
+ * the drop lands where no node lies, whatever the layout's spread. A drop
+ * on another node loosens that one too, and saves it as placed by hand
+ * (lib/graph-drop.ts); on the wider ring of #2066 the drag to the right
+ * landed on a neighbour.
+ */
+async function dragNodeOutward(page: Page, nodeId: string): Promise<void> {
+  const nodes = (await graphScene(page)).nodes
+  const mx = nodes.reduce((sum, n) => sum + n.sx, 0) / nodes.length
+  const my = nodes.reduce((sum, n) => sum + n.sy, 0) / nodes.length
+  const { sx: x, sy: y } = await graphNode(page, nodeId)
+  const away = Math.hypot(x - mx, y - my) || 1
+  const ux = (x - mx) / away
+  const uy = (y - my) / away
+  const step = Math.hypot(20, 6)
+  await page.mouse.move(x, y)
+  await page.mouse.down()
+  for (let i = 1; i <= 8; i++) await page.mouse.move(x + i * step * ux, y + i * step * uy)
+  await page.mouse.up()
+}
+
 /** Drags a node, and answers the place the folder carries for it once the drop has settled. */
 async function dragAndSave(page: Page, dir: string, nodeId: string): Promise<[number, number]> {
   await page.waitForTimeout(2500) // the layout settles, and saves
@@ -323,10 +345,12 @@ test('a drop saves its dragged node and what lies under it, leaves a neighbourâ€
       a === undefined || b === undefined ? Infinity : Math.hypot(a[0] - b[0], a[1] - b[1])
     await gotoSection(page, 'Graph')
     await waitForGraph(page)
-    await page.waitForTimeout(2500) // the first layout settles, and its files are written
+    // The first layout settles, its finish gliding for about half a second, and its files are written.
+    await waitForSettled(page)
+    await expect.poll(() => [1, 2, 3, 4, 5, 6].every(n => savedPlaces(ws.dir).has(id(n))), { timeout: 10_000 }).toBe(true)
     const before = await worldPositions(page)
     const filedBefore = savedPlaces(ws.dir)
-    await dragNode(page, id(1))
+    await dragNodeOutward(page, id(1))
     await expect.poll(() => apart(savedPlaces(ws.dir).get(id(1)), filedBefore.get(id(1))), { timeout: 10_000 }).toBeGreaterThan(60)
     await page.waitForTimeout(2500) // the drop's neighbourhood settles, and saves
     const after = await worldPositions(page)

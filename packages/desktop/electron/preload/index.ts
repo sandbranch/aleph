@@ -218,8 +218,8 @@ const api = {
     return () => ipcRenderer.removeListener('aleph:writing-mode', listener)
   },
 
-  /** Tell the main process whether this window is in writing mode, for the menu's tick. */
-  writingModeState: (on: boolean): void => { ipcRenderer.send('aleph:writing-mode-state', on) },
+  /** Tell the main process whether this window is in writing mode, and whether its page takes it: the menu's tick and grey. */
+  writingModeState: (on: boolean, takes: boolean): void => { ipcRenderer.send('aleph:writing-mode-state', on, takes) },
 
   /** Show or hide the window's three buttons (the Mac's): writing mode hides them until the pointer reaches the top edge. */
   windowButtons: (visible: boolean): void => { ipcRenderer.send('aleph:window-buttons', visible) },
@@ -324,7 +324,7 @@ const api = {
   getPlaces: (): Promise<unknown> => ipcRenderer.invoke('aleph:get_places'),
   setPlaces: (patch: unknown): Promise<unknown> => ipcRenderer.invoke('aleph:set_places', patch),
   placeReading: (reading: unknown): Promise<void> => ipcRenderer.invoke('aleph:place_reading', reading),
-  namePlaceHere: (name: string): Promise<string> => ipcRenderer.invoke('aleph:name_place_here', name),
+  namePlaceHere: (name: string, choice?: unknown): Promise<unknown> => ipcRenderer.invoke('aleph:name_place_here', name, choice),
   openLocationSettings: (): Promise<boolean> => ipcRenderer.invoke('aleph:open_location_settings'),
   /** The Map (docs/plans/map-section.md): this Mac's switch for the web's detail, and what it keeps. */
   getMapSettings: (): Promise<unknown> => ipcRenderer.invoke('aleph:get_map_settings'),

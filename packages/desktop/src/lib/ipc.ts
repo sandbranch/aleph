@@ -609,11 +609,6 @@ export async function placeReading(reading: { lat: number; lon: number; accuracy
   if (typeof bridgeOrNone()?.placeReading === 'function') await window.aleph.placeReading(reading)
 }
 
-/** A place named where you stand (Home, Work). */
-export function namePlaceHere(name: string): Promise<string> {
-  return window.aleph.namePlaceHere(name)
-}
-
 /** Open the system's pane that lets Aleph read where the computer is; false where there is none. */
 export function openLocationSettings(): Promise<boolean> {
   return window.aleph.openLocationSettings()
@@ -627,14 +622,6 @@ export function getMadeIn(id: string): Promise<Array<{ id: string; name: string 
 /** Each place asked and the places above it, finest first, by the place's id. */
 export function getPlaceChains(ids: readonly string[]): Promise<Record<string, Array<{ id: string; name: string }>>> {
   return invoke<Record<string, Array<{ id: string; name: string }>>>('get_place_chains', { ids })
-}
-
-export function getNamedPlaces(): Promise<Array<{ id: string; name: string; radius: number; quiet: boolean }>> {
-  return invoke<Array<{ id: string; name: string; radius: number; quiet: boolean }>>('get_named_places', {})
-}
-
-export function setPlaceQuiet(id: string, quiet: boolean): Promise<void> {
-  return invoke<undefined>('set_place_quiet', { id, quiet })
 }
 
 /** Keep page's size before you commit (docs/plans/keep-page.md). */
@@ -1479,7 +1466,7 @@ export async function getMissingRequiredProps(
 }
 
 export const getBlockProperties = (blockId: string) => invoke<BlockProperty[]>('get_block_properties', { blockId })
-/** A field given to a node by hand, before its first value (Add field…, docs/plans/ad-hoc-keys.md). */
+/** A field given to a node by hand, before its first value (Add property…, docs/plans/ad-hoc-keys.md). */
 export const getEmptyField = (blockId: string, propertyId: string) => invoke<BlockProperty | null>('get_empty_field', { blockId, propertyId })
 
 export async function addPropertyValue(
@@ -1512,9 +1499,10 @@ export async function rebindPropertyValueRef(
 }
 
 /**
- * Remove a value. With `trashNode` (the user's removal), the node it named
- * goes to the Trash with it when it lived only in the field and held
- * something; the answer names it.
+ * Remove a value, answered with the value as it stood (none when it was gone
+ * already). With `trashNode` (the user's removal), the node it named goes to
+ * the Trash with it when it lived only in the field and held something;
+ * without it, only when it held rows. The answer names it.
  */
 export async function removePropertyValue(valueId: string, trashNode = false): Promise<RemovedValue> {
   return invoke<RemovedValue>('remove_property_value', { valueId, trashNode })
@@ -1617,7 +1605,7 @@ export async function searchFieldCandidates(tag: string, query: string): Promise
   return invoke<FieldCandidates>('search_field_candidates', { tag, query })
 }
 
-/** `+ Add field` / `+ Add template content`: an empty row in the container. */
+/** `+ Add property` / `+ Add template content`: an empty row in the container. */
 export async function addTagSlotRow(tagBlockId: string, kind: TagContainerKind): Promise<AddedTagSlotRow> {
   return invoke<AddedTagSlotRow>('add_tag_slot_row', { tagBlockId, kind })
 }

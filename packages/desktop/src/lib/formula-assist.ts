@@ -78,6 +78,9 @@ import { formulaAtQuery, type FormulaAtQuery } from './trigger-query.js'
 /** How long typing rests before the nodes are asked for, and a highlight before its sum is: as `useSearchBlocks` waits. */
 export const FORMULA_ASSIST_PAUSE_MS = 150
 
+/** The keys that act on a row of the list: they are asked of the list for the word under the caret as it now stands. */
+const ROW_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Enter', 'Tab', ']'])
+
 const ZWSP = '​'
 
 /** Whose properties a field's brackets read. */
@@ -262,6 +265,7 @@ export class FormulaAssist {
    */
   key(key: string, shift: boolean): boolean {
     this.releaseBracket(false)
+    if (this.snapshot.picker !== null && ROW_KEYS.has(key)) this.followCaret()
     const picker = this.snapshot.picker
     if (picker === null) return false
     if (key === 'ArrowDown' || key === 'ArrowUp') {
@@ -282,6 +286,21 @@ export class FormulaAssist {
       return exact >= 0 && this.pick(exact)
     }
     return false
+  }
+
+  /**
+   * Read the caret before a key acts on the list: `selectionchange` is a task
+   * of its own, so a key pressed right after an arrow can arrive first
+   * (backlog #1995). A caret gone from the editor's text has no word to list.
+   */
+  private followCaret(): void {
+    const at = window.getSelection()?.anchorNode
+    if (at != null && this.el.contains(at)) {
+      this.read(false)
+      return
+    }
+    this.setOpen(null)
+    this.publish({})
   }
 
   /**

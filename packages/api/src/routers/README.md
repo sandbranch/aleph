@@ -1,5 +1,5 @@
 # routers/
 
-Purpose: The tRPC routers: they route requests to service functions and hold no business logic.
-Exports: `appRouter`, `blocksRouter`.
-Must not import: none.
+Purpose: The handlers of the instance's routes, one file for each group: each calls a service and shapes its answer, and holds no business logic.
+Exports: `makeHandlers`, `Handlers`, `Services`, `RouteRequest`, `metaHandlers`, `handleHandlers`, `blockHandlers`, `peopleHandlers`.
+Must not import: `packages/api/src/db`.

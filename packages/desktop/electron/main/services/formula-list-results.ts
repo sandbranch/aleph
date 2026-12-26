@@ -39,6 +39,7 @@ import type { Ctx } from './context.js'
 import type { Cell } from './formula-cells.js'
 import { ownRowsOf } from './formula-column-view.js'
 import type { KeptList } from './formula-columns.js'
+import type { Cycles } from './formula-cycles.js'
 import { Evaluating, type KeeperReads } from './formula-evaluating.js'
 import type { KeptF } from './formula-fields.js'
 import type { Readers } from './formula-readers.js'
@@ -158,12 +159,11 @@ export interface PageRead {
 
 /** The list results of the keeper's formulas: what is kept of one, its items for a formula that links it, and a window's pages. */
 export class ListResults {
-  /** `stack` and `inCycle`: the keeper's formulas being worked out, innermost last, and those found in a cycle among them. */
+  /** `cycles`: the keeper's formulas being worked out, and those found in a cycle among them. */
   constructor(
     private readonly keeper: KeeperReads,
     private readonly formulas: ReadonlyMap<string, KeptF>,
-    private readonly stack: string[],
-    private readonly inCycle: Set<string>,
+    private readonly cycles: Cycles,
     private readonly cells: ReadCells,
   ) {}
 
@@ -193,7 +193,7 @@ export class ListResults {
   itemsFor(ctx: Ctx, id: string, asker: Evaluating, options: FormulaOptions): FormulaList | null {
     const f = this.formulas.get(id)
     if (f === undefined || f.parsed === null) return null
-    if (this.stack.includes(id)) {
+    if (this.cycles.has(id)) {
       // Met again on its own way: the keeper marks the cycle from it on.
       this.keeper.resultFor(ctx, id, asker)
       return null
@@ -237,13 +237,14 @@ export class ListResults {
 
   /** The formula `id` worked out again in `world`, on the keeper's stack: its list; null for one value, and for a cycle through it. */
   private worked(id: string, parsed: ParsedFormula, world: Evaluating, options: FormulaOptions): FormulaList | null {
-    this.stack.push(id)
+    this.cycles.push(id)
     let list: FormulaList | null
+    let cycle: boolean
     try {
       list = evaluateFormula(parsed, world, options).list
     } finally {
-      this.stack.pop()
+      cycle = this.cycles.pop()
     }
-    return this.inCycle.delete(id) ? null : list
+    return cycle ? null : list
   }
 }

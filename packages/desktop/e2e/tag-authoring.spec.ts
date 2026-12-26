@@ -35,7 +35,7 @@ function orgText(dir: string): string {
 }
 
 test.describe('a new tag, given fields from its page', () => {
-  test('the Tags outline canonicalises the name, and + Add field makes Fields', async () => {
+  test('the Tags outline canonicalises the name, and + Add property makes Fields', async () => {
     const ws = await launchWith(ONE_PROPERTY_ONE_TAG)
     const { page } = ws
     try {
@@ -49,9 +49,9 @@ test.describe('a new tag, given fields from its page', () => {
       // Its page: a hoisted tag, offering the two places a row can go.
       await rowWithText(page, 'recipe book').locator('.outline-item-bullet').first().dblclick()
       await page.waitForTimeout(700)
-      await expect(page.locator('.outline-item-add-label')).toHaveText(['Add field', 'Add template content'])
+      await expect(page.locator('.outline-item-add-label')).toHaveText(['Add property', 'Add template content'])
 
-      await page.locator('.outline-item-add-row', { hasText: 'Add field' }).click()
+      await page.locator('.outline-item-add-row', { hasText: 'Add property' }).click()
       await page.waitForTimeout(500)
       await page.keyboard.type('servings')
       await blurEditor(page)
@@ -135,7 +135,7 @@ test.describe('a tag holds its configuration alone', () => {
       await rowWithText(page, 'task').locator('.outline-item-bullet').first().click()
       await expect(rowWithText(page, 'Template')).toBeVisible()
       await rowWithText(page, 'Fields').locator('.outline-item-bullet').first().click()
-      await expect(page.locator('.outline-item-add-label')).toHaveText(['Add field', 'Add template content'])
+      await expect(page.locator('.outline-item-add-label')).toHaveText(['Add property', 'Add template content'])
       expect(orgText(ws.dir)).not.toMatch(/:KIND: template/)
 
       // Enter at the end of the open tag rings: no row, on the tag or beside it.

@@ -34,7 +34,7 @@ function placementOf(ctx: Ctx, blockId: string, parentId: string): PlacementRow 
 }
 
 /**
- * `+ Add field` / `+ Add template content` on a tag page: an empty row at the
+ * `+ Add property` / `+ Add template content` on a tag page: an empty row at the
  * end of the container, creating the container when the tag has none.
  */
 export function addTagSlotRow(ctx: Ctx, tagBlockId: string, kind: TagContainerKind): AddedTagSlotRow {

@@ -43,7 +43,6 @@ import type { Database } from 'better-sqlite3'
 import type { GraphDelta, GraphMembership, GraphNames, GraphOpen, GraphSlots } from '@aleph/shared'
 import { CODE_KIND,
   DAYS_BLOCK_ID,
-  FIELDS_KIND,
   GRAPH_CHUNK,
   GRAPH_EDGE_LINK,
   GRAPH_EDGE_SUPERTAG,
@@ -58,7 +57,7 @@ import { CODE_KIND,
   placeGroup, present, now as clockNow } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { restTriggers } from '../db/triggers.js'
-import { fieldHolders, inFieldSql } from './node-places.js'
+import { GraphRule } from './graph-rule.js'
 import { dayIso } from './calendar-blocks.js'
 import type { Ctx } from './context.js'
 import { DATE_FIELD_SQL } from './date-values.js'
@@ -70,7 +69,6 @@ import {
   extractInlineLinkTargets,
   foldedInto,
   isAnchor,
-  isPureMentionBlock,
   projectGraph,
   tagNodeId,
   tagNodeLabel,
@@ -347,22 +345,8 @@ export function buildGraph(db: Database): void {
   out.whole = true
 }
 
-/** A block's own rows, as the graph's rule reads them; null for no block. */
-interface Facts {
-  content: string
-  kind: string | null
-  trashed: boolean
-  /** Its tags, the first-made first: the first decides its node's colour. */
-  tags: string[]
-  /** It has a place in the outline. */
-  placed: boolean
-  /** A field's value names it. */
-  value: boolean
-}
-
 /** One settle's work: the blocks logged read again, the slots changed written to their chunks. */
-class Keep {
-  private readonly facts = new Map<string, Facts | null>()
+class Keep extends GraphRule {
   /** Node slots whose edges changed, or that were made: kept or let go at the end. */
   private readonly touched = new Set<number>()
   /** Edge slots written. */
@@ -371,82 +355,15 @@ class Keep {
   private readonly nodesWritten = new Set<number>()
 
   constructor(
-    private readonly db: Database,
+    db: Database,
     private readonly out: Outgoing,
-  ) {}
-
-  private factsOf(id: string): Facts | null {
-    let f = this.facts.get(id)
-    if (f !== undefined) return f
-    const row = statement(
-      this.db,
-      `SELECT content, kind, EXISTS (SELECT 1 FROM trash WHERE block_id = b.id) AS trashed,
-              EXISTS (SELECT 1 FROM placements WHERE block_id = b.id) AS placed,
-              ${inFieldSql('b.id')} AS value
-         FROM blocks b WHERE id = ?`,
-    ).get(id) as { content: string; kind: string | null; trashed: number; placed: number; value: number } | undefined
-    f =
-      row === undefined
-        ? null
-        : {
-            content: row.content,
-            kind: row.kind,
-            trashed: row.trashed === 1,
-            placed: row.placed === 1,
-            value: row.value === 1,
-            tags: statement(this.db, 'SELECT tag FROM block_tags WHERE block_id = ? ORDER BY tag', { pluck: true }).all(id) as string[],
-          }
-    this.facts.set(id, f)
-    return f
-  }
-
-  /** Whether a block can end a link the graph keeps: no anchor, in no trash, no fields container, no value drawn as its rows, no mention pill of no tag. */
-  private ends(id: string): boolean {
-    const f = this.factsOf(id)
-    if (f === null || f.trashed || isAnchor(id) || f.kind === FIELDS_KIND || this.folded(id)) return false
-    return f.kind === CODE_KIND || f.tags.length > 0 || !isPureMentionBlock(f.content)
-  }
-
-  /** Whether a block is a value that lives only in its field: no place in the outline, no tag, in no trash. */
-  folded(id: string): boolean {
-    const f = this.factsOf(id)
-    return f !== null && f.value && !f.placed && !f.trashed && f.tags.length === 0
+  ) {
+    super(db)
   }
 
   /** Whether the last settle found the block a value that lives only in its field. */
   wasFolded(id: string): boolean {
     return statement(this.db, 'SELECT 1 FROM graph_folded WHERE id = ? LIMIT 1', { pluck: true }).get(id) !== undefined
-  }
-
-  private readonly holders = new Map<string, string[]>()
-  /** The rows whose fields name a block. */
-  private holdersOf(id: string): string[] {
-    let held = this.holders.get(id)
-    if (held === undefined) {
-      held = fieldHolders(this.db, id)
-      this.holders.set(id, held)
-    }
-    return held
-  }
-
-  private readonly values = new Map<string, string[]>()
-  /** The blocks a row's fields name. */
-  private valuesOf(id: string): string[] {
-    let named = this.values.get(id)
-    if (named === undefined) {
-      named = this.ids(
-        `SELECT DISTINCT bpv.ref_block_id FROM block_properties bp JOIN block_property_values bpv ON bpv.property_id = bp.id
-          WHERE bp.block_id = ? AND bpv.ref_block_id IS NOT NULL`,
-        id,
-      )
-      this.values.set(id, named)
-    }
-    return named
-  }
-
-  /** The rows a block's links are drawn from and land on, as the index reads now. */
-  drawn(id: string): string[] {
-    return drawnAs(id, v => this.folded(v), v => this.holdersOf(v))
   }
 
   /** The rows a block's links were drawn as at the last settle, by its record. */
@@ -516,36 +433,18 @@ class Keep {
     return true
   }
 
-  private ids(sql: string, ...params: unknown[]): string[] {
-    return statement(this.db, sql, { pluck: true }).all(...params) as string[]
-  }
-
-  /**
-   * The edges from a block, by the graph's rule: its tags, then each link
-   * from its fields' nodes, its Date values' days, its text's links and its
-   * reference placements to a block that can end one too, its own and those
-   * of the values drawn as it, each to the rows its target is drawn as.
-   */
+  /** The edges from a block, by the graph's rule: its tags, then each link it draws (`joinsFrom`), once. */
   private edgesFrom(x: string): Array<[source: string, target: string, kind: number]> {
     const fx = this.factsOf(x)
     if (fx === null || fx.trashed || isAnchor(x) || this.folded(x)) return []
     const out: Array<[string, string, number]> = fx.tags.map(tag => [x, tagNodeId(tag), GRAPH_EDGE_SUPERTAG])
     if (!this.ends(x)) return out
     const seen = new Set<string>()
-    const link = (target: string) => {
-      for (const t of this.drawn(target)) {
-        if (t === x || seen.has(t) || !this.ends(t)) continue
-        seen.add(t)
-        out.push([x, t, GRAPH_EDGE_LINK])
-      }
-    }
-    for (const a of [x, ...foldedInto(x, v => this.folded(v), v => this.valuesOf(v))]) {
-      const fa = present(this.factsOf(a))
-      for (const t of this.valuesOf(a)) link(t)
-      for (const t of this.ids('SELECT y.id FROM graph_dates o JOIN graph_days y ON y.day = o.day WHERE o.owner = ?', a)) link(t)
-      if (fa.kind !== CODE_KIND) for (const t of extractInlineLinkTargets(fa.content)) link(t)
-      for (const t of this.ids('SELECT block_id FROM placements WHERE parent_id = ? AND is_reference = 1', a)) link(t)
-    }
+    this.joinsFrom(x, target => {
+      if (seen.has(target)) return
+      seen.add(target)
+      out.push([x, target, GRAPH_EDGE_LINK])
+    })
     return out
   }
 

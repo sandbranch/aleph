@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { FILE_FORMULA_OPTIONS, formulaOptionsFor, hostTimeZone, present } from '@aleph/shared'
 import { parseFragment, textFragmentRoots } from './fragment.js'
-import { serializeSubtree } from './serialize.js'
+import { serializeSubtree } from './serialize-subtree.js'
 import { emptySerializeData, placementKey } from './serialize-types.js'
 
 /** The Mac's zone: the times these tests write and read are its. */

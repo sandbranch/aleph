@@ -42,6 +42,25 @@ describe('the failure card', () => {
     expect(body()).toBe('Aleph couldn’t read the workspace at /u/Notes, and left its files as they were. Try again, or open another workspace.')
   })
 
+  // #2047: the file and the toast’s reason, with no code.
+  const lead = (name: string): string => `Aleph left the files in the workspace at /u/Notes as they were, because it couldn’t read ${name}.`
+  const held = (service: string): string =>
+    ` ${service} keeps it online only, and Aleph can’t download it itself. In ${service}, choose “Make always available locally” for the workspace folder.`
+  for (const [path, code, sentence] of [
+    ['library/2026-10.org', 'CLOUD_ONLY', `${lead('library/2026-10.org')} iCloud keeps it online only.`],
+    ['library/2026-10.org', 'NEXTCLOUD_ONLY', `${lead('library/2026-10.org')}${held('Nextcloud')}`],
+    ['home.org', 'OWNCLOUD_ONLY', `${lead('home.org')}${held('ownCloud')}`],
+    ['library/2026-10.org', 'ONLINE_ONLY', `${lead('library/2026-10.org')} Its sync service keeps it online only.`],
+    ['library', 'EACCES', `${lead('the Library folder')} It has no permission to open it.`],
+  ] as const) {
+    it(`names the file refused with ${code}, and says why with no code`, async () => {
+      render(<WorkspaceSetup status={{ ...unreadable('load'), unreadFile: { path, code } }} />)
+      await act(async () => {})
+      expect(body()).toBe(`${sentence} Try again, or open another workspace.`)
+      expect(document.body.textContent).not.toContain(code)
+    })
+  }
+
   it('shows the log beside Try again, and says so when it can’t', async () => {
     render(<WorkspaceSetup status={unreadable('join')} />)
     await act(async () => {})

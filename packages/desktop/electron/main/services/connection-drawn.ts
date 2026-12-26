@@ -18,7 +18,9 @@
 // (`services/drawn-edits.ts`). The copies join the write's step: its undo
 // takes them away for good after the write's own undo, so the rows are drawn
 // again, and its redo brings them back before the write's own redo. The day
-// stays made, as the undo of a write to 'today' leaves it.
+// stays made, as the undo of a write to 'today' leaves it. A write that is
+// refused leaves no copy and no day: it runs in one transaction with them
+// (#1859).
 //
 // A write that puts a node first in a list where rows are drawn (#1833)
 // makes the copies the window's rule gives (`drawnAroundPlace`, which a
@@ -48,7 +50,6 @@ import { getChildren } from './child-rows.js'
 import { dayRef, idFromApp } from './connection-query.js'
 import { AppError, type Ctx } from './context.js'
 import { drawnTemplateOf, makeDrawnCopy } from './drawn-template.js'
-import { takeAwayMade } from './take-away.js'
 
 /** A row a day draws, under the ids its copy will take: the day, and the Template row it shows. */
 interface Drawn {
@@ -351,39 +352,51 @@ function copiesFor(ctx: Ctx, named: Map<string, Set<string>>, first: First | nul
 }
 
 /**
+ * What a tool's call gives: its answer, or for a write whose answer is a
+ * read of its own (a search node's results), that read, asked once the write
+ * has landed.
+ */
+export type Called<T> = T | Promise<T> | (() => Promise<T>)
+
+/**
  * `run`, the call of `tool`, after the copies of the drawn rows its
  * arguments name, and of those a node it puts first makes, the copies one
  * step with it. A read that names one is refused: a read writes nothing. A
- * write refused takes its copies back.
+ * write runs in one transaction with its copies and with any day either
+ * makes, so a refused one leaves the workspace as it was: no copy, no day,
+ * and a day that was in the Trash still there (#1859). It must refuse before
+ * it returns, so a write is no async function: one that gives a promise is
+ * an error here, its writes rolled back.
  */
 export async function makingDrawnCopies<T extends { step?: ConnectionStep }>(
   ctx: Ctx,
   tool: { name: string; annotations: { readOnlyHint: boolean } } | undefined,
   args: Record<string, unknown>,
-  run: () => T | Promise<T>,
+  run: () => Called<T>,
 ): Promise<T> {
   const named = namedIn(ctx, args)
-  const write = tool !== undefined && !tool.annotations.readOnlyHint
-  const first = write ? placedFirst(ctx, tool.name, args) : null
-  if (named.size === 0 && first === null) return run()
-  if (!write) {
+  if (tool === undefined || tool.annotations.readOnlyHint) {
     const [one] = [...named.values()].flatMap((ids) => [...ids])
+    if (one === undefined) return answered(run())
     throw AppError.invalidInput(
-      `${present(one)} is a drawn node: a day shows it from its tag’s Template, and holds no copy of it yet. read_node lists it on its day, with the nodes under it, and a write that names it makes it the day’s own.`,
+      `${one} is a drawn node: a day shows it from its tag’s Template, and holds no copy of it yet. read_node lists it on its day, with the nodes under it, and a write that names it makes it the day’s own.`,
     )
   }
-  const made = copiesFor(ctx, named, first, tool.name === 'delete_node')
-  if (made.length === 0) return run()
-  let answer: T
-  try {
-    answer = await run()
-  } catch (err) {
-    for (const id of [...made].reverse()) takeAwayMade(ctx, id)
-    throw err
-  }
+  const first = placedFirst(ctx, tool.name, args)
+  let made: string[] = []
+  const called = ctx.db.transaction(() => {
+    if (named.size > 0 || first !== null) made = copiesFor(ctx, named, first, tool.name === 'delete_node')
+    return run()
+  })()
+  const answer = await answered(called)
   const step = answer.step
-  if (step === undefined) return answer
+  if (step === undefined || made.length === 0) return answer
   const undo = [...made].reverse().map((id): WorkspaceOp => ({ op: 'take-away', id }))
   const redo = made.map((id): WorkspaceOp => ({ op: 'bring-back', id }))
   return { ...answer, step: { ...step, undo: [...step.undo, ...undo], redo: [...redo, ...step.redo] } }
+}
+
+/** A call's answer, its own read asked now when it has one. */
+function answered<T extends object>(called: Called<T>): T | Promise<T> {
+  return typeof called === 'function' ? called() : called
 }

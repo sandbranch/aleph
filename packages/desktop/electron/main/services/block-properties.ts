@@ -79,7 +79,7 @@ function emptyField(
 }
 
 /**
- * A field given to a node by hand (Add field…, docs/plans/ad-hoc-keys.md),
+ * A field given to a node by hand (Add property…, docs/plans/ad-hoc-keys.md),
  * before its first value: the definition's empty field on the block, `adhoc`
  * unless a tag of the block binds it. The window holds it until a value is
  * written, which makes its row (`ensureFieldRow`); nothing is stored before.

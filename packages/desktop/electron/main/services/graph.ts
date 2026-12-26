@@ -74,8 +74,25 @@ export function tagNodeId(tag: string): string {
 // occur in a block id, so it is a safe joiner.
 const PAIR_SEP = '\u0000'
 
-function pairKey(a: string, b: string): string {
+export function pairKey(a: string, b: string): string {
   return `${a}${PAIR_SEP}${b}`
+}
+
+/**
+ * A field as a line names it: its definition's id, or, for one of a single
+ * block's own, `key:` and its key.
+ */
+export function fieldKey(propertyId: string | null, key: string): string {
+  return propertyId ?? `key:${key}`
+}
+
+/** What joins each pair of nodes: the fields (`fieldKey`), null for a link in text or a placement. */
+export type Joins = Map<string, Set<string | null>>
+
+function joinedBy(joins: Joins, pair: string, by: Iterable<string | null>): void {
+  const held = joins.get(pair)
+  if (held === undefined) joins.set(pair, new Set(by))
+  else for (const field of by) held.add(field)
 }
 
 function splitPair(key: string): [string, string] {
@@ -97,6 +114,8 @@ interface BlockContentRow {
 }
 interface RefEdgeRow {
   block_id: string
+  property_id: string | null
+  key: string
   ref_block_id: string
 }
 interface PlacementEdgeRow {
@@ -166,6 +185,19 @@ export function foldedInto(id: string, folded: (id: string) => boolean, valuesOf
 }
 
 /**
+ * The fields by which a row holds a value drawn as it (`drawnAs`): those of
+ * the row's own, however many values lie between.
+ */
+function fieldsReaching(value: string, row: string, folded: (id: string) => boolean, holdersOf: (id: string) => readonly string[], rawJoins: Joins): Set<string> {
+  // The value, and each value of no place that holds it.
+  const within = new Set<string>([value])
+  for (const at of within) for (const holder of holdersOf(at)) if (folded(holder)) within.add(holder)
+  // A field's value is the only way one is held; a null among them is a link in the row's text.
+  const by = [...within].flatMap(at => [...(rawJoins.get(pairKey(row, at)) ?? [])])
+  return new Set(by.filter(field => field !== null))
+}
+
+/**
  * The fixed fields' options among some rows: each untagged one placed (not
  * by reference) under an `Options` container, or under a row placed so.
  */
@@ -214,7 +246,11 @@ export function dateValueDays(value: string): string[] {
   return v === null ? [] : dateValueDayList(v)
 }
 
-export function projectGraph(conn: Database): GraphProjection {
+/**
+ * The graph, whole. Asked with `joins`, it also says there what joins each
+ * pair it links (`graph-lines.ts`), which a load has no use for.
+ */
+export function projectGraph(conn: Database, joins?: Joins): GraphProjection {
   // Trash IDs once — referenced repeatedly below as a set membership
   // check, which is cheaper than NOT IN subqueries in SQLite.
   const trashed = new Set<string>()
@@ -289,17 +325,23 @@ export function projectGraph(conn: Database): GraphProjection {
   // All are flattened into one (source, target) list, deduplicated. Mentions
   // and clones are merged: the graph view doesn't distinguish them.
   const rawEdgeSet = new Set<string>()
+  const rawJoins: Joins = new Map()
+  const link = (owner: string, target: string, by: string | null): void => {
+    const pair = pairKey(owner, target)
+    rawEdgeSet.add(pair)
+    if (joins !== undefined) joinedBy(rawJoins, pair, [by])
+  }
   {
     const rows = conn
       .prepare(
-        `SELECT bp.block_id, bpv.ref_block_id
+        `SELECT bp.block_id, bp.property_id, bp.key, bpv.ref_block_id
              FROM block_property_values bpv
              JOIN block_properties bp ON bp.id = bpv.property_id
              WHERE bpv.ref_block_id IS NOT NULL`,
       )
       .all() as RefEdgeRow[]
-    for (const { block_id: owner, ref_block_id: target } of rows) {
-      rawEdgeSet.add(pairKey(owner, target))
+    for (const { block_id: owner, property_id: property, key, ref_block_id: target } of rows) {
+      link(owner, target, fieldKey(property, key))
     }
   }
   // Date values reach the days they fall in, matched by date
@@ -309,15 +351,15 @@ export function projectGraph(conn: Database): GraphProjection {
     const dayByDate = daysByDate(days)
     const rows = conn
       .prepare(
-        `SELECT bp.block_id AS owner, bpv.value AS value
+        `SELECT bp.block_id AS owner, bp.property_id AS property, bp.key AS key, bpv.value AS value
              FROM block_property_values bpv
              JOIN block_properties bp ON bp.id = bpv.property_id
              WHERE ${DATE_FIELD_SQL} AND bpv.value != ''`,
       )
-      .all() as Array<{ owner: string; value: string }>
-    for (const { owner, value } of rows) {
+      .all() as Array<{ owner: string; property: string | null; key: string; value: string }>
+    for (const { owner, property, key, value } of rows) {
       for (const iso of dateValueDays(value)) {
-        for (const day of dayByDate.get(iso) ?? []) rawEdgeSet.add(pairKey(owner, day))
+        for (const day of dayByDate.get(iso) ?? []) link(owner, day, fieldKey(property, key))
       }
     }
   }
@@ -327,7 +369,7 @@ export function projectGraph(conn: Database): GraphProjection {
     if (content.length === 0 || codeBlockIds.has(owner)) continue
     for (const target of extractInlineLinkTargets(content)) {
       if (blockContent.has(target)) {
-        rawEdgeSet.add(pairKey(owner, target))
+        link(owner, target, null)
       }
     }
   }
@@ -340,7 +382,7 @@ export function projectGraph(conn: Database): GraphProjection {
       )
       .all() as PlacementEdgeRow[]
     for (const { parent_id: parent, block_id: child } of rows) {
-      rawEdgeSet.add(pairKey(parent, child))
+      link(parent, child, null)
     }
   }
   // Values that live only in their field draw no node: a link from one is
@@ -363,7 +405,15 @@ export function projectGraph(conn: Database): GraphProjection {
   const drawnEdgeSet = new Set<string>()
   for (const key of rawEdgeSet) {
     const [owner, target] = splitPair(key)
-    for (const s of drawn(owner)) for (const t of drawn(target)) drawnEdgeSet.add(pairKey(s, t))
+    for (const s of drawn(owner)) {
+      // A value's own links take the fields its row holds it by.
+      const by = joins === undefined ? [] : s === owner ? (rawJoins.get(key) ?? []) : fieldsReaching(owner, s, isFolded, value => valueHolders.get(value) ?? [], rawJoins)
+      for (const t of drawn(target)) {
+        const pair = pairKey(s, t)
+        drawnEdgeSet.add(pair)
+        if (joins !== undefined) joinedBy(joins, pair, by)
+      }
+    }
   }
 
   const linkEdges: Array<[string, string]> = []

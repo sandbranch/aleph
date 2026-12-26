@@ -8,12 +8,16 @@ import { present } from '@aleph/shared'
 
 const METHODS = ['run', 'get', 'all', 'iterate'] as const
 
-/** Every statement run from now until `stop`: how many, each run's SQL in order, and each run's time. */
-function startCounting(db: Database.Database): { sources: string[]; times: number[]; stop: () => void } {
+/**
+ * Every statement run from now until `stop`: how many, each run's SQL in order, each run's time, and the rows
+ * the runs gave back (an `all`'s rows and a `get`'s one; an `iterate`'s are not counted).
+ */
+function startCounting(db: Database.Database): { sources: string[]; times: number[]; rows: { n: number }; stop: () => void } {
   const proto = Object.getPrototypeOf(db.prepare('SELECT 1')) as Record<string, (...args: unknown[]) => unknown>
   const originals = new Map<string, (...args: unknown[]) => unknown>()
   const sources: string[] = []
   const times: number[] = []
+  const rows = { n: 0 }
   for (const method of METHODS) {
     const original = present(proto[method])
     originals.set(method, original)
@@ -23,7 +27,10 @@ function startCounting(db: Database.Database): { sources: string[]; times: numbe
       times.push(0)
       const t0 = performance.now()
       try {
-        return original.apply(this, args)
+        const result = original.apply(this, args)
+        if (method === 'all' && Array.isArray(result)) rows.n += result.length
+        else if (method === 'get' && result !== undefined) rows.n++
+        return result
       } finally {
         times[at] = performance.now() - t0
       }
@@ -32,29 +39,39 @@ function startCounting(db: Database.Database): { sources: string[]; times: numbe
   const stop = () => {
     for (const [method, original] of originals) proto[method] = original
   }
-  return { sources, times, stop }
+  return { sources, times, rows, stop }
+}
+
+/** What `counted` gives: the act's result, the statements it ran, their SQL and times in order, and the rows they gave back. */
+interface Counted<T> {
+  result: T
+  runs: number
+  sources: string[]
+  times: number[]
+  rows: number
 }
 
 /**
- * Every statement run while `fn` runs: how many, each run's SQL in order, and
- * each run's time (an `iterate`'s is its start alone).
+ * Every statement run while `fn` runs: how many, each run's SQL in order,
+ * each run's time (an `iterate`'s is its start alone), and the rows the runs
+ * gave back.
  */
-export function counted<T>(db: Database.Database, fn: () => T): { result: T; runs: number; sources: string[]; times: number[] } {
-  const { sources, times, stop } = startCounting(db)
+export function counted<T>(db: Database.Database, fn: () => T): Counted<T> {
+  const { sources, times, rows, stop } = startCounting(db)
   try {
     const result = fn()
-    return { result, runs: sources.length, sources, times }
+    return { result, runs: sources.length, sources, times, rows: rows.n }
   } finally {
     stop()
   }
 }
 
 /** `counted` for an act that awaits: every statement run until its promise settles, other work in that time included. */
-export async function countedAsync<T>(db: Database.Database, fn: () => Promise<T>): Promise<{ result: T; runs: number; sources: string[]; times: number[] }> {
-  const { sources, times, stop } = startCounting(db)
+export async function countedAsync<T>(db: Database.Database, fn: () => Promise<T>): Promise<Counted<T>> {
+  const { sources, times, rows, stop } = startCounting(db)
   try {
     const result = await fn()
-    return { result, runs: sources.length, sources, times }
+    return { result, runs: sources.length, sources, times, rows: rows.n }
   } finally {
     stop()
   }

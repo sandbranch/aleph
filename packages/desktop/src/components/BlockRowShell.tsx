@@ -6,7 +6,7 @@ import { rowKeyFor } from '../lib/row-key.js'
 import { motion } from 'motion/react'
 import { useSelectionContext } from '../contexts/SelectionContext.js'
 import { useOutlinerContext } from '../contexts/OutlinerContext.js'
-import { RowParentContext, RowScopeContext, useRowInstance } from '../contexts/RowsModelContext.js'
+import { RowParentContext, RowScopeContext, useListedKey, useRowInstance } from '../contexts/RowsModelContext.js'
 import { DataVersionContext } from '../contexts/DataVersion.js'
 import { useRowTravel } from '../contexts/RowTravel.js'
 import { MOTION, SPRING, tween } from '../lib/motion.js'
@@ -267,10 +267,11 @@ export function BlockRowShell({
   const parentRow = useContext(RowParentContext)
   const { hidden } = useContext(RowScopeContext)
   const rowId = useRowInstance()
+  const listedKey = useListedKey(rowKey)
   const rowEl = useRef<HTMLDivElement>(null)
   useLayoutEffect(() => {
-    if (rowKey === undefined) return
-    rows.setEntry(rowId, parentRow, rowKey, rowEl.current, {
+    if (rowKey === undefined || listedKey === undefined) return
+    rows.setEntry(rowId, parentRow, listedKey, rowEl.current, {
       key: rowKey,
       blockId: blockId ?? null,
       placementId: placementId ?? null,
@@ -291,7 +292,7 @@ export function BlockRowShell({
       task,
       content: text,
     })
-  }, [rows, rowId, parentRow, rowKey, blockId, placementId, collapseKey, parentBlockId, propertyValueId, propertyId, libraryEntry, notTreePosition, hidden, calendar, placeFixed, frame, stayOpen, foldable, foldShows, holds, task, text])
+  }, [rows, rowId, parentRow, listedKey, rowKey, blockId, placementId, collapseKey, parentBlockId, propertyValueId, propertyId, libraryEntry, notTreePosition, hidden, calendar, placeFixed, frame, stayOpen, foldable, foldShows, holds, task, text])
   useLayoutEffect(() => () => { rows.removeEntry(rowId) }, [rows, rowId])
 
   // A node's history in view (H2): what the version added, changed or

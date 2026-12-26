@@ -5,7 +5,9 @@
 // back (LR1); a filing of the phone's captures, a version of its own (M2).
 // And the folder's copy of the history (V2,
 // docs/plans/v2-self-contained-workspace.md): written at close and every half
-// hour, and read in by an open whose key has no history.
+// hour, and read in by an open whose key has no history. And at a quit, what
+// changed outside Aleph is its own version whatever git may answer at once
+// (macedotavares/aleph-backlog#1322).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
@@ -229,6 +231,31 @@ describe('a session’s history', () => {
     expect(merge).toMatch(/^[\d,]+ nodes? changed$/)
     expect(headText()).toContain('Typed in Aleph')
     expect(headText()).toContain('Appended in Emacs')
+  })
+
+  it('files changed outside before a quit are their own version when git cannot answer their old texts at once (#1322)', async () => {
+    // Home and the Library's month at some 600 KB each, so the two pass a cap each fits under.
+    const rows = (key: string, stars: string) => Array.from({ length: 300 }, (_, n) =>
+      `${stars} Row ${key}${n} ${'with a long title '.repeat(110)}\n:PROPERTIES:\n:ID: ${key}0000000-0000-4000-a000-${String(n).padStart(12, '0')}\n:CREATED: [2026-10-08 Thu 09:00]\n:END:\n`).join('')
+    const library = '** Library\n:PROPERTIES:\n:ID: 00000000-0000-0000-0000-000000000002\n:CREATED: [2026-10-08 Thu 09:00]\n:END:\n'
+    writeFolderText(folder(), `${ORG}${rows('a', '***')}${library}${rows('b', '***')}`)
+    const month = join(folder(), 'library', '2026-10.org')
+    const s = start()
+    await settled(s)
+    updateBlock(present(s.getCtx()), NOTE, 'Typed in Aleph', null)
+    for (const file of [org, month]) writeFileSync(file, readFileSync(file, 'utf8').replace(/Row ([ab])7 /u, 'Edited in Emacs $17 '))
+    process.env['ALEPH_GIT_MAX_OUTPUT'] = String(1024 * 1024)
+    try {
+      s.close()
+    } finally {
+      delete process.env['ALEPH_GIT_MAX_OUTPUT']
+    }
+    session = null
+    const [merge, outside] = subjects()
+    expect(merge).toMatch(/^[\d,]+ nodes? changed$/)
+    expect(outside).toBe('2 nodes changed outside Aleph')
+    expect(headText()).toContain('Edited in Emacs a7')
+    expect(headText()).toContain('Typed in Aleph')
   })
 
   it('a capture filed from the phone is a version of its own, after what Aleph held unsaved (M2)', async () => {

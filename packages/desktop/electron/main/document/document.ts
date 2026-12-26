@@ -38,16 +38,19 @@ import { settleTrashHeld } from '../services/trash-held.js'
 import { SETTINGS, SETTINGS_BY_TABLE, ownerOf } from './reader.js'
 import { Applier, DocumentSide, nameChanges, noNames, type Applied, type DocumentNames } from './applier.js'
 import { deviceIdentity, newPeer, type DeviceIdentity } from './device.js'
-import { DocumentFolder, PACK_BUCKETS, type BaseManifest, type DeviceFile, type DocumentRecord, type LogFile } from './folder.js'
+import { DocumentFolder, PACK_BUCKETS, roleFacts, type BaseManifest, type DeviceFile, type DocumentRecord, type LogFile, LOGS_KEPT_MS } from './folder.js'
 import { foldRecords } from './fold-log.js'
 import { importBase } from './join-buckets.js'
+import { markRejoined, rejoinedMark } from './rejoined-mark.js'
 import { besideRejoin, rejoinBase, wasOf, type RejoinWas } from './rejoin.js'
 import type { Lineage } from './lineage.js'
 import { loro, type Loro } from './loro.js'
 import { settleMerge, settleMergeSteps, type MergeTouched } from './merge-upkeep.js'
+import { clearOwed, nothingTouched, owe, readOwed, withOwed } from './owed.js'
 import { DocumentReader } from './reader.js'
 import { Repairs } from './repairs.js'
 import { BucketStore, DOCUMENT_DB, type Heard } from './store.js'
+import { strandedAfter, strandedIds, trashStranded } from './stranded.js'
 import { TAKING_META, importedSpans, unheardLogs, type TakingRecord } from './take-import.js'
 import { keepWaiting, readWaiting, type Waiting } from './waiting.js'
 import { deviceNameOf, idsLeft, idsNamed, unheardDevices, type TakeProgress } from './take-line.js'
@@ -98,8 +101,6 @@ const BASE_EVERY_MS = 30 * 24 * 3600 * 1000
 /** Logs past the base this large have it written again. */
 const BASE_PAST_BYTES = 10 * 1024 * 1024
 
-/** A device's own logs the base holds go once they're this old. */
-const LOGS_KEPT_MS = 90 * 24 * 3600 * 1000
 
 /** The rows a take changed the text of that the document remembers, for a copy the window asks for. */
 const TEXTS_TAKEN = 256
@@ -109,14 +110,6 @@ const LOOPS_A_TAKE = 16
 
 /** The folder's upkeep (a past day's log folded, the base due) runs at a save at most this often, and on a new day. */
 const UPKEEP_EVERY_MS = 10 * 60 * 1000
-
-/**
- * The ids a computer that doesn't write the files keeps of what its takes
- * wrote, for the merge's upkeep once it takes the role: the oldest go past
- * it. A writer's own takes settle the same merges, so the list matters only
- * for a writer that gave the role up before taking them.
- */
-const OWED_IDS = 5_000
 
 /** How the session runs the document's work after the call that asked for it. */
 export type Later = (fn: () => void) => void
@@ -219,10 +212,10 @@ export class WorkspaceDocument {
   private readonly textsTaken = new Map<string, { peer: Loro.PeerID; at: number }>()
   /** How this session's join read the index, for the tests and the measure: what the logs changed past the base, or every block. */
   joined: 'past the base' | 'whole' | 'rejoined' | null = null
-  /** A large take's import runs in the jobs process (EA15b part 8c): nothing here writes the store until it lands. */
-  private parked = false
   /** A take the jobs process imported, landing in the index in steps. */
   private takeApply: Landing | null = null
+  /** Whether the outbox may hold what a log refused, before this open or since: the next poll writes it (#1921). */
+  private logOwed = true
   /** Whether the log said once that this document, joined before lineages, writes no base. */
   private lineageless = false
 
@@ -360,7 +353,7 @@ export class WorkspaceDocument {
     this.db = db
     // A park or a take mid-apply ends with the old index; a pending take's
     // record stays for the next open (part 8c).
-    this.parked = false
+    this.store.takeBack()
     this.endLanding()
     this.reader = new DocumentReader(db)
     this.translator = new Translator(db, this.store, this.reader, this.identity.id, this.now)
@@ -499,7 +492,6 @@ export class WorkspaceDocument {
     console.log(`[document] ${what}: ${applied.blocks.length} blocks, ${applied.lists} lists and ${applied.settings} settings written${unheld}`)
   }
 
-
   /** Every record, list and settings row read again: the index may hold what the document doesn't. */
   readWhole(): void {
     this.triggers.everything()
@@ -519,7 +511,7 @@ export class WorkspaceDocument {
    * seeding.
    */
   backlog(): number {
-    if (this.closed || this.parked || this.seeding !== null || !this.db.open) return 0
+    if (this.closed || this.store.lent || this.seeding !== null || !this.db.open) return 0
     let n = this.triggers.count()
     for (const ids of this.queue.values()) n += ids.size
     return n
@@ -570,17 +562,17 @@ export class WorkspaceDocument {
    * `document.db` at a time. The triggers keep naming; the queue waits.
    */
   park(): void {
-    this.parked = true
+    this.store.lend()
   }
 
   unpark(): void {
-    this.parked = false
+    this.store.takeBack()
     if (this.seeding !== null || this.queue.size > 0 || this.triggers.pending() || this.basing !== null || this.caughtUp.size > 0) this.schedule()
   }
 
   /** One tick of the document's work: the seed's next buckets, else the translator's next ids, else the base's next packs. */
   private tick(): void {
-    if (this.closed || this.parked || !this.db.open || this.stalled()) return
+    if (this.closed || this.store.lent || !this.db.open || this.stalled()) return
     try {
       if (this.seeding !== null) {
         this.seedStep()
@@ -630,11 +622,8 @@ export class WorkspaceDocument {
     const l = this.lineage()
     const base = this.store.meta('base')
     try {
-      const facts: DeviceFile = { ...this.folder.readDevice(this.identity.id), name: this.identity.name, kind: 'desktop' }
-      delete facts.seed
-      delete facts.seededAt
-      delete facts.base
-      this.folder.writeDevice({ ...facts, ...(l === null ? {} : { seed: l.seed, seededAt: l.at }), ...(base === null ? {} : { base }) })
+      const facts: DeviceFile = { ...roleFacts(this.folder.readDevice(this.identity.id)), name: this.identity.name, kind: 'desktop' }
+      this.folder.writeDevice({ ...facts, ...(l === null ? {} : { seed: l.seed, seededAt: l.at }), ...(base === null ? {} : { base }), ...rejoinedMark(this.store) })
     } catch (err) {
       console.error('[document] the device file could not be written:', err)
     }
@@ -755,13 +744,14 @@ export class WorkspaceDocument {
   }
 
   private writeLog(): void {
-    if (this.store.meta('apartLogs') === '1') this.retireOwnLogs()
-    const records = this.store.takeOutbox()
-    if (records.length === 0) return
     try {
-      this.folder.append(records, this.now(), this.opts.zone, this.lineage()?.seed ?? null)
+      if (this.store.meta('apartLogs') === '1') this.retireOwnLogs()
+      this.store.handOutbox(records => { this.folder.append(records, this.now(), this.opts.zone, this.lineage()?.seed ?? null) })
+      this.logOwed = false
+      if (markRejoined(this.folder, this.store)) this.writeFacts()
     } catch (err) {
-      // Kept in the buckets: the base will hold them.
+      // Kept in the outbox: the next save or poll tries again (#1921).
+      this.logOwed = true
       console.error('[document] the log could not be written:', err)
     }
   }
@@ -769,15 +759,14 @@ export class WorkspaceDocument {
   // --- another device's writes ---------------------------------------------------
 
   /**
-   * Another device's updates that the folder holds and this one hasn't
-   * taken (§5): each log read from where the last take stopped, a log
-   * folded since read whole (what it repeats imports as nothing), imported
-   * into the buckets, and what they changed written into the index. What
-   * this device wrote is in the document first, so the index takes the
-   * merge. Null when nothing new came.
+   * Another device's updates that the folder holds and this one hasn't taken (§5): each log read from where the last
+   * take stopped, a log folded since read whole (what it repeats imports as nothing), imported into the buckets, and
+   * what they changed written into the index. What this device wrote is in the document first, so the index takes the
+   * merge. Null when nothing new came. First, this device's own log takes what it refused before (#1921).
    */
   take(): Applied | null {
     if (this.closed || this.seeding !== null || !this.db.open) return null
+    if (this.logOwed) this.writeLog()
     const byBucket = new Map<number, Array<{ device: string; bytes: Uint8Array }>>()
     const heard: Array<[device: string, log: LogFile, h: Heard]> = []
     for (const read of unheardLogs(this.folder, this.store)) {
@@ -790,7 +779,7 @@ export class WorkspaceDocument {
       }
       heard.push([device, read.log, read.heard])
     }
-    if (byBucket.size === 0 && this.waiting.lists.size === 0) {
+    if (byBucket.size === 0 && this.waiting.lists.size === 0 && strandedIds(this.store).length === 0) {
       for (const [device, log, h] of heard) this.store.setHeard(device, log.day, h)
       return null
     }
@@ -815,6 +804,7 @@ export class WorkspaceDocument {
     this.unheld(applied.unheld)
     this.repair(names, applied)
     this.keepLost(lost, applied)
+    this.trashStranded(applied)
     this.upkeep({
       blocks: applied.blocks,
       made: applied.made,
@@ -983,6 +973,7 @@ export class WorkspaceDocument {
     for (const id of t.record.inserted) whole.inserted.add(id)
     yield* this.repairSteps(whole, t.agg, t)
     yield* this.keepLostSteps(t.lost, t.agg)
+    yield* this.strandedSteps(t.agg, t)
     yield* this.upkeepSteps(
       {
         blocks: t.agg.blocks,
@@ -1004,13 +995,14 @@ export class WorkspaceDocument {
 
   /** A rejoin landed (#1378): the old log retired, the lineage named, and said. */
   private rejoined(version: string, names: number): void {
-    this.retireOwnLogs()
+    if (this.store.meta('apartLogs') === '1') this.retireOwnLogs()
     this.writeFacts()
+    this.logOwed = true
     this.joined = 'rejoined'
     console.warn(`[document] joined the workspace's document again from base ${version}: ${String(names)} names written`)
   }
 
-  /** This device's log from before a rejoin retired (`DocumentFolder.retireLogs`); a stop before the end has `writeLog` run it again. */
+  /** This device's log from before a rejoin retired (`DocumentFolder.retireLogs`), once: what a close mid-landing logged after it stays (#1921). */
   private retireOwnLogs(): void {
     this.folder.retireLogs(this.now(), this.opts.zone, this.lineage()?.seed ?? null)
     this.store.setMeta('apartLogs', null)
@@ -1023,7 +1015,7 @@ export class WorkspaceDocument {
 
   /** The base of an older lineage this computer joins again, once whole (#1378, `rejoin.ts`); null with none due. */
   rejoinDue(): BaseManifest | null {
-    if (this.closed || !this.db.open || this.seeding !== null || this.parked || this.takeApply !== null || this.pendingTake()) return null
+    if (this.closed || !this.db.open || this.seeding !== null || this.store.lent || this.takeApply !== null || this.pendingTake()) return null
     return rejoinBase(this.folder, this.lineage())
   }
 
@@ -1152,15 +1144,15 @@ export class WorkspaceDocument {
    */
   private upkeep(touched: MergeTouched): void {
     if (this.opts.writes?.() === false) {
-      this.owe(touched)
+      owe(this.store, touched)
       return
     }
-    const owed = this.owed()
+    const owed = readOwed(this.store)
     // The take's own writes first, which the document holds already: a
     // block the take brought and the upkeep removes is then known to it.
     this.flush()
     settleMerge({ db: this.db, requestOrgSync: () => {} }, this.now(), withOwed(touched, owed))
-    if (Object.values(owed).some(ids => ids.length > 0)) this.store.setMeta('owed', null)
+    if (owed !== null) clearOwed(this.store)
   }
 
   /**
@@ -1170,10 +1162,10 @@ export class WorkspaceDocument {
    */
   private *upkeepSteps(touched: MergeTouched, t: Landing): Generator<void, void, void> {
     if (this.opts.writes?.() === false) {
-      this.owe(touched)
+      owe(this.store, touched)
       return
     }
-    const owed = this.owed()
+    const owed = readOwed(this.store)
     // The take's own writes first, which the document holds already: a
     // block the take brought and the upkeep removes is then known to it.
     joinChanges(this.queue, t.echo)
@@ -1181,7 +1173,7 @@ export class WorkspaceDocument {
     yield* this.readLocal()
     const steps = settleMergeSteps({ db: this.db, requestOrgSync: () => {} }, this.now(), withOwed(touched, owed))
     while (this.db.transaction(() => steps.next().done !== true)()) yield
-    if (Object.values(owed).some(ids => ids.length > 0)) this.store.setMeta('owed', null)
+    if (owed !== null) clearOwed(this.store)
   }
 
   /**
@@ -1190,32 +1182,30 @@ export class WorkspaceDocument {
    */
   settleOwed(): boolean {
     if (this.closed || !this.db.open) return false
-    if (!Object.values(this.owed()).some(ids => ids.length > 0)) return false
-    this.upkeep({ blocks: [], made: [], tagged: [], filled: [], placed: [], extended: [], trashed: [], bound: [] })
+    if (readOwed(this.store) === null) return false
+    this.upkeep(nothingTouched())
     return true
   }
 
-  /** What takes made while another computer wrote the files left to settle. */
-  private owed(): Owed {
-    const raw = this.store.meta('owed')
-    const none: Owed = { blocks: [], made: [], tagged: [], filled: [], placed: [], extended: [], trashed: [], bound: [] }
-    return raw === null ? none : { ...none, ...(JSON.parse(raw) as Partial<Owed>) }
+  /** The nodes a delete for good left with no place, into the Trash (`stranded.ts`): written as an edit of this device's. */
+  private trashStranded(applied: Applied): void {
+    const steps = this.strandedSteps(applied, null)
+    while (steps.next().done !== true) {
+      // Each unit, in this task.
+    }
   }
 
-  private owe(touched: MergeTouched): void {
-    const owed = this.owed()
-    const keep = (was: readonly string[], more: Iterable<string>) => [...new Set([...was, ...more])].slice(-OWED_IDS)
-    const next: Owed = {
-      blocks: keep(owed.blocks, touched.blocks),
-      made: keep(owed.made, touched.made),
-      tagged: keep(owed.tagged, touched.tagged),
-      filled: keep(owed.filled, touched.filled),
-      placed: keep(owed.placed, touched.placed),
-      extended: keep(owed.extended, touched.extended),
-      trashed: keep(owed.trashed, touched.trashed),
-      bound: keep(owed.bound, touched.bound),
+  /** `trashStranded` in units. The take's own writes are the document's first, as before the upkeep (`upkeepSteps`). */
+  private *strandedSteps(applied: Applied, t: Landing | null): Generator<void, void, void> {
+    const ids = strandedAfter(this.db, this.store, applied.waiting)
+    if (ids.length === 0) return
+    if (t === null) this.flush()
+    else {
+      joinChanges(this.queue, t.echo)
+      t.echo = new Map()
+      yield* this.readLocal()
     }
-    if (Object.values(next).some(ids => ids.length > 0)) this.store.setMeta('owed', JSON.stringify(next))
+    applied.blocks.push(...(yield* trashStranded(this.db, this.store, ids)))
   }
 
   /**
@@ -1595,23 +1585,6 @@ interface Landing {
   /** The ids a part applies. */
   part: number
   steps: Generator<void, void, void> | null
-}
-
-/** What a computer's takes wrote while another wrote the files (`MergeTouched`), kept in `document.db`. */
-type Owed = { [K in keyof MergeTouched]: string[] }
-
-/** What a take wrote, with what earlier takes left owed after it, for the upkeep. */
-function withOwed(touched: MergeTouched, owed: Owed): MergeTouched {
-  return {
-    blocks: [...touched.blocks, ...owed.blocks],
-    made: [...touched.made, ...owed.made],
-    tagged: [...touched.tagged, ...owed.tagged],
-    filled: [...touched.filled, ...owed.filled],
-    placed: [...touched.placed, ...owed.placed],
-    extended: [...touched.extended, ...owed.extended],
-    trashed: [...touched.trashed, ...owed.trashed],
-    bound: [...touched.bound, ...owed.bound],
-  }
 }
 
 /** A row's text this device set that another device's edit wrote over unseen. */

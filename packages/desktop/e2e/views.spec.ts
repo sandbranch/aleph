@@ -560,7 +560,7 @@ test("a sorted list shows its field on each row; Show adds one and takes the sor
     await editorWithText(page, 'Recipes').click({ button: 'right' })
     await page.locator('.block-context-menu-item', { hasText: 'View…' }).click()
     const panel = page.locator('.view-panel')
-    await panel.getByLabel('Show a field').selectOption({ label: 'data' })
+    await panel.getByLabel('Show a property').selectOption({ label: 'data' })
     await expect.poll(() => drawerOf(ws, RECIPES)).toContain(':SHOW: field tempo, field data\n')
     await expect(detailsOf(page, 'Bolo')).toContainText(/^45 · \w+day, 16 October/)
 

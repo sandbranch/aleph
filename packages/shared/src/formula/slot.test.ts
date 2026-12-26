@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { FormulaCaret, FormulaOptions } from '../types/formula.js'
 import { FILE_FORMULA_OPTIONS, formulaOptionsFor } from './canonical.js'
+import { parseFormula } from './parse.js'
 import { formulaSlotAt } from './slot.js'
 
 const POINT_COMMA: FormulaOptions = formulaOptionsFor('.')
@@ -240,12 +241,92 @@ describe('formulaSlotAt', () => {
       expect(at('=SU|').field).toBeNull()
     })
 
-    it('is null for brackets after anything but a link, a positional word or a call that gives a list', () => {
-      // A LET name's brackets, and those after a call that gives one value, offer no property: no field, and no place inside them.
+    // A name LET binds (#1709), as the parser and the evaluator read it: by its value.
+    describe('after a name LET binds', () => {
+      const NODES = ['[[id:inv][Invoices]]', 'THIS', 'PARENT', 'ANCESTOR(2)', 'ANCESTOR([[id:m][meeting]])']
+      const LISTS = ['REFS(THIS)', 'CHILDREN', 'ABOVE', 'SIBLINGS', 'ANCESTORS', 'FILTER(CHILDREN;CHILDREN>1)', 'REFS(THIS;[[[id:p][Attendees]]])']
+      /** The text with a property's link picked in its brackets and what is open closed. */
+      const picked = (marked: string, end: string) => `${marked.replace(/\[(@?)[^[]*\|$/, '[$1[[id:h][Hours]]]')}${end}`
+      const parses = (text: string) => parseFormula(text, FILE_FORMULA_OPTIONS)?.error === null
+
+      it.each(NODES)('reads the one node its value names, %s, as brackets after that value do', (node) => {
+        // Where one value is taken, the node's own, so the pick writes an @; where a list is, its rows'.
+        for (const [before, after] of [
+          ['', '[Ho|'],
+          ['1+', '[|'],
+          ['SUM(', '[Ho|'],
+          ['SUM(', '[@Ho|'],
+        ] as const) {
+          const named = at(`=LET(r;${node};${before}r${after}`)
+          expect(named.field, `${before}r${after}`).toEqual(at(`=${before}${node}${after}`).field)
+          expect(named.field, `${before}r${after}`).not.toBeNull()
+          expect(parses(picked(`=LET(r;${node};${before}r${after}`, before === 'SUM(' ? '))' : ')')), `${before}r${after}`).toBe(true)
+        }
+        expect(at(`=LET(r;${node};r[Ho|`).field?.own).toBe(true)
+        expect(at(`=LET(r;${node};SUM(r[Ho|`).field?.own).toBe(node === 'THIS')
+      })
+
+      it.each(LISTS)('opens every property across the list its value gives, %s, with no @', (list) => {
+        for (const before of ['', '1+', 'SUM(']) {
+          expect(at(`=LET(r;${list};${before}r[Ho|`).field, before).toEqual({ of: 'all', word: 'Ho', own: false })
+          expect(parses(picked(`=LET(r;${list};${before}r[Ho|`, before === 'SUM(' ? '))' : ')')), before).toBe(true)
+        }
+        // A list has no own property.
+        expect(at(`=LET(r;${list};r[@Ho|`).field).toBeNull()
+      })
+
+      it.each([
+        // Of several names each its own; one bound to another as that one; a name in any letter case.
+        ['=LET(a;PARENT;b;REFS(THIS);a[|', 'parent', ')'],
+        ['=LET(a;PARENT;b;REFS(THIS);b[|', 'all', ')'],
+        ['=LET(a;PARENT;b;a;b[|', 'parent', ')'],
+        ['=let(Rows;REFS(THIS);SUM(rows[|', 'all', '))'],
+        // In a later pair's value, and in a LET inside, whose own name of the same letters comes first.
+        ['=LET(a;REFS(THIS);b;SUM(a[|', 'all', ');b)'],
+        ['=LET(a;PARENT;1+LET(b;CHILDREN;a[|', 'parent', '))'],
+        ['=LET(a;PARENT;1+LET(a;CHILDREN;a[|', 'all', '))'],
+        ['=LET(a;PARENT;LET(a;CHILDREN;SUM(a))+a[|', 'parent', ')'],
+      ] as const)('reads the name in scope where it stands: %s', (marked, of, end) => {
+        expect(at(marked).field?.of).toEqual(of)
+        expect(parses(picked(marked, end))).toBe(true)
+      })
+
+      it.each([
+        // In its own value, and after its LET closed: the word is no name there, and the formula stops parsing at its `[`.
+        ['=LET(a;a[|', ';a)'],
+        ['=LET(a;PARENT;1)+a[|', ''],
+        ['=LET(a;PARENT;b[|', ')'],
+        ['=LET(sum;PARENT;sum[|', ')'],
+      ] as const)('opens nothing for a word no LET binds: %s', (marked, end) => {
+        expect(at(marked).field).toBeNull()
+        expect(parses(picked(marked, end))).toBe(false)
+      })
+
+      it('stands where its LET does: the pick writes an @ where that takes one value, and none where it takes a list', () => {
+        for (const [marked, own] of [
+          ['=LET(r;PARENT;r[|', true],
+          ['=LET(r;PARENT;1+r[|', true],
+          ['=ROUND(LET(r;PARENT;r[|', true],
+          ['=LET(r;PARENT;LET(s;r;s[|', true],
+          ['=SUM(LET(r;PARENT;r[|', false],
+          // A value takes what its name is asked for later: not known here.
+          ['=LET(r;PARENT;s;r[|', false],
+        ] as const) {
+          expect(at(marked).field, marked).toEqual({ of: 'parent', word: '', own })
+        }
+      })
+
+      it('opens nothing for a name whose value is no node and no list of nodes', () => {
+        for (const value of ['2', '"a"', 'SUM(CHILDREN)', 'CHILDREN*2', '-PARENT', 'PARENT%', 'ABOVE[[[id:p][Price]]]', 'DAYOF(THIS)']) {
+          expect(at(`=LET(r;${value};r[Ho|`).field, value).toBeNull()
+          expect(at(`=LET(r;${value};r[Ho|`).slot, value).toBeNull()
+        }
+      })
+    })
+
+    it('is null for brackets after anything but a link, a positional word, a call that gives a list or a name LET binds', () => {
+      // Brackets after a call that gives one value offer no property: no field, and no place inside them.
       for (const marked of [
-        '=LET(r;CHILDREN;r[To|',
-        '=LET(r;CHILDREN;r[@To|',
-        '=LET(r;REFS(THIS);SUM(r[Ho|',
         '=LET(r;CHILDREN;r)[To|',
         '=DAYOF(THIS)[To|',
         '=IF(1;CHILDREN;ABOVE)[To|',

@@ -22,6 +22,7 @@ import { SearchKeeper } from '../services/search-kept.js'
 import { ListKeeper } from '../services/list-kept.js'
 import { HolderKeeper } from '../services/holders-kept.js'
 import { UnlinkedKeeper } from '../services/unlinked-kept.js'
+import type { RelatedFrames } from '../services/related-frame.js'
 import { DaysKeeper } from '../services/days-kept.js'
 import { ListFilters } from '../services/list-filter.js'
 import type { FormulaKeeper } from '../services/formula-kept.js'
@@ -102,6 +103,18 @@ export const UNREAD_MAX_MS = 60_000
 
 /** How long a file kept online only (#1363, #1399) stays unread before the window hears of it: a download in progress is no failure. */
 export const CLOUD_NOTICE_MS = 60_000
+
+/**
+ * How long a recorded org file the folder lacks is waited for before the
+ * computer that writes the files writes it again from the index (#2019,
+ * docs/plans/returning-files.md, decision 3): a minute, or `ALEPH_GONE_MS`.
+ * A sync service's round takes 10 to 30 s.
+ */
+export function goneWaitLimit(): number {
+  const set = process.env.ALEPH_GONE_MS ?? ''
+  const ms = Number(set)
+  return set !== '' && Number.isFinite(ms) && ms >= 0 ? ms : 60_000
+}
 
 /** A place or a file the folder couldn't read: the error's code, the wait before the next read, and when that read is due. */
 interface UnreadEntry {
@@ -197,8 +210,8 @@ export interface Found {
 /** A file the jobs process read is another by now: nothing of that read is taken, and the next one reads it. */
 export class Stale extends Error {}
 
-/** What a reload from the files did: `wait` and `missing` are tried again, `failed` left the index as it was. */
-export type ReloadResult = 'unchanged' | 'reloaded' | 'wait' | 'missing' | 'failed'
+/** What a reload from the files did: `wait` is tried again, `failed` left the index as it was. */
+export type ReloadResult = 'unchanged' | 'reloaded' | 'wait' | 'failed'
 
 /** Each file's blob as the index recorded it: what History compares its HEAD with (EA12a). */
 export function recordedBlobs(db: Database): Map<string, string> {
@@ -273,6 +286,7 @@ export interface SessionOpen {
   lists: ListKeeper
   holders: HolderKeeper
   unlinked: UnlinkedKeeper
+  related: RelatedFrames
   days: DaysKeeper
   filters: ListFilters
   formulas: FormulaKeeper
@@ -340,6 +354,8 @@ export interface SessionOpen {
   unread: Map<string, UnreadEntry>
   /** The files a save held back since they couldn't be read: written once they read (`releaseHeld`). */
   held: Set<string>
+  /** The recorded files the folder lacks, by the time this session first found each gone (#2019). */
+  gone: Map<string, number>
   /** The last blobs this session's saves landed, oldest first (`OWN_BLOBS`): a sync copy of one is this computer's own version (#1845). */
   ownBlobs: Set<string>
   // `./save.ts`
@@ -390,6 +406,12 @@ export interface SessionOpen {
   movedIn: (listing: FolderListing) => { paths: string[]; bytes: number }
   cloudNews: (listing: FolderListing) => boolean
   dropFound: (label: string) => void
+  // `./gone.ts`
+  goneBack: (changed: ReadonlyMap<string, Found | null>) => void
+  keepGone: (changed: Map<string, Found | null>) => void
+  // `./returning.ts`
+  bringBack: (changed: ReadonlyMap<string, Found | null>, takes: (path: string, blob: string) => boolean) => Map<string, ReadonlySet<string>>
+  bringsBackHere: (path: string, file: Found) => boolean
   // `./reload.ts`
   reloadFiles: (
     final: boolean,

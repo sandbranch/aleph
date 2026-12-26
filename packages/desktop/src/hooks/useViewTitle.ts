@@ -12,6 +12,7 @@ import { calendarLevelAt } from '../lib/calendar.js'
 export function useViewTitle(view: AppView): string {
   const { block } = useBlock(view.type === 'block' ? view.blockId : '')
   const shown = useShownText()
+  if (view.type === 'review') return 'Weekly review'
   if (view.type === 'section') return view.section === 'calendar' ? 'Today' : SECTION_LABELS[view.section]
   const level = view.rootId === DAYS_BLOCK_ID ? calendarLevelAt(view.hoistStack.length) : null
   const calendar = level !== null && block ? calendarLabel(level, block.content) : null

@@ -15,7 +15,7 @@ import { throughFolder } from '../org-sync/test-support.js'
 import type { Ctx } from '../services/context.js'
 import { SOURCE, seeded, walkOps } from '../../../test-support/writer-workspace.js'
 import { WorkspaceDocument } from './document.js'
-import { runTakeImport } from './take-import.js'
+import { importAsJob } from '../../../test-support/take-job.js'
 
 interface Device {
   ctx: Ctx
@@ -90,10 +90,7 @@ describe('the take a window shows a quiet line for', () => {
       // Before the import: the one device with bytes waiting, by its name; no landing counts yet.
       expect(b.doc.takeImportAsk().from).toBe('Studio Mac')
       expect(b.doc.takeProgress()).toBeNull()
-      const ask = b.doc.takeImportAsk()
-      expect(runTakeImport({ kind: 'take', dir: b.dir, folder: b.doc.folder.folder, deviceId: ask.deviceId, waiting: ask.waiting }, () => {}).imported).toBe(
-        true,
-      )
+      expect(importAsJob(b)).toBe(true)
       expect(b.doc.beginTakeApply()).toBe(true)
       const first = b.doc.takeProgress()
       if (first === null) throw new Error('no landing counts')

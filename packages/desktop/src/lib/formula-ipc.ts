@@ -13,6 +13,7 @@ import type {
   FormulaPreview,
   FormulaSlotShape,
   KeptFormula,
+  LinkedFormula,
   SentenceText,
 } from '@aleph/shared'
 import { invoke } from './ipc.js'
@@ -20,6 +21,11 @@ import { invoke } from './ipc.js'
 /** Each id's value as a link to it yields it: a formula's kept result or pending, any other node's own. */
 export async function readFormulaValues(ids: string[]): Promise<Record<string, KeptFormula>> {
   return invoke<Record<string, KeptFormula>>('read_formula_values', { ids })
+}
+
+/** The formula a link to `id` names, with its value; null for any other node. */
+export async function readLinkFormula(id: string): Promise<LinkedFormula | null> {
+  return invoke<LinkedFormula | null>('read_link_formula', { id })
 }
 
 /** Items `from` to `from + count` of the list the formula `id` gives (FX6, D20): its nodes' ids or its plain values, with how many it holds; pending while it is worked out. */

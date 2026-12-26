@@ -231,10 +231,11 @@ export function attachToTextEdit(blockId: string, command: Command): void {
 /**
  * What a typed rename's labels changed, from `settleLabels`: undone with the
  * step that wrote the name (docs/plans/clones-pills-links.md). `content` is
- * the text the labels followed to, so a receipt never joins another step.
+ * the text the labels followed to, so a receipt never joins another step. A
+ * run with nothing typed yet makes no step, so the name is an earlier one's.
  */
 export function attachRelabel(blockId: string, content: string, receipt: RelabelReceipt | null): void {
-  if (active?.blockId === blockId) {
+  if (active?.blockId === blockId && (active.before !== active.after || active.beforeKind !== active.afterKind)) {
     if (active.after === content) active.labels = [...(active.labels ?? []), ...(receipt === null ? [] : [receipt])]
     return
   }

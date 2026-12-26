@@ -16,8 +16,7 @@ import { onHoldSignal } from './useTypewriterScroll.js'
 //   empty room), and comes back with the row that takes it next.
 //
 // `data-writing-dim` on the layout says the dimming is on; `data-writing-fade`
-// says how long its change takes (`quick` as it passes from one row to the
-// next, `base` as it comes, lifts or goes).
+// makes each change of it a fade, and stays until the last has ended.
 
 /** The marks a row or the title takes as the caret's. */
 const ROW = '.outline-item-row, .hoist-title-wrapper'
@@ -58,7 +57,6 @@ export function useWritingDim(): void {
     if (!on || layout === null) return
     let lifted = false
     let caretRow: Element | null = null
-    let shown = false
 
     const setCaret = (row: Element | null) => {
       if (row === caretRow) return
@@ -67,11 +65,8 @@ export function useWritingDim(): void {
       caretRow = row
     }
     const render = () => {
-      const next = dimShows({ lifted, caretRow })
-      // The change of the whole look is `base`; the caret passing on is `quick`.
-      layout.dataset.writingFade = next === shown ? 'quick' : 'base'
-      shown = next
-      if (next) layout.dataset.writingDim = ''
+      layout.dataset.writingFade = ''
+      if (dimShows({ lifted, caretRow })) layout.dataset.writingDim = ''
       else delete layout.dataset.writingDim
     }
     const move = (row: Element | null) => {
@@ -122,19 +117,19 @@ export function useWritingDim(): void {
     })
     document.addEventListener('focusin', onFocusIn, true)
     document.addEventListener('focusout', onFocusOut, true)
-    // Going out fades the rows back over `base`; the attribute leaves once that is done.
+    // Going out fades the rows back; the attribute leaves once that is done.
     return () => {
       stopHold()
       document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('focusout', onFocusOut, true)
       setCaret(null)
       delete layout.dataset.writingDim
-      layout.dataset.writingFade = 'base'
+      layout.dataset.writingFade = ''
       window.setTimeout(
         () => {
           if (layout.dataset.writingDim === undefined && layout.dataset.writingMode === undefined) delete layout.dataset.writingFade
         },
-        tokenMs('--motion-base') + 60,
+        tokenMs('--motion-slow') + 60,
       )
     }
   }, [on])

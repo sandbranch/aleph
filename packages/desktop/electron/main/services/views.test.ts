@@ -190,6 +190,47 @@ describe("a list's view", () => {
     })
   })
 
+  it('keeps its numbers as :NUMBERED: t, alone or beside the rest, under any layout, and writes nothing for off', () => {
+    withWorkspace((ctx, db) => {
+      setBlockView(ctx, PEAR, { sort: null, groupPropertyId: null, hideDone: false, showFields: null, showPath: false, numbered: true })
+      setBlockView(ctx, LIST, { ...present(getBlockView(db, LIST)), layout: 'tabs', numbered: true })
+      const text = serializeWorkspace(db)
+      expect(drawerOf(text, PEAR)).toContain(':NUMBERED: t\n')
+      expect(drawerOf(text, LIST)).toContain(':LAYOUT: tabs\n:NUMBERED: t\n')
+      withWorkspace((_ctx, again) => {
+        expect(getBlockView(again, PEAR)?.numbered).toBe(true)
+        expect(getBlockView(again, LIST)).toMatchObject({ layout: 'tabs', numbered: true })
+      }, text)
+      setBlockView(ctx, PEAR, { sort: null, groupPropertyId: null, hideDone: false, showFields: null, showPath: false, numbered: false })
+      expect(getBlockView(db, PEAR)).toBeNull()
+      expect(drawerOf(serializeWorkspace(db), PEAR)).not.toContain(':NUMBERED:')
+    })
+  })
+
+  it("keeps a property of your own called numbered apart from its numbers, which are another key", () => {
+    const source = SOURCE.replace(':FILTER: hide-done\n', ':FILTER: hide-done\n:numbered: seven\n:NUMBERED: t\n')
+    withWorkspace((_ctx, db) => {
+      expect(getBlockView(db, LIST)?.numbered).toBe(true)
+      expect(db.prepare("SELECT key FROM block_properties WHERE block_id = ? AND key = 'numbered'").pluck().all(LIST)).toEqual(['numbered'])
+      // Yours is written as a property of its own, apart from the drawer's line.
+      const text = serializeWorkspace(db)
+      expect(drawerOf(text, LIST)).toContain(':NUMBERED: t\n')
+      expect(text).toMatch(/\*+ numbered\n\*+ seven\n/u)
+      withWorkspace((_again, again) => {
+        expect(getBlockView(again, LIST)?.numbered).toBe(true)
+        expect(again.prepare("SELECT key FROM block_properties WHERE block_id = ? AND key = 'numbered'").pluck().all(LIST)).toEqual(['numbered'])
+      }, text)
+    }, source)
+  })
+
+  it('counts each group of a numbered list from 1', () => {
+    withWorkspace((ctx, db) => {
+      setBlockView(ctx, LIST, { ...present(getBlockView(db, LIST)), numbered: true })
+      const rows = getChildren(ctx, LIST).filter((r) => r.view !== undefined).sort((a, b) => present(a.view).rank - present(b.view).rank)
+      expect(rows.map((r) => [present(r.view).headed === true, r.view?.groupAt])).toEqual([[true, 0], [false, 1], [true, 0]])
+    })
+  })
+
   it('reads Tabs and Cards in any case, keeps them through a save, and leaves a word it does not know', () => {
     const source = SOURCE.replace(':FILTER: hide-done\n', ':FILTER: hide-done\n:LAYOUT: Cards\n')
     withWorkspace((_ctx, db) => {

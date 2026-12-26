@@ -46,6 +46,7 @@ const ALEPH_KEYS = [
   'SHOW',
   'LAYOUT',
   'CARD_PICTURE',
+  'NUMBERED',
   'ICON',
   'COVER',
   'TEMPLATE_TAG',

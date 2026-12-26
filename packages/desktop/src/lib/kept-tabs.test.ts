@@ -19,6 +19,13 @@ describe('readView', () => {
     expect(readView('calendar')).toBeNull()
     expect(readView(null)).toBeNull()
   })
+
+  it('reads the weekly review, on a week or on this one', () => {
+    expect(readView({ type: 'review', week: null })).toEqual({ type: 'review', week: null })
+    expect(readView({ type: 'review', week: '2026-12-14' })).toEqual({ type: 'review', week: '2026-12-14' })
+    expect(readView({ type: 'review', week: '2026-13-01' })).toBeNull()
+    expect(readView({ type: 'review' })).toBeNull()
+  })
 })
 
 describe('parseKeptTabs', () => {

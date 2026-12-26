@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { advanceSwitched, startFades } from './graph-fades.js'
 import { MOST_LABELS, paintOverlay, type PaintTools } from './graph-canvas.js'
-import { NODE_VEIL } from './graph-gl.js'
+import { NODE_VEIL, SEARCH_EDGE_ALPHA } from './graph-gl.js'
 import { LABEL_ASCENT_EM, LABEL_GAP_EM, nodeScreenScale } from './graph-labels.js'
 import { ColorChannels, type GraphPaints } from './graph-paints.js'
 import { createScene, paintId, type GraphScene } from './graph-scene.js'
@@ -39,6 +40,7 @@ class Recorder {
   fill() { this.record('fill', this.fillStyle, this.globalAlpha) }
   fillRect(...a: unknown[]) { this.record('fillRect', this.fillStyle, this.globalAlpha, ...a) }
   fillText(text: string, x: number, y: number) { this.record('fillText', text, x, y, this.fillStyle, this.globalAlpha, this.font) }
+  strokeText(text: string, x: number, y: number) { this.record('strokeText', text, x, y, this.strokeStyle, this.globalAlpha) }
   createLinearGradient(...a: unknown[]) {
     this.record('createLinearGradient', ...a)
     const stops: Array<[number, string]> = []
@@ -55,6 +57,7 @@ const PAINTS: GraphPaints = {
   ruleStrong: 'rgb(220, 220, 220)',
   accent: 'rgb(0, 0, 255)',
   tints: new Map(),
+  inks: new Map([['rgb(0, 0, 200)', 'rgb(0, 0, 120)']]),
   family: 'sans-serif',
   semibold: '600',
   motionQuick: 120,
@@ -103,6 +106,29 @@ const paint = (r: Recorder, s: GraphScene, camera = CAMERA) =>
   paintOverlay(r as unknown as CanvasRenderingContext2D, s, camera, VIEW, tools())
 
 describe('paintOverlay', () => {
+  it('draws the label, the raised node and the raised edge a switch hid at their fade, until it ends', () => {
+    const s = scene()
+    s.raisedNodes.set(1, { lit: true, t: 1 })
+    s.raisedEdges.set(0, { lit: true, t: 1 })
+    const was = s.hidden.slice()
+    const wasEdge = s.edgeHidden.slice()
+    s.hidden.set([1, 1, 0, 0])
+    s.edgeHidden[0] = 1
+    startFades(s, was, wasEdge, { arrive: 180, leave: 120 })
+    s.labelZoom.fill(Infinity)
+    advanceSwitched(s.fades, 0, t => t)
+    advanceSwitched(s.fades, 60, t => t)
+    const mid = new Recorder()
+    paint(mid, s)
+    expect(ops(mid, 'fillText').map(c => [c.args[0], c.args[4]])).toEqual([['Zero', 0.5], ['One', 0.5], ['more', 0.5]])
+    expect(ops(mid, 'fill').map(c => c.args[1])).toEqual([0.5])
+    expect(ops(mid, 'stroke').map(c => c.args[2])).toEqual([0.5])
+    advanceSwitched(s.fades, 120, t => t)
+    const gone = new Recorder()
+    paint(gone, s)
+    expect(['fillText', 'fill', 'stroke'].flatMap(op => ops(gone, op))).toEqual([])
+  })
+
   it('leaves the edges and the nodes at rest to the GPU', () => {
     const r = new Recorder()
     paint(r, scene())
@@ -226,5 +252,119 @@ describe('paintOverlay', () => {
     expect(texts).toHaveLength(MOST_LABELS)
     expect(texts).toContain(`n${n - 1}`)
     expect(texts).not.toContain('n0')
+  })
+})
+
+// docs/plans/graph-line-names.md: a lifted line whose fields are read ends in
+// an arrowhead at the value's rim and carries its name.
+describe('what a line says', () => {
+  /** Two nodes of their own radii, the line between them lifted from `lit` and marked. */
+  function pair(lit: number, rb = 6): GraphScene {
+    const s = createScene(2, 1, 0.6)
+    s.x.set([50, 330])
+    s.y.set([60, 200])
+    s.r.set([6, rb])
+    s.lines = [['Job'], ['Client']]
+    s.fill = paintIds(s, [GREY, GREY])
+    s.fillHi = paintIds(s, [BLUE, BLUE])
+    s.source.set([0])
+    s.target.set([1])
+    s.stroke = paintIds(s, [GREY])
+    s.strokeHi = paintIds(s, [BLUE])
+    s.raisedEdges.set(0, { lit: true, t: 1 })
+    s.litNode = lit
+    s.lineMarks.set(0, { own: 'company', ownWidth: 50, other: 'Jobs', otherWidth: 25, room: false, head: 1, name: 1 })
+    return s
+  }
+  const triangle = (r: Recorder) => {
+    const at = r.calls.findIndex((c, i) => c.op === 'moveTo' && r.calls[i + 1]?.op === 'lineTo')
+    return r.calls.slice(at, at + 3).map(c => c.args as [number, number])
+  }
+
+  it.each([
+    [6, 1],
+    [6, 8],
+    [40, 1],
+    [40, 2.5],
+    [2, 0.7],
+  ])('puts the head’s tip on the rim of a value of radius %d at zoom %d', (rb, k) => {
+    const r = new Recorder()
+    const camera = { k, x: 200 - 190 * k, y: 150 - 130 * k }
+    paint(r, pair(0, rb), camera)
+    const [tip, left, right] = triangle(r) as [[number, number], [number, number], [number, number]]
+    const value: [number, number] = [330 * k + camera.x, 200 * k + camera.y]
+    const away = ([x, y]: [number, number]) => Math.hypot(x - value[0], y - value[1])
+    expect(away(tip)).toBeCloseTo(rb * nodeScreenScale(k), 2)
+    // It points at the value: its two back corners stand further off, alike either side.
+    expect(away(left)).toBeGreaterThan(away(tip) + 3)
+    expect(away(right)).toBeGreaterThan(away(tip) + 3)
+  })
+
+  it('reads by the lit end, on a halo, in the lit colour’s ink', () => {
+    const from = new Recorder()
+    paint(from, pair(0))
+    expect(ops(from, 'strokeText').map(c => [c.args[0], c.args[3]])).toEqual([['company', PAINTS.surface]])
+    expect(ops(from, 'fillText').find(c => c.args[0] === 'company')?.args[3]).toBe('rgba(0, 0, 120, 1)')
+    const to = new Recorder()
+    paint(to, pair(1))
+    expect(ops(to, 'strokeText').map(c => c.args[0])).toEqual(['Jobs'])
+  })
+
+  it('leaves out a name too long for its line, and keeps the head', () => {
+    const s = pair(0)
+    const mark = present(s.lineMarks.get(0))
+    mark.ownWidth = 400
+    mark.name = 0
+    const r = new Recorder()
+    paint(r, s)
+    expect(mark.room).toBe(false)
+    expect(ops(r, 'strokeText')).toEqual([])
+    expect(triangle(r)).toHaveLength(3)
+  })
+
+  it('at rest says it from the zoom that shows labels, in their muted ink, under the veil, and in a search dims with its line', () => {
+    const at = (k: number, change: (s: GraphScene) => void = () => undefined) => {
+      const s = pair(0)
+      s.raisedEdges.clear()
+      change(s)
+      const r = new Recorder()
+      paint(r, s, { k, x: 0, y: 0 })
+      return r
+    }
+    expect(ops(at(0.6), 'strokeText')).toEqual([])
+    const shown = at(1, (s) => { s.dim = 0.5 })
+    const name = present(ops(shown, 'fillText').find(c => c.args[0] === 'company'))
+    expect(name.args.slice(3, 5)).toEqual(['rgba(100, 100, 100, 1)', 1])
+    expect(shown.calls.indexOf(name)).toBeLessThan(shown.calls.findIndex(c => c.op === 'fillRect'))
+    const searching = at(1, (s) => { s.matches = new Set([1]) })
+    expect(ops(searching, 'fillText').find(c => c.args[0] === 'company')?.args[4]).toBe(SEARCH_EDGE_ALPHA)
+  })
+
+  it('covers no node’s label: the name waits for room', () => {
+    const s = pair(0)
+    s.count = 2
+    // The value's label, moved over the line's middle.
+    s.x[1] = 330
+    s.labelZoom.set([0, 0])
+    s.width.set([20, 500])
+    const r = new Recorder()
+    paint(r, s, { k: 1, x: 0, y: 0 })
+    const clear = present(s.lineMarks.get(0)).room
+    s.y.set([60, 80])
+    paint(new Recorder(), s, { k: 1, x: 0, y: 0 })
+    expect([clear, present(s.lineMarks.get(0)).room]).toEqual([true, false])
+  })
+
+  it('says nothing of a line hidden, or one not read', () => {
+    const hidden = pair(0)
+    hidden.edgeHidden[0] = 1
+    const unread = pair(0)
+    unread.lineMarks.clear()
+    for (const s of [hidden, unread]) {
+      const r = new Recorder()
+      paint(r, s)
+      expect(ops(r, 'strokeText')).toEqual([])
+      expect(ops(r, 'lineTo')).toEqual([])
+    }
   })
 })

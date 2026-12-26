@@ -4,8 +4,9 @@
 // window: each window is a renderer of its own.
 
 import { useEffect, useRef } from 'react'
+import { isGlobalAction } from '@aleph/shared'
 import { ACTION_GROUPS, type PaletteAction } from './actions.js'
-import { effectiveKeys } from './keymap.js'
+import { effectiveKeys, globalHolder } from './keymap.js'
 
 type Provide = () => readonly PaletteAction[]
 
@@ -28,6 +29,12 @@ export function useProvideActions(key: string, provide: Provide): void {
   }, [key])
 }
 
+/** The keys that run `a`: none when a global action holds them, which takes the press before any window. */
+function keysShown(a: PaletteAction): string | undefined {
+  const keys = effectiveKeys(a.id, a.keys)
+  return keys !== undefined && !isGlobalAction(a.id) && globalHolder(keys) !== null ? undefined : keys
+}
+
 /** The actions on offer now, by group, each id once, with the keys they answer to (K2). */
 export function readActions(groups: readonly string[] = ACTION_GROUPS): PaletteAction[] {
   const seen = new Set<string>()
@@ -36,7 +43,7 @@ export function readActions(groups: readonly string[] = ACTION_GROUPS): PaletteA
     for (const a of provide()) {
       if (seen.has(a.id)) continue
       seen.add(a.id)
-      all.push({ ...a, keys: effectiveKeys(a.id, a.keys) })
+      all.push({ ...a, keys: keysShown(a) })
     }
   }
   return ACTION_GROUPS.filter((g) => groups.includes(g)).flatMap((g) => all.filter((a) => a.group === g))

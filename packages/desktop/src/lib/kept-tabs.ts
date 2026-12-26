@@ -1,4 +1,5 @@
 import type { AppView, Section } from '../contexts/NavigationContext.js'
+import { isIsoDate } from '@aleph/shared'
 import type { HelperTool } from '../contexts/HelperPaneContext.js'
 import type { SideTabId, SideViewId } from './side-tabs.js'
 
@@ -53,6 +54,11 @@ function isText(v: unknown): v is string {
   return typeof v === 'string' && v !== ''
 }
 
+/** The weekly review's view for a kept week, or null. */
+function readReview(week: unknown): AppView | null {
+  return week === null || isIsoDate(week) ? { type: 'review', week } : null
+}
+
 /** A view as the navigation holds one, or null. */
 export function readView(v: unknown): AppView | null {
   if (!isRecord(v)) return null
@@ -63,6 +69,7 @@ export function readView(v: unknown): AppView | null {
     if (focus !== undefined && !isText(focus)) return null
     return focus === undefined ? { type: 'section', section: section as Section } : { type: 'section', section: section as Section, focusBlockId: focus }
   }
+  if (v['type'] === 'review') return readReview(v['week'])
   if (v['type'] === 'block') {
     const { rootId, blockId, hoistStack, pathFrom } = v
     if (!isText(rootId) || !isText(blockId) || !Array.isArray(hoistStack) || !hoistStack.every(isText)) return null

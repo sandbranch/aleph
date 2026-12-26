@@ -7,6 +7,7 @@
 
 import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { useNavigationContext, type AppView } from '../contexts/NavigationContext.js'
+import { SCROLL_WANTED_EVENT } from '../lib/scroll-wanted.js'
 
 /** How long a restore waits for the rows to reach the offset, in frames. */
 const RESTORE_FRAMES = 60
@@ -46,6 +47,7 @@ export function useHistoryScroll(scroller: RefObject<HTMLElement | null>): void 
       el.style.overflowAnchor = anchoring
       el.removeEventListener('wheel', stop)
       el.removeEventListener('pointerdown', stop)
+      el.removeEventListener(SCROLL_WANTED_EVENT, stop)
       window.removeEventListener('keydown', stop, true)
     }
     // The page loads its rows after it mounts: wait for them to reach the
@@ -70,6 +72,7 @@ export function useHistoryScroll(scroller: RefObject<HTMLElement | null>): void 
     }
     el.addEventListener('wheel', stop, { passive: true })
     el.addEventListener('pointerdown', stop)
+    el.addEventListener(SCROLL_WANTED_EVENT, stop)
     window.addEventListener('keydown', stop, true)
     raf = requestAnimationFrame(step)
     return stop

@@ -5,7 +5,7 @@
 
 import { LIST_HEAD, type FormulaColumn, type FormulaList, type FormulaListValue, type FormulaValue } from '../types/formula.js'
 import type { Arg, List, ListFrom, Scalar } from './call.js'
-import { EMPTY, ERRORS } from './values.js'
+import { bool, EMPTY, ERRORS } from './values.js'
 
 /** One value: typed or computed in the formula (`direct`), or read through a link. */
 export function scalar(v: FormulaValue, direct = true): Scalar {
@@ -17,18 +17,28 @@ export function listOf(items: readonly FormulaValue[], from?: ListFrom): List {
   return from === undefined ? { kind: 'list', items } : { kind: 'list', items, from }
 }
 
-/** A column as a list: its items made only when a function reads them one by one; of nodes when `from` says where they come from. */
-export function columnList(column: FormulaColumn, from: ListFrom | null): List {
+/** A column as a list: its items made only when a function reads them one by one; of nodes when `from` says where they come from; a comparison's with its `mask`. */
+export function columnList(column: FormulaColumn, from: ListFrom | null, mask?: Uint8Array): List {
   let items: FormulaValue[] | null = null
   return {
     kind: 'list',
     column,
     ...(from === null ? {} : { from }),
+    ...(mask === undefined ? {} : { mask }),
     get items(): readonly FormulaValue[] {
       items ??= Array.from({ length: column.length }, (_, i) => column.at(i))
       return items
     },
   }
+}
+
+const TRUE = bool(true)
+const FALSE = bool(false)
+
+/** A comparison's truths as a list of plain values (backlog #1713): its items the shared TRUE and FALSE, and its mask for FILTER. */
+export function maskList(mask: Uint8Array): List {
+  const column: FormulaColumn = { length: mask.length, at: (i) => (mask[i] === 1 ? TRUE : FALSE), numbers: () => null }
+  return columnList(column, null, mask)
 }
 
 /** How many items a list holds, with no item made. */

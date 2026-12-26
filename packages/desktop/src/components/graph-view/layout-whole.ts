@@ -8,6 +8,8 @@ import { movementSavedAs } from '../../lib/graph-saves.js'
 import { slotHash } from '../../lib/graph-seeds.js'
 import type { LabelBoxes } from '../../lib/graph-settle.js'
 import { settleAway } from '../../lib/graph-settle-worker.js'
+import { aimAtPlaces, newGlide } from '../../lib/graph-glide.js'
+import { prefersReducedMotion } from '../../lib/motion.js'
 import type { GraphRun } from './run.js'
 
 /**
@@ -110,6 +112,8 @@ export function installLayoutWhole(run: GraphRun): () => void {
   // nodes as layout; an open's names no one (E84, `movementSavedAs`).
   function endMoving() {
     run.moving = null
+    run.glide = null
+    layout.into = null
     layoutEnded()
     const moved: number[] = []
     for (let i = 0; i < n; i++) {
@@ -140,6 +144,22 @@ export function installLayoutWhole(run: GraphRun): () => void {
   }
   run.endMoving = endMoving
 
+  // A graph the finish settles whole glides from a run's start to rest
+  // (lib/graph-glide.ts): the run's reads land as the glide's targets,
+  // which start where the nodes are drawn, and a glide under way keeps its
+  // speed. Past it, and under reduced motion, the drawing takes the run's
+  // places as they land.
+  function glideRun(count: number) {
+    if (count <= FINISH.fullMost && !prefersReducedMotion()) {
+      if (run.glide === null) run.glide = newGlide(scene)
+      else aimAtPlaces(run.glide, scene)
+      layout.into = { x: run.glide.tx, y: run.glide.ty }
+    } else {
+      run.glide = null
+      layout.into = null
+    }
+  }
+
   // The whole graph's layout, on the GPU: every shown node, those `keep`
   // names held where they stand.
   function wholeRun(layoutRun: { alpha: number; decay: number }, keep: (i: number) => boolean) {
@@ -167,6 +187,7 @@ export function installLayoutWhole(run: GraphRun): () => void {
       links[2 * linked + 1] = b
       linked++
     }
+    glideRun(count)
     const nodeSize = tuningRef.current.nodeSize
     const pinned = new Uint8Array(count)
     const radii = new Float32Array(count)
@@ -181,13 +202,18 @@ export function installLayoutWhole(run: GraphRun): () => void {
       pinned,
       radii,
       alpha: layoutRun.alpha,
-      forces: cosmosForces(tuningRef.current, layoutRun.decay),
+      forces: cosmosForces(tuningRef.current, layoutRun.decay, count),
     })
     run.moving = 'whole'
     run.requestFrame()
   }
   run.wholeRun = wholeRun
   layout.onPlaces = () => {
+    // Gliding, a read moves the targets; the drawn places follow at the frame.
+    if (run.glide !== null) {
+      run.requestFrame()
+      return
+    }
     placesMoved()
     run.ticked = true
     // Held for a drag: the drawing takes the scene's places from here.
@@ -289,7 +315,9 @@ export function installLayoutWhole(run: GraphRun): () => void {
     const count = nodes.length
     if (count <= FINISH.fullMost) {
       run.moving = null
-      run.localRun(new Map(nodes.map((i) => [i, 0])), FINISH.alpha, true)
+      // Its ticks as fast as they run, from the run's last places, and the
+      // drawing gliding on to each (lib/graph-glide.ts).
+      run.localRun(new Map(nodes.map((i) => [i, 0])), FINISH.alpha, true, run.glide !== null)
       return
     }
     const t = tuningRef.current

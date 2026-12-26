@@ -44,6 +44,7 @@ import { RowEvaluating, chainKey, type GraphNow, type KeeperReads } from './form
 import { ANCESTOR_LEVELS, readAncestorsOf, type AncestorRead } from './formula-world.js'
 import { BINDING_TAGS, variableValue, type DefState, type FieldChanges, type KeptF, type Reads } from './formula-fields.js'
 import type { Ctx } from './context.js'
+import { whileFits, type Fits } from './formula-slices.js'
 
 /** A computed property's column across a list: its key on the keeper's stack and among the values read. */
 export function columnKey(list: string, def: string): string {
@@ -237,9 +238,8 @@ const rowHolders = (join: string) =>
   'WITH r(k, rid) AS (SELECT key, value FROM json_each(@rows)) SELECT r.k, b.id, ' +
   'EXISTS (SELECT 1 FROM block_properties WHERE block_id = b.id AND property_id = @def) ' +
   `OR EXISTS (SELECT 1 FROM block_tags WHERE block_id = b.id AND tag IN (${BINDING_TAGS})), ` +
-  // The properties the formula links that the node holds two values or more of (backlog #31).
-  '(SELECT json_group_array(mp.property_id) FROM block_properties mp WHERE mp.block_id = b.id AND mp.property_id IN (SELECT value FROM json_each(@links)) ' +
-  `AND (SELECT COUNT(*) FROM (SELECT 1 FROM block_property_values mv WHERE mv.property_id = mp.id LIMIT 2)) = 2) FROM r ${join}`
+  // Each property the node holds two values or more of (backlog #31), one row each, by the index's mark (v69, backlog #1292).
+  `mp.property_id FROM r ${join} LEFT JOIN block_properties mp ON mp.block_id = b.id AND mp.several = 1`
 const ROW_HOLDERS_PLACED = rowHolders('JOIN placements p ON p.rowid = r.rid JOIN blocks b ON b.id = p.block_id')
 const ROW_HOLDERS_BY_BLOCK = rowHolders('JOIN blocks b ON b.rowid = r.rid')
 
@@ -247,19 +247,26 @@ const ROW_HOLDERS_BY_BLOCK = rowHolders('JOIN blocks b ON b.rowid = r.rid')
 interface RowHolder {
   readonly id: string
   readonly has: boolean
-  readonly several: readonly string[]
+  readonly several: string[]
 }
 
 /** The nodes of a list's rows by their rowids, each with whether it has the property and which of `links` it holds several values of, in one statement; null for a row gone. */
 function readRowHolders(db: Database, byBlock: boolean, rowids: readonly number[], def: string, links: readonly string[]): Array<RowHolder | null> {
   const out = new Array<RowHolder | null>(rowids.length).fill(null)
   if (rowids.length === 0) return out
+  // The index marks the properties a node holds several values of (v69), so
+  // no row counts its values: a node comes once for each marked property,
+  // and the ones the formula links are kept.
   const rows = statement(db, byBlock ? ROW_HOLDERS_BY_BLOCK : ROW_HOLDERS_PLACED, { raw: true }).all({
     rows: JSON.stringify(rowids),
     def,
-    links: JSON.stringify(links),
-  }) as Array<[number, string, number, string]>
-  for (const [k, id, has, several] of rows) out[k] = { id, has: has === 1, several: JSON.parse(several) as string[] }
+  }) as Array<[number, string, number, string | null]>
+  const linked = new Set(links)
+  for (const [k, id, has, marked] of rows) {
+    let holder = out[k]
+    if (holder === null || holder === undefined) out[k] = holder = { id, has: has === 1, several: [] }
+    if (marked !== null && linked.has(marked)) holder.several.push(marked)
+  }
   return out
 }
 
@@ -298,6 +305,8 @@ export interface RowWork {
   readonly options: FormulaOptions
   /** The keeper's hash of a row's id: a list a row reads for itself is hashed as the kept ones are. */
   readonly hash: RowHash
+  /** Asked before each row by a slice's work (`formula-slices.ts`): the rows after its no stay stale. */
+  readonly fits?: Fits | undefined
 }
 
 /** A column's reads as its rows add to them: sets the column owns, grown in place. */
@@ -552,7 +561,7 @@ export class ColumnWork {
             },
           }
     if (reads !== null) this.graphs.set(key, reads)
-    for (let k = 0; k < rows.length; k++) {
+    for (const k of whileFits(rows.length, work.fits)) {
       const i = rows[k] ?? 0
       const holder = holders[k]
       if (holder === null || holder === undefined || !holder.has || formula === null) {

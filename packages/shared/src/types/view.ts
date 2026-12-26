@@ -1,8 +1,8 @@
 // A list's view (V1, docs/plans/views.md): how a parent or a search node
 // shows the rows under it, sorted, filtered and grouped, and what each row
 // shows besides its text. Something the user configures, so it is kept in
-// the file, on the block, as `:SORT:`, `:GROUP:`, `:FILTER:`, `:SHOW:` and
-// `:LAYOUT:`; the file keeps the rows in your order.
+// the file, on the block, as `:SORT:`, `:GROUP:`, `:FILTER:`, `:SHOW:`,
+// `:LAYOUT:` and `:NUMBERED:`; the file keeps the rows in your order.
 
 import type { AncestorEntry } from './ancestor.js'
 import type { SearchQuery } from './search.js'
@@ -90,6 +90,13 @@ export interface BlockView {
    * kept under the other layouts, for a return to Cards.
    */
   cardPicture?: CardPicture
+  /**
+   * Each row under the list shows its number, and the rows under those carry
+   * on from it (docs/plans/numbered-rows.md); absent for off. Kept in the
+   * drawer as `:NUMBERED: t`, and kept under Tabs and Cards, which show none.
+   * The numbers are worked out in the window and written in no row.
+   */
+  numbered?: boolean
 }
 
 /** Where a card's picture comes from: the node's cover, a field holding an image, or nowhere. */
@@ -176,6 +183,7 @@ export function isNoView(view: BlockView | null | undefined): boolean {
       view.where == null &&
       formatViewLayout(view.layout) === null &&
       isCoverPicture(view.cardPicture) &&
+      view.numbered !== true &&
       (view.showFields === null || view.showFields.length === 0))
   )
 }
@@ -233,6 +241,15 @@ export interface ViewGroup {
   nodeId: string | null
 }
 
+export interface HeadingPlace {
+  /**
+   * In a numbered document read by window, how many headings stand before this
+   * row, in its group where the list groups (docs/plans/numbered-rows.md).
+   * Beside `ViewPlace`, which a list in your order gives no row.
+   */
+  headingAt?: number
+}
+
 /** Where a row shows in its list's view: its place, and its group. */
 export interface ViewPlace {
   rank: number
@@ -245,6 +262,12 @@ export interface ViewPlace {
   headed?: true
   /** The list is sorted: a row moved by hand can't show where it went. */
   sorted: boolean
+  /**
+   * The row's place in its group, from 0, in a numbered list that groups
+   * (docs/plans/numbered-rows.md): a window of a long list that starts inside
+   * a group counts from it. Absent elsewhere.
+   */
+  groupAt?: number
   /** The values of the fields the list shows, drawn at the row's end. */
   details?: ViewDetail[]
   /** The row's path, drawn above it: a search node's results, with paths on. */
@@ -272,6 +295,16 @@ export interface ViewDetail {
 }
 
 // --- the drawer's words ------------------------------------------------------
+
+/** `:NUMBERED:`'s value: `t`, or null for off, which writes nothing. */
+export function formatViewNumbered(numbered: boolean | null | undefined): string | null {
+  return numbered === true ? 't' : null
+}
+
+/** `:NUMBERED:` read back: on for `t`, any case, and nothing else. */
+export function parseViewNumbered(text: string | null | undefined): boolean {
+  return (text ?? '').trim().toLowerCase() === 't'
+}
 
 /**
  * `:SORT:`'s value: `text`, `created` or `edited`, or `field <key>`, then

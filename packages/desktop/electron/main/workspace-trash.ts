@@ -17,13 +17,14 @@
 // the next open or reload joins it.
 
 import type { Database } from 'better-sqlite3'
-import { TAGS_BLOCK_ID, parse } from '@aleph/org'
-import { hashText, holdsRows, isAnchor, leftOut, type Unwritten } from './org-file-state.js'
+import { parse } from '@aleph/org'
+import { dropsAtOpen, hashText, isAnchor, leftOut, type Unwritten } from './org-file-state.js'
 import { renderTrash, type Carried, type RenderedTrash } from './org-sync/trash-render.js'
 import type { RenderedOrg, Touched } from './org-sync/org-writer.js'
 import { forgetFile, readRecords, readText, recordFile, writeCopyText, type FileRecord, type FoundText } from './workspace-files.js'
 import { present, now as clockNow } from '@aleph/shared'
 import { statement } from './db/statements.js'
+import { ownFieldsBelowArm, rowsBelowArm } from './services/node-places.js'
 import { keepTrash, takeKeptTrash } from './trash-kept.js'
 
 export const TRASH_FILE = 'trash.org'
@@ -100,7 +101,7 @@ export function writeTrashFile(db: Database, folder: string, trash: RenderedTras
 
 /**
  * The blocks the next open drops (`org_unwritten`): those the org file
- * leaves out that hold rows (`leftOut`) and the trash file doesn't hold, and
+ * leaves out that hold rows or that nothing names (`leftOut`) and the trash file doesn't hold, and
  * every block in the trash the trash file leaves out, with its trash row.
  */
 export function unwrittenBeside(db: Database, leftOut: readonly string[], trash: RenderedTrash): string[] {
@@ -114,7 +115,7 @@ export function unwrittenBeside(db: Database, leftOut: readonly string[], trash:
 /**
  * `unwrittenBeside`'s answer for the blocks in `asked` alone, the ones a
  * save's writes may have moved in or out of the files (EA12b): each block
- * the index holds that the files leave out, holding rows, and the trash file
+ * the index holds that the files leave out, holding rows or named by nothing, and the trash file
  * doesn't hold, and each trash row the trash file leaves out.
  */
 function unwrittenAmong(db: Database, asked: readonly string[], carries: Carried, trash: RenderedTrash): string[] {
@@ -122,12 +123,12 @@ function unwrittenAmong(db: Database, asked: readonly string[], carries: Carried
   const json = JSON.stringify(asked)
   const live = new Set(statement(db, 'SELECT id FROM blocks WHERE id IN (SELECT value FROM json_each(?))', { pluck: true }).all(json) as string[])
   const trashed = new Set(statement(db, 'SELECT block_id FROM trash WHERE block_id IN (SELECT value FROM json_each(?))', { pluck: true }).all(json) as string[])
-  const holds = holdsRows(db)
+  const drops = dropsAtOpen(db)
   return asked.filter(id => {
     if (trash.held.has(id)) return false
     // A trash row the trash file leaves out, a block of its own or not.
     if (trashed.has(id)) return true
-    return live.has(id) && !isAnchor(id) && !carries.has(id) && holds(id)
+    return live.has(id) && !isAnchor(id) && !carries.has(id) && drops(id)
   })
 }
 
@@ -145,12 +146,13 @@ export function unwrittenAfter(
 ): Unwritten {
   if (out.asked === null) return { all: unwrittenBeside(db, leftOut(db, out.carries), trash) }
   // What the files left out before, which a block placed again brings back;
-  // and what lies under a block the files no longer carry, which goes with it.
+  // and what lies under a block the files no longer carry, which goes with it:
+  // its rows, and the values that live in its fields alone, which its heading
+  // writes (#1930), each with what lies under it.
   const asked = new Set([...out.asked, ...(statement(db, 'SELECT block_id FROM org_unwritten', { pluck: true }).all() as string[])])
   const gone = out.moved.filter(id => !out.carries.has(id))
   if (gone.length > 0) {
-    for (const id of statement(db, 'WITH RECURSIVE under(id) AS (SELECT block_id FROM placements WHERE parent_id IN (SELECT value FROM json_each(?)) ' +
-          'UNION SELECT p.block_id FROM placements p JOIN under ON p.parent_id = under.id) SELECT id FROM under', { pluck: true })
+    for (const id of statement(db, `WITH RECURSIVE under(id) AS (SELECT value FROM json_each(?) UNION ${rowsBelowArm('under')} UNION ${ownFieldsBelowArm('under')}) SELECT id FROM under`, { pluck: true })
       .all(JSON.stringify(gone)) as string[]) {
       asked.add(id)
     }
@@ -165,9 +167,20 @@ export function unwrittenAfter(
 }
 
 /**
+ * Whether a year, month or day the trash file's text read is carried
+ * otherwise now (`RenderedTrash.dates`): a link typed to an empty day writes
+ * it with no write to the day, and a trashed day after it then goes back
+ * after it (backlog #1944).
+ */
+function datesMoved(last: RenderedTrash, written: Carried): boolean {
+  for (const [id, was] of last.dates) if (written.has(id) !== was) return true
+  return false
+}
+
+/**
  * The trash file beside a session's index. A save renders it again when the
  * writes since the last touched what it reads, a block in or out of the
- * trash, a definition or a tag, and writes it, before the org file, when its
+ * trash or a definition, and writes it, before the org file, when its
  * text changed. With `kept`, the last render outlives the launch
  * (`trash-kept.ts`, #1988): the session's close keeps it there, and the
  * next session's first save starts from it, when the index is still the one
@@ -197,7 +210,7 @@ export class TrashFile {
 
   /** The trash beside an org file carrying `written`, after writes that touched `touched`. */
   render(written: Carried, touched: Touched): RenderedTrash {
-    if (this.last === null || this.reaches(this.last, touched)) this.last = renderTrash(this.db, written)
+    if (this.last === null || this.reaches(this.last, touched) || datesMoved(this.last, written)) this.last = renderTrash(this.db, written)
     return this.last
   }
 
@@ -236,16 +249,52 @@ export class TrashFile {
     const ids = [...touched.blocks, ...touched.parents]
     if (ids.length === 0) return false
     if (ids.some(id => last.reads.has(id))) return true
-    // Into the trash, or a definition or tag, whose names and keys it writes.
+    if (last.places.length > 0 && this.movesAPlace(last.places, touched)) return true
+    // Into the trash, or a definition, since a field's key comes from every
+    // definition's name. A tag touched is not enough (#1983): a trashed row
+    // writes its tags by name, and a rename rewrites those rows, which the
+    // render reads; a trashed tag and the tags it names are read too. Before,
+    // every save that touched a tag rendered the whole trash.
     return (
       statement(
         this.db,
         'WITH t(id) AS (SELECT value FROM json_each(?)) ' +
           'SELECT EXISTS (SELECT 1 FROM trash WHERE block_id IN (SELECT id FROM t)) ' +
-          'OR EXISTS (SELECT 1 FROM property_definitions WHERE id IN (SELECT id FROM t)) ' +
-          'OR EXISTS (SELECT 1 FROM placements WHERE parent_id = ? AND block_id IN (SELECT id FROM t))',
+          'OR EXISTS (SELECT 1 FROM property_definitions WHERE id IN (SELECT id FROM t))',
         { pluck: true },
-      ).get(JSON.stringify(ids), TAGS_BLOCK_ID) === 1
+      ).get(JSON.stringify(ids)) === 1
+    )
+  }
+
+  /**
+   * Whether the writes reach a place the trash names: its parent's own row,
+   * whose label the line writes, or a row put in the parent's list between
+   * the place and the row named before it (#1983). Any other change to the
+   * list leaves the line as it was: a row the file leaves out that the
+   * render read past is in `reads`, and so is the row named. Before, the
+   * parent was read whole, so a tag put on any row, which files the row in
+   * the Library, rendered the whole trash once a trashed tagged row had a
+   * place there: 2,400 statements with 400 rows in the trash.
+   */
+  private movesAPlace(places: RenderedTrash['places'], touched: Touched): boolean {
+    const parents = new Set(places.map(p => p[0]))
+    if (touched.blocks.some(id => parents.has(id))) return true
+    const lists = new Set(touched.parents.filter(id => parents.has(id)))
+    if (lists.size === 0 || touched.blocks.length === 0) return false
+    const around = places.filter(p => lists.has(p[0]))
+    return (
+      statement(
+        this.db,
+        'WITH t(id) AS (SELECT value FROM json_each(@touched)), ' +
+          "p(parent, block, after) AS (SELECT value ->> '$[0]', value ->> '$[1]', value ->> '$[2]' FROM json_each(@places)) " +
+          'SELECT EXISTS (SELECT 1 FROM p ' +
+          'JOIN placements here ON here.parent_id = p.parent AND here.block_id = p.block ' +
+          'JOIN placements put ON put.parent_id = p.parent AND put.block_id IN (SELECT id FROM t) ' +
+          'LEFT JOIN placements prior ON prior.parent_id = p.parent AND prior.block_id = p.after ' +
+          'WHERE (put.position, put.rowid) < (here.position, here.rowid) ' +
+          'AND (p.after IS NULL OR (put.position, put.rowid) > (prior.position, prior.rowid)))',
+        { pluck: true },
+      ).get({ touched: JSON.stringify(touched.blocks), places: JSON.stringify(around) }) === 1
     )
   }
 }

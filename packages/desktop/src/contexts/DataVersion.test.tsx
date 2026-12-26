@@ -13,7 +13,7 @@ import { blockRow } from '../../test-support/block-rows.js'
 import { listIn } from '../../test-support/children-service-mock.js'
 import { localDataService } from '../services/local-data-service.js'
 import { mockedMethod } from '../../test-support/mocked-method.js'
-import { setHistoryScope } from '../lib/history-scope.js'
+import { historyScope, setHistoryScope } from '../lib/history-scope.js'
 import { useChildren } from '../hooks/useChildren.js'
 
 vi.mock('../services/local-data-service.js', async () => (await import('../../test-support/children-service-mock.js')).childrenServiceMock())
@@ -361,6 +361,28 @@ describe('an edit made at the key', () => {
     expect(seen.filter((s) => s !== 'x|y')).toEqual([])
   })
 
+  it('keeps an edit made while a list already read waits for the lists under its new rows (backlog #1966)', async () => {
+    const gate: { open: (() => void) | null } = { open: null }
+    const fetchLists = vi.fn(async (parentIds: Array<string | null>) => {
+      const read = parentIds.map((p) => lists[p ?? 'null'] ?? [])
+      if (parentIds.includes('z')) await new Promise<void>((resolve) => { gate.open = resolve })
+      return read
+    })
+    const { seen, api } = mountEdits(fetchLists)
+    await waitFor(() => { expect(seen.at(-1)).toBe('x,y|') })
+    // A row the window has not shown yet: its list is read after the one it is in...
+    lists = { a: placed('a', ['x', 'y', 'z']), b: [], z: [] }
+    act(() => { present(api.ctx).bump(['children:a', 'children:b']) })
+    await waitFor(() => { expect(gate.open).not.toBeNull() })
+    // ...and an edit lands, and is confirmed, before that second answer.
+    act(() => { present(api.ctx).settleEdit(present(present(api.ctx).landEdit([moveY])), true) })
+    expect(seen.at(-1)).toBe('x|y')
+    seen.length = 0
+    await act(async () => { gate.open?.() })
+    await waitFor(() => { expect(seen.at(-1)).toBe('x,z|y') })
+    expect(seen.filter((s) => s !== 'x,z|y' && s !== 'x|y')).toEqual([])
+  })
+
   it('puts the row back when the main process refuses it', async () => {
     const { seen, api } = mountEdits()
     await waitFor(() => { expect(seen.at(-1)).toBe('x,y|') })
@@ -502,5 +524,66 @@ describe('a long list held by window (EA10, docs/plans/ea10-long-lists-by-window
     expect(present(api.x).held.runs).toEqual([[0, 500], [N - 1, 2]])
     expect(present(present(api.x).items.at(-1)).block.id).toBe('y')
     expect(present(api.top).items.map((r) => r.block.id)).toEqual(['x'])
+  })
+})
+
+describe('a refresh that switches the version in view (backlog #1831)', () => {
+  /** A list on screen, whose reads wait for `answer` and record the version each was made in. */
+  function mountSwitch() {
+    const asked: string[] = []
+    const gate: { held: boolean; answer: Array<() => void> } = { held: false, answer: [] }
+    const fetchLists = vi.fn(async (parentIds: Array<string | null>) => {
+      asked.push(historyScope() ?? 'today')
+      // Read now; answered once the test says.
+      const read = parentIds.map(listOf)
+      if (gate.held) await new Promise<void>((resolve) => { gate.answer.push(resolve) })
+      return read
+    })
+    const seen: string[] = []
+    const api: { refresh: ReturnType<typeof useDataVersion>['refreshEverything'] } = { refresh: () => {} }
+    function Probe() {
+      const a = useChildren('a')
+      api.refresh = useDataVersion().refreshEverything
+      seen.push(`${historyScope() ?? 'today'} ${shown(a.items)}`)
+      return null
+    }
+    render(<DataVersionProvider fetchLists={fetchLists}><Probe /></DataVersionProvider>)
+    return { asked, gate, seen, api }
+  }
+
+  it('reads in the other version while the page keeps its own, and lands with it', async () => {
+    const { asked, gate, seen, api } = mountSwitch()
+    await waitFor(() => { expect(seen.at(-1)).toBe('today x,y') })
+    asked.length = 0
+    gate.held = true
+    const to: { lists: (() => void) | null } = { lists: null }
+    act(() => { api.refresh(undefined, { scope: 'v1', land: (lists) => { to.lists = lists } }) })
+    expect(asked).toEqual(['v1'])
+    // A read the page on screen makes meanwhile is made in its own version.
+    expect(historyScope()).toBeNull()
+    // The lists under its rows answer at once.
+    gate.held = false
+    await act(async () => { gate.answer.forEach((answer) => { answer() }) })
+    await waitFor(() => { expect(to.lists).not.toBeNull() })
+    expect(asked.every((at) => at === 'v1')).toBe(true)
+    expect(seen.at(-1)).toBe('today x,y')
+    seen.length = 0
+    act(() => { to.lists?.() })
+    expect(historyScope()).toBe('v1')
+    expect([...new Set(seen)]).toEqual(['v1 x,y'])
+  })
+
+  it('shows a change to today that arrives while the way back is being read', async () => {
+    const { gate, seen, api } = mountSwitch()
+    await waitFor(() => { expect(seen.at(-1)).toBe('today x,y') })
+    setHistoryScope('v1')
+    gate.held = true
+    act(() => { api.refresh(undefined, { scope: null, land: (lists) => { lists() } }) })
+    // Another window writes after today's list was read.
+    store = { a: ['x', 'y', 'z'], b: [] }
+    act(() => { bridgeHear(changeSet(1, { lists: ['a'] }), false) })
+    gate.held = false
+    await act(async () => { gate.answer.forEach((answer) => { answer() }) })
+    await waitFor(() => { expect(seen.at(-1)).toBe('today x,y,z') })
   })
 })

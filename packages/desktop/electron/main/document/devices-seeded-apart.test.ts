@@ -8,7 +8,7 @@
 // tests hold the fix of #1378.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cpSync, rmSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { hostTimeZone, present } from '@aleph/shared'
 import { openDatabase } from '../db/index.js'
@@ -21,8 +21,10 @@ import { positionAfterLast } from '../services/positions.js'
 import { WorkspaceDocument } from './document.js'
 import { oldestLineage } from './lineage.js'
 import { loro } from './loro.js'
-import { runRejoinImport } from './rejoin.js'
+import { importAsJob } from '../../../test-support/take-job.js'
 import { decideRole } from './role.js'
+import { assetHold } from '../session/asset-hold.js'
+import { assetStorageStats, trashUnusedAssets } from '../services/assets.js'
 import { differences, indexState } from './test-support.js'
 import { exchange, settled, withDevices, type Device } from '../../../test-support/devices.js'
 import { PERSON, PROJECT, STEP } from '../../../test-support/writer-workspace.js'
@@ -82,14 +84,15 @@ function apartComputer(a: Device, writes = false): { c: Apart['c']; putBack: () 
   // Its seed is later than the first computer's: its document is the newer.
   const clock = { now: a.clock.now + 60_000 }
   const doc = new WorkspaceDocument(db, { dir, folder: a.doc.folder.folder, zone, later: () => {}, now: () => clock.now, writes: () => writes })
+  const c = { ctx: { db, requestOrgSync: () => {} }, doc, clock, role: { writes }, dir }
   return {
-    c: { ctx: { db, requestOrgSync: () => {} }, doc, clock, role: { writes }, dir },
+    c,
     putBack: () => {
       cpSync(aside, documentDir, { recursive: true })
       return version
     },
     close: () => {
-      doc.close()
+      c.doc.close()
       db.close()
     },
   }
@@ -99,9 +102,9 @@ function apartComputer(a: Device, writes = false): { c: Apart['c']; putBack: () 
  * The first computer writes and saves; the new one loads those files with no base there, seeds a minute later, and
  * each writes once (the first PERSON, the new one STEP) and the two exchange. Then `check`.
  */
-async function seededApart(check: (x: Apart) => void): Promise<void> {
+async function seededApart(check: (x: Apart) => void | Promise<void>): Promise<void> {
   await withDevices(
-    (a) => {
+    async (a) => {
       const { c, putBack, close } = apartComputer(a)
       try {
         c.doc.open()
@@ -115,7 +118,7 @@ async function seededApart(check: (x: Apart) => void): Promise<void> {
         updateBlock(c.ctx, STEP, SECOND, null, { at: c.clock.now })
         settled(c)
         exchange([a, c])
-        check({ a, c, putBack })
+        await check({ a, c, putBack })
       } finally {
         close()
       }
@@ -141,14 +144,136 @@ function roleBeside(c: Device, a: Device): ReturnType<typeof decideRole> {
 
 /** The rejoin as the session runs it with no jobs host: the import, then the landing a part a step. */
 function rejoinThroughRecord(c: Apart['c'], version: string, between?: () => void): void {
-  const ran = runRejoinImport({ kind: 'take', dir: c.dir, folder: c.doc.folder.folder, deviceId: c.doc.identity.id, waiting: [], rejoin: version }, () => {})
-  expect(ran.imported, 'the rejoin imported').toBe(true)
+  expect(importAsJob(c, version), 'the rejoin imported').toBe(true)
   expect(c.doc.beginTakeApply()).toBe(true)
   between?.()
   for (let i = 0; i < 100_000 && !c.doc.takeStep(1, 0).done; i++) {
     // A part a step.
   }
   settled(c)
+}
+
+/** What Settings › Storage lists as unused on `d`, writing the files, and what Clean up moves there. */
+async function cleanUp(d: Device): Promise<{ held: string | null; unused: string[]; moved: string[] }> {
+  const folder = d.doc.folder.folder
+  const held = assetHold({ writing: true, apart: false }, d.doc, d.clock.now)
+  const unused = assetStorageStats(folder, d.ctx.db, held).unused.map((u) => u.name)
+  const moved: string[] = []
+  const trash = (file: string) => {
+    moved.push(file)
+    return Promise.resolve()
+  }
+  await trashUnusedAssets(folder, d.ctx.db, trash, ['plan.png'], held)
+  return { held, unused, moved }
+}
+
+/** A picture added on `d`: its file in the folder, and the node that names it. */
+function addPicture(d: Device): void {
+  const assets = join(d.doc.folder.folder, 'assets')
+  mkdirSync(assets, { recursive: true })
+  writeFileSync(join(assets, 'plan.png'), Buffer.alloc(40))
+  createBlock(d.ctx, '[[file:assets/plan.png][plan.png]]', null, PROJECT, positionAfterLast(d.ctx.db, PROJECT))
+  settled(d)
+}
+
+describe('Clean up beside a computer that is apart (#1952)', () => {
+  it.each(['the newer', 'the older'] as const)(
+    'lists and moves nothing the other names, with the other %s',
+    async (which) => {
+      await withDevices(
+        async (a) => {
+          const { c, putBack, close } = apartComputer(a)
+          try {
+            c.doc.open()
+            c.doc.settle()
+            const [writer, other] = which === 'the newer' ? [a, c] : [c, a]
+            addPicture(other)
+            exchange([a, c])
+            expect(writer.doc.inStep(), 'it has nothing of the other to hear').toBe(true)
+            expect(await cleanUp(writer)).toEqual({ held: 'other-apart', unused: [], moved: [] })
+            // Joined, its edits heard: the picture is used, and nothing holds Clean up.
+            rejoinThroughRecord(c, putBack())
+            exchange([a, c])
+            expect(existsSync(join(a.doc.folder.folder, 'assets', 'plan.png'))).toBe(true)
+            expect(await cleanUp(writer)).toEqual({ held: null, unused: [], moved: [] })
+          } finally {
+            close()
+          }
+        },
+        [true, false],
+      )
+    },
+    120_000,
+  )
+})
+
+describe('Clean up once a computer that was apart has joined (#1952)', () => {
+  it('waits until what it wrote while apart is heard, whichever of its files sync brings first', async () => {
+    await seededApart(async ({ a, c, putBack }) => {
+      const { folder } = c.doc
+      const facts = join(folder.deviceDir, 'device.json')
+      addPicture(c)
+      exchange([a])
+      const apartFacts = readFileSync(facts)
+      const waits = async (why: string) => {
+        exchange([a])
+        expect(a.doc.inStep(), 'it hears every log that is here').toBe(true)
+        expect(await cleanUp(a), why).toEqual({ held: 'other-apart', unused: [], moved: [] })
+      }
+      expect(importAsJob(c, putBack())).toBe(true)
+      expect(c.doc.beginTakeApply()).toBe(true)
+      while (!c.doc.takeStep(1, 0).done) {
+        // A part a step.
+      }
+      expect(folder.readDevice(c.doc.identity.id), 'landed, its log still to take the edits').toMatchObject({ seed: a.doc.lineage()?.seed, rejoined: null })
+      const log = present(folder.logs().at(-1)).path
+      const emptied = readFileSync(log)
+      await waits('landed, and its log not written')
+      settled(c)
+      const joinedFacts = readFileSync(facts)
+      const joinedLog = readFileSync(log)
+      expect(folder.readDevice(c.doc.identity.id)?.rejoined).toEqual({ day: present(folder.logs().at(-1)).day, end: joinedLog.length })
+      writeFileSync(log, emptied)
+      await waits('its facts here, its log still to come')
+      writeFileSync(facts, apartFacts)
+      writeFileSync(log, joinedLog)
+      await waits('its log here, its facts still to come')
+      writeFileSync(facts, joinedFacts)
+      expect(await cleanUp(a), 'both here: the picture is used').toEqual({ held: null, unused: [], moved: [] })
+      // A write after it leaves the mark as it was.
+      updateBlock(c.ctx, STEP, 'Written after the join', null, { at: c.clock.now })
+      settled(c)
+      expect(readFileSync(facts)).toEqual(joinedFacts)
+    })
+  }, 120_000)
+
+  it('waits for nothing from one that wrote nothing while apart', async () => {
+    await withDevices(
+      async (a) => {
+        const { c, putBack, close } = apartComputer(a)
+        try {
+          c.doc.open()
+          c.doc.settle()
+          rejoinThroughRecord(c, putBack())
+          exchange([a, c])
+          expect(c.doc.folder.readDevice(c.doc.identity.id)).not.toHaveProperty('rejoined')
+          expect((await cleanUp(a)).held).toBeNull()
+        } finally {
+          close()
+        }
+      },
+      [true, false],
+    )
+  }, 120_000)
+})
+
+/** The app closed in the middle of a rejoin's landing, its log taking what the rejoin made again, and opened again: the landing begins from its start. */
+function closedMidLanding(c: Apart['c']): void {
+  const { folder } = c.doc.folder
+  c.doc.close()
+  c.doc = new WorkspaceDocument(c.ctx.db, { dir: c.dir, folder, zone: hostTimeZone(), later: () => {}, now: () => c.clock.now, writes: () => false })
+  c.doc.open()
+  if (!c.doc.beginTakeApply()) throw new Error('no rejoin was left to land')
 }
 
 describe('a computer new to the workspace that finds no base, seeding apart from the others', () => {
@@ -310,6 +435,47 @@ describe('a computer new to the workspace that finds no base, seeding apart from
       expect(content(a, STEP)).toBe(SECOND)
     })
   }, 120_000)
+
+  it.each([
+    ['before the rejoin', false],
+    ['as the app closed in the middle of the landing', true],
+  ])(
+    "sends an edit whose log couldn't be written %s (#1921)",
+    async (_when, atClose) => {
+      await seededApart(({ a, c, putBack }) => {
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+        const refuse = vi.spyOn(c.doc.folder, 'append').mockImplementation(() => {
+          throw new Error('ENOSPC: no space left on device')
+        })
+        updateBlock(c.ctx, PROJECT, 'Changed while the log could not be written', null, { at: c.clock.now + 60_000 })
+        settled(c)
+        expect(c.doc.store.owesLog()).toBe(true)
+        const version = putBack()
+        expect(importAsJob(c, version)).toBe(true)
+        expect(c.doc.beginTakeApply()).toBe(true)
+        c.doc.takeStep(1, 0)
+        if (atClose) {
+          refuse.mockRestore()
+          closedMidLanding(c)
+        }
+        for (let i = 0; i < 100_000 && !c.doc.takeStep(1, 0).done; i++) {
+          // A part a step.
+        }
+        settled(c)
+        refuse.mockRestore()
+        settled(c)
+        exchange([a, c])
+        for (const d of [a, c]) {
+          expect(content(d, PROJECT)).toBe('Changed while the log could not be written')
+          expect(content(d, STEP)).toBe(SECOND)
+          expect(content(d, PERSON)).toBe(FIRST)
+        }
+        expect(differences(indexState(c.ctx.db), indexState(a.ctx.db)), 'the two indexes').toEqual([])
+        errors.mockRestore()
+      })
+    },
+    120_000,
+  )
 
   it("a computer back with an older lineage no base holds joins the base written while it was away: each one's edits stand, and what it had saved makes no copy (#1435)", async () => {
     await withDevices(

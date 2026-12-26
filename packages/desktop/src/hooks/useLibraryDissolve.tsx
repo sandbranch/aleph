@@ -22,17 +22,19 @@ interface Pending {
  * Library holds) goes without asking, as any row does.
  *
  * `requestDissolve(blockIds, labels, run)` looks up the usage and calls
- * `run` straight away, or once the user confirms.
+ * `run` straight away, or once the user confirms. `usageOf` counts a node's
+ * uses otherwise, for a caller that rewrites some of them itself first (a
+ * place's, `YourPlaces`).
  */
 export function useLibraryDissolve(): {
-  requestDissolve: (blockIds: string[], labels: string[], run: () => Promise<void>) => Promise<'done' | 'confirming'>
+  requestDissolve: (blockIds: string[], labels: string[], run: () => Promise<void>, usageOf?: (id: string) => Promise<LibraryNodeUsage>) => Promise<'done' | 'confirming'>
   confirmDialog: ReactNode
 } {
   const [pending, setPending] = useState<Pending | null>(null)
 
   const requestDissolve = useCallback(
-    async (blockIds: string[], labels: string[], run: () => Promise<void>): Promise<'done' | 'confirming'> => {
-      const usages = await Promise.all(blockIds.map((id) => localDataService.libraryNodeUsage(id)))
+    async (blockIds: string[], labels: string[], run: () => Promise<void>, usageOf = (id: string) => localDataService.libraryNodeUsage(id)): Promise<'done' | 'confirming'> => {
+      const usages = await Promise.all(blockIds.map(usageOf))
       const usage = usages.reduce(
         (sum, u) => ({
           places: sum.places + u.places,

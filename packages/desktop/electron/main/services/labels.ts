@@ -14,7 +14,9 @@
 // "Marta", and a mention labelled "Marta" by hand, or an other name "Marta",
 // followed from there on. So a typing save defers the labels
 // (`deferLabels`), and `settleLabels` relabels from the text the block had
-// before the first deferred save to the text it has now.
+// before the first deferred save to the text it has now. Another write of the
+// text before that end (Enter's split) relabels at once from that text too,
+// and its undo leaves the labels waiting again (`typedFrom`).
 
 import type { Database } from 'better-sqlite3'
 import { formatOrgLink, type RelabelReceipt, now as clockNow } from '@aleph/shared'
@@ -176,7 +178,9 @@ export function relabelSince(db: Database, id: string, from: NamedText, now: num
 
 /**
  * Put back what a rename's relabel changed, as it was: a text or a label
- * changed since is left as it is now.
+ * changed since is left as it is now. A write that took the labels from a
+ * typing still on (`typedFrom`) gives them back to it: they wait again, from
+ * the name before the typing, and follow the text at the edit's end (backlog #1854).
  */
 export function restoreLabels(ctx: Ctx, receipt: RelabelReceipt): void {
   const { db } = ctx
@@ -202,6 +206,7 @@ export function restoreLabels(ctx: Ctx, receipt: RelabelReceipt): void {
       )
     }
   })()
+  if (receipt.typedFrom !== undefined) deferredOf(db).set(receipt.blockId, receipt.typedFrom)
   ctx.requestOrgSync()
 }
 
@@ -210,8 +215,20 @@ export function restoreLabels(ctx: Ctx, receipt: RelabelReceipt): void {
 /** Per open index: block id -> what the last write of its text relabelled. */
 const receipts = new WeakMap<Database, Map<string, RelabelReceipt | null>>()
 
-/** What a write of `id`'s text relabelled, null for nothing; undefined forgets it. */
-export function keepRelabelReceipt(db: Database, id: string, receipt: RelabelReceipt | null | undefined): void {
+/**
+ * What a write of `id`'s text relabelled, null for nothing; undefined forgets
+ * it. One that took the labels from a typing still on carries the name they
+ * read (`typedFrom`), for its undo to give back, when anything names the
+ * node: with nothing relabelled too, the text split back to that name.
+ */
+export function keepRelabelReceipt(db: Database, id: string, relabelled: RelabelReceipt | null | undefined): void {
+  const typedFrom = usedUp.get(db)?.get(id)
+  usedUp.get(db)?.delete(id)
+  let receipt = relabelled
+  if (receipt !== undefined && typedFrom !== undefined && isNamed(db, id)) {
+    const content = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true }).get(id) as string
+    receipt = { ...(receipt ?? { blockId: id, content, texts: [], values: [], trails: [], names: null }), typedFrom }
+  }
   let map = receipts.get(db)
   if (map === undefined) {
     map = new Map()
@@ -219,6 +236,12 @@ export function keepRelabelReceipt(db: Database, id: string, receipt: RelabelRec
   }
   if (receipt === undefined) map.delete(id)
   else map.set(id, receipt)
+}
+
+/** Whether a mention, a value or a trail's end names `id`: only then does a label follow it. */
+function isNamed(db: Database, id: string): boolean {
+  const named = 'SELECT EXISTS (SELECT 1 FROM block_links WHERE target = @id) OR EXISTS (SELECT 1 FROM block_property_values WHERE ref_block_id = @id)'
+  return statement(db, `${named} OR EXISTS (SELECT 1 FROM block_trails WHERE from_id = @id OR to_id = @id)`, { pluck: true }).get({ id }) === 1
 }
 
 /** What the last write of `id`'s text relabelled, taken once. */
@@ -234,6 +257,9 @@ export function takeRelabelReceipt(db: Database, id: string): RelabelReceipt | n
 /** Per open index: block id -> its text before the first deferred save. */
 const deferred = new WeakMap<Database, Map<string, string>>()
 
+/** Per open index: block id -> the text a write took from its typing's labels, until its receipt carries it (`keepRelabelReceipt`). */
+const usedUp = new WeakMap<Database, Map<string, string>>()
+
 function deferredOf(db: Database): Map<string, string> {
   let map = deferred.get(db)
   if (map === undefined) {
@@ -247,6 +273,19 @@ function deferredOf(db: Database): Map<string, string> {
 export function deferLabels(db: Database, id: string, fromContent: string): void {
   const map = deferredOf(db)
   if (!map.has(id)) map.set(id, fromContent)
+  usedUp.get(db)?.delete(id)
+}
+
+/**
+ * The labels that wait for a typing's end, as they stand: the answer makes
+ * them wait again as they did, for a write read ahead or refused, whose
+ * rollback puts back the index alone (backlog #1854).
+ */
+export function deferredAsTheyStand(db: Database): () => void {
+  const waited = new Map(deferredOf(db))
+  return () => {
+    deferred.set(db, waited)
+  }
 }
 
 /**
@@ -273,17 +312,27 @@ export function deferredLabelsFrom(db: Database, id: string): string | undefined
   return deferred.get(db)?.get(id)
 }
 
-/** The text the block's labels still read, if its typing deferred them. Clears it. */
+/**
+ * The text the block's labels still read, if its typing deferred them. Clears
+ * it, and holds it for the write's receipt (`keepRelabelReceipt`).
+ */
 export function takeDeferredLabels(db: Database, id: string): string | undefined {
   const map = deferred.get(db)
   const from = map?.get(id)
   map?.delete(id)
+  if (from === undefined) usedUp.get(db)?.delete(id)
+  else {
+    let used = usedUp.get(db)
+    if (used === undefined) usedUp.set(db, (used = new Map<string, string>()))
+    used.set(id, from)
+  }
   return from
 }
 
 /** The edit ended: the labels the typing deferred follow, once. Returns what changed. */
 export function settleLabels(ctx: Ctx, id: string): RelabelReceipt | null {
   const from = takeDeferredLabels(ctx.db, id)
+  usedUp.get(ctx.db)?.delete(id)
   if (from === undefined) return null
   const row = statement(ctx.db, 'SELECT content, kind FROM blocks WHERE id = ?').get(id) as
     | { content: string; kind: string | null }

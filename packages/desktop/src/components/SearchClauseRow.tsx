@@ -3,7 +3,7 @@ import { RANK } from '../lib/visible-rows.js'
 import { KIND_FILTERS, ORIGIN_FILTERS, THIS_NODE, THIS_NODE_LABELS, THIS_PARENT, canonicalTagName, foldValueText, displayTagName, isNearMatch, isThisNode, nodesApply, rankByWords, present } from '@aleph/shared'
 import { TagName } from './TagName.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { BlockWithPlacement, PrimitiveType, PropertyDefinition, PropertyOp, SearchRelation, TagOp, ShapeFilter, KindFilter, OriginFilter, TaskFilterState, TimeField, TypedValue, ValuesMode } from '@aleph/shared'
+import type { PrimitiveType, PropertyDefinition, PropertyOp, SearchRelation, TagOp, ShapeFilter, KindFilter, OriginFilter, TaskFilterState, TimeField, TypedValue, ValuesMode } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { DateClauseValue } from './DateClauseValue.js'
 import type { LiveDate } from './DateValuePicker.js'
@@ -19,6 +19,7 @@ import { contentToPlainText } from '../lib/render-links.js'
 import { loadPropertyValueEntries } from '../lib/property-value-entries.js'
 import { RemoveButton } from './buttons/RemoveButton.js'
 import type { ClauseDraft } from '../lib/search-draft.js'
+import { useClauseNodeRow } from '../hooks/search-panel-read.js'
 import { Icon } from './Icon.js'
 import { Select } from './buttons/Select.js'
 import { TextInput } from './buttons/TextInput.js'
@@ -421,26 +422,12 @@ function RelationClauseEditor({
 }) {
   const { jumpToBlock } = useNavigationContext()
   // The target as a row; null once it is known to be gone.
-  const [row, setRow] = useState<BlockWithPlacement | null | undefined>(undefined)
+  const row = useClauseNodeRow(clause.target)
   // The clause's node is a hidden row of the search node: a stop for the
   // arrows, no row for selection (`lib/visible-rows.ts`).
   useRowList([RANK.search, index], row ? [row.placement.id] : [])
   const [picking, setPicking] = useState(false)
   const addRef = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!clause.target || isThisNode(clause.target)) {
-      setRow(undefined)
-      return
-    }
-    let cancelled = false
-    void localDataService.getBlockRow(clause.target).then((next) => {
-      if (!cancelled) setRow(next)
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [clause.target])
-
   const removeTarget = useCallback(() => { onChange({ target: '' }) }, [onChange])
   const removeGestures = useMemo<RowGestures>(
     () => ({ onDelete: removeTarget, deleteLabel: 'Remove from search' }),

@@ -11,7 +11,7 @@
 // at 26%, a tag's ring the full tint.
 
 import type { TagColorValue } from '@aleph/shared'
-import { tagTintVar } from './tag-tint.js'
+import { tagInkVar, tagTintVar } from './tag-tint.js'
 
 interface TintPaints {
   /** The full tint: a tag's ring, and every lit colour. */
@@ -30,6 +30,8 @@ export interface GraphPaints {
   ruleStrong: string
   accent: string
   tints: ReadonlyMap<TagColorValue, TintPaints>
+  /** Each lit colour, a tint or the accent, by the ink words take in it: one that reads on the surface. */
+  inks: ReadonlyMap<string, string>
   /** The label face, as the container computes it. */
   family: string
   /** The bold weight, as `--weight-semibold` computes. */
@@ -85,6 +87,7 @@ export function resolveGraphPaints(host: HTMLElement, names: Iterable<TagColorVa
     return {
       name,
       tint: probe(tint),
+      ink: probe(tagInkVar(name)),
       disc: probe(`color-mix(in oklab, ${tint} var(--graph-disc-mix), var(--surface))`),
       stop: probe(`color-mix(in oklab, ${tint} 26%, var(--surface))`),
     }
@@ -96,12 +99,15 @@ export function resolveGraphPaints(host: HTMLElement, names: Iterable<TagColorVa
     inkGhost: probe('var(--ink-ghost)'),
     ruleStrong: probe('var(--rule-strong)'),
     accent: probe('var(--color-accent)'),
+    accentInk: probe('var(--tag-ink-default)'),
   }
   host.append(...probes)
   const color = (el: HTMLElement): string => getComputedStyle(el).color
   try {
     const tints = new Map<TagColorValue, TintPaints>()
     for (const t of tintProbes) tints.set(t.name, { tint: color(t.tint), disc: color(t.disc), stop: color(t.stop) })
+    const inks = new Map<string, string>([[color(base.accent), color(base.accentInk)]])
+    for (const t of tintProbes) inks.set(color(t.tint), color(t.ink))
     const hostStyle = getComputedStyle(host)
     const rootStyle = getComputedStyle(document.documentElement)
     return {
@@ -112,6 +118,7 @@ export function resolveGraphPaints(host: HTMLElement, names: Iterable<TagColorVa
       ruleStrong: color(base.ruleStrong),
       accent: color(base.accent),
       tints,
+      inks,
       family: hostStyle.fontFamily,
       semibold: rootStyle.getPropertyValue('--weight-semibold').trim() || '600',
       motionQuick: durationMs(rootStyle.getPropertyValue('--motion-quick'), 120),

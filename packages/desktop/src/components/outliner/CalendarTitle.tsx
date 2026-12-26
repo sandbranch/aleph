@@ -3,7 +3,7 @@ import { calendarLabel, MONTH_NAMES, nowDate, readMonthHeading, type CalendarPat
 import { useBlock } from '../../hooks/useBlock.js'
 import { useAddFirstChild } from '../../hooks/useAddFirstChild.js'
 import { useCalendarDayNav } from '../../hooks/useCalendarDayNav.js'
-import { dayHeadingDate } from '../../lib/calendar.js'
+import { dayHeadingDate, pageDepth } from '../../lib/calendar.js'
 import { isoOf } from '../../lib/day-stream.js'
 import { BlockMenu } from '../BlockMenu.js'
 import { BlockNote } from '../BlockNote.js'
@@ -12,7 +12,9 @@ import { CalendarDatePicker } from '../CalendarDatePicker.js'
 import { Icon } from '../Icon.js'
 import { PageViewButton } from '../PageViewButton.js'
 import { usePageViewOptions } from '../../contexts/PageViewOptions.js'
+import { useWritingMode } from '../../contexts/WritingModeContext.js'
 import { TodayMarker } from '../TodayMarker.js'
+import { WeekReviewButton } from '../WeekReviewButton.js'
 
 /** The date a day's page is for, from its heading; null off a day. */
 function useDayDate(dayId: string | null): Date | null {
@@ -32,8 +34,7 @@ interface CalendarTitleProps {
 export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateToDate }: CalendarTitleProps) {
   const { block: hoistedBlock } = useBlock(hoistedBlockId)
   const addFirstChild = useAddFirstChild(hoistedBlockId)
-  // Determine depth in calendar hierarchy
-  const calendarDepth = hoistedBlockId === rootId ? 0 : hoistStack.filter((id) => id !== rootId).length + 1
+  const calendarDepth = pageDepth(hoistedBlockId, hoistStack, rootId)
 
   const isDay = calendarDepth === 3
   const viewOptions = usePageViewOptions()
@@ -110,9 +111,11 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
     titleText = 'Calendar'
   }
 
+  // Writing mode leaves the title its words alone, as a node's (docs/plans/writing-mode.md).
+  const writing = useWritingMode().on
   // Show navigation at every calendar level. Day view gets prev/next day
   // around the Today button; higher levels (root/year/month) just get Today.
-  const showNav = onNavigateToDate && calendarDepth >= 0 && calendarDepth <= 3
+  const showNav = !writing && onNavigateToDate && calendarDepth >= 0 && calendarDepth <= 3
 
   return (
     <div>
@@ -125,7 +128,7 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
           {titleText || '\u00a0'}
         </div>
         {isViewingToday && <TodayMarker />}
-        {isDay && <PageViewButton blockId={hoistedBlockId} view={hoistedBlock?.view} />}
+        {isDay && !writing && <PageViewButton blockId={hoistedBlockId} view={hoistedBlock?.view} />}
       </div>
       {hasMenu && (
         <BlockMenu
@@ -207,6 +210,8 @@ export function CalendarTitle({ hoistedBlockId, hoistStack, rootId, onNavigateTo
           >
             <Icon name="calendar_ltr" size={16} />
           </Button>
+          {/* The week of the day shown; a past version's Calendar has none. */}
+          {!inPast && <WeekReviewButton day={() => (currentDate === null ? null : isoOf(currentDate))} />}
         </div>
       )}
       {pickerAnchor && (

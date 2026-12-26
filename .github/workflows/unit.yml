@@ -5,6 +5,8 @@
 # merge. Every timing is the Mac's (docs/testing.md, In the cloud), so a test
 # gets a minute here before it times out. A pull request that changes only docs
 # runs nothing, except the docs the tests read.
+# A second job, `instance-image`, builds the instance's container from the same code and
+# starts it once (N3's plan, section 4.12).
 #
 # Read the latest run: Actions › Unit tests, or
 #   gh api "repos/macedotavares/aleph/actions/workflows/unit.yml/runs?per_page=1"
@@ -128,3 +130,23 @@ jobs:
           path: ${{ runner.temp }}/unit-desktop.json
           if-no-files-found: ignore
           retention-days: 14
+  instance-image:
+    # The instance's image (N3's plan, section 4.12): built from the checkout's Dockerfile,
+    # started once under a project name of its own, asked who it is, then taken down with its
+    # volume. Docker never runs on the Mac (the plan's D29), so this is the image's one check.
+    name: Instance image
+    needs: moved
+    if: ${{ needs.moved.outputs.run == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The build reads the checkout, and the token has no use in it.
+          persist-credentials: false
+      - name: Build
+        run: |
+          cp .env.example .env
+          docker compose build instance
+      - name: Start, ask, take down
+        run: bash packages/api/scripts/compose-smoke.sh

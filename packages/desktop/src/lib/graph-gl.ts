@@ -19,7 +19,11 @@
 // The places live in a texture the shaders read by node index, written again
 // at each tick; the colours, radii and edges at a build or a change of
 // colours; what a switch hides, a search matches or the highlight raised in
-// one flag per node and edge, written when it changes.
+// one flag per node and edge, written when it changes. A layout on the GPU
+// copies its places into a second texture, set aside, and the drawing takes
+// it when the window's copy holds the same places, or at once while that
+// read is late (`copyLayoutPlaces`, `showLayoutPlaces`): the nodes, the
+// edges and the labels the canvas above draws move together.
 //
 // The level of detail (part 6, graph-lod.ts): a node a few pixels across is
 // one GPU point, the same disc; links fade by their length on screen while
@@ -40,9 +44,11 @@ import {
   type LinkFade,
   type LodSample,
 } from './graph-lod.js'
+import { edgeDrawn, FADE_SLOTS, nodeDrawn } from './graph-fades.js'
 import type { ColorChannels, GraphPaints, Rgba } from './graph-paints.js'
 import { edgeOrder, type EdgeGroup } from './graph-edge-order.js'
 import { NO_PAINT, screenMeasures, type GraphCamera, type GraphScene, type GraphViewport } from './graph-scene.js'
+import { clearForEdges, compile, sameCamera, LAYOUT_COPY_FS, PICTURE_FS, SCREEN_FS, SCREEN_VS, uniform, type Program } from './graph-gl-passes.js'
 
 /** The dim a veil gives what is under it: the edge veil's and the node veil's. */
 const EDGE_VEIL = 0.7
@@ -204,10 +210,12 @@ function edgeStrip(): Float32Array {
 const HIDDEN = 1
 const RAISED = 2
 const MATCH = 4
+const FADE_BITS = 3 // from this bit, the slot of the fade a switch put it in, 0 for none (`scene.fades`, `uFades`)
 // An edge's: the kept picture keeps a raised edge, which the canvas above
 // draws again over the veil, so a hover doesn't draw the picture again.
 const EDGE_HIDDEN = 1
 const EDGE_RAISED = 2
+const EDGE_FADE_BITS = 2
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -223,6 +231,8 @@ vec4 clipOf(vec2 device) {
   return vec4(c.x, -c.y, 0.0, 1.0);
 }
 const vec4 AWAY = vec4(2.0, 2.0, 2.0, 1.0);
+uniform float uFades[${FADE_SLOTS}];
+float fadeOf(uint slot) { return slot == 0u ? 1.0 : uFades[slot]; }
 `
 
 const EDGE_VS = `${COMMON}
@@ -250,12 +260,13 @@ void main() {
   vec2 b = deviceOf(placeOf(aEnds.y));
   vec2 d = b - a;
   float len = length(d);
+  float fade = fadeOf(aSkip >> ${EDGE_FADE_BITS}u);
+  if (fade <= 0.0) { gl_Position = AWAY; return; }
   // Long on screen past the budget: fading from uFade.x, gone at uFade.y.
-  float fade = 1.0;
   if (uFade.y > 0.0) {
     if (len >= uFade.y) { gl_Position = AWAY; return; }
     float t = clamp((len - uFade.x) / max(uFade.y - uFade.x, 1e-3), 0.0, 1.0);
-    fade = 1.0 - t * t * (3.0 - 2.0 * t);
+    fade *= 1.0 - t * t * (3.0 - 2.0 * t);
   }
   vec2 dir = len > 1e-4 ? d / len : vec2(1.0, 0.0);
   vec2 nrm = vec2(-dir.y, dir.x);
@@ -394,7 +405,7 @@ void main() {
   vW = w;
   vReach = reach;
   vCol = col;
-  vAlpha = searching && !match ? ${f(SEARCH_NODE_ALPHA)} : 1.0;
+  vAlpha = (searching && !match ? ${f(SEARCH_NODE_ALPHA)} : 1.0) * fadeOf(flags >> ${FADE_BITS}u);
   vRing = uMode == 0 ? 0 : 1;
   vPoint = uPoints;
 }`
@@ -420,125 +431,6 @@ void main() {
   float a = vCol.a * vAlpha * cover;
   o = vec4(vCol.rgb * a, a);
 }`
-
-// A whole-screen triangle: a veil, or a group's coverage laid down in its colour.
-const SCREEN_VS = `#version 300 es
-void main() {
-  vec2 p = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0);
-  gl_Position = vec4(p, 0.0, 1.0);
-}`
-
-const SCREEN_FS = `#version 300 es
-precision highp float;
-precision highp int;
-uniform vec4 uColor;
-uniform int uLayers;
-uniform vec4 uLayerColor[4];
-uniform highp sampler2D uCover;
-out vec4 o;
-void main() {
-  if (uLayers == 0) {
-    o = vec4(uColor.rgb * uColor.a, uColor.a);
-    return;
-  }
-  // Each group in its colour over the ones before it, as laying them down
-  // one after another would.
-  vec4 cover = texelFetch(uCover, ivec2(gl_FragCoord.xy), 0);
-  vec4 s = vec4(0.0);
-  for (int i = 0; i < 4; i++) {
-    if (i >= uLayers) break;
-    float a = uLayerColor[i].a * cover[i];
-    s = vec4(uLayerColor[i].rgb * a, a) + s * (1.0 - a);
-  }
-  o = s;
-}`
-
-// The kept picture laid on the screen: drawn at camera uFrom, shown at uTo,
-// so while the camera moves it follows as an image.
-const PICTURE_FS = `#version 300 es
-precision highp float;
-uniform highp sampler2D uPicture;
-uniform vec3 uFrom;
-uniform vec3 uTo;
-uniform vec2 uSize;
-uniform float uDpr;
-uniform float uAlpha;
-out vec4 o;
-void main() {
-  vec2 css = vec2(gl_FragCoord.x, uSize.y - gl_FragCoord.y) / uDpr;
-  vec2 then = ((css - uTo.yz) / uTo.x * uFrom.x + uFrom.yz) * uDpr;
-  vec2 uv = vec2(then.x, uSize.y - then.y) / uSize;
-  if (uv.x < 0.0 || uv.y < 0.0 || uv.x > 1.0 || uv.y > 1.0) discard;
-  o = texture(uPicture, uv) * uAlpha;
-}`
-
-// The places from the layout on the GPU (EA14d, lib/graph-layout.ts): each
-// texel of the places, a node by its index, read from cosmos.gl's square
-// texture at the node's index in the run, mapped from the run's space to the
-// world. A node outside the run keeps its place.
-const LAYOUT_COPY_FS = `#version 300 es
-precision highp float;
-precision highp int;
-uniform highp sampler2D uFrom;
-uniform highp isampler2D uRunIndex;
-uniform int uSide;
-uniform int uCount;
-uniform vec3 uMap;
-out vec4 o;
-void main() {
-  ivec2 at = ivec2(gl_FragCoord.xy);
-  // 2048: TEX_WIDTH, the places' width.
-  if (at.y * 2048 + at.x >= uCount) discard;
-  int j = texelFetch(uRunIndex, at, 0).r;
-  if (j < 0) discard;
-  vec4 p = texelFetch(uFrom, ivec2(j % uSide, j / uSide), 0);
-  o = vec4(p.x * uMap.x + uMap.y, p.y * uMap.x + uMap.z, 0.0, 1.0);
-}`
-
-interface Program { program: WebGLProgram; uniforms: Map<string, WebGLUniformLocation | null> }
-
-function compile(gl: WebGL2RenderingContext, vs: string, fs: string): Program {
-  const program = gl.createProgram()
-  for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
-    const shader = gl.createShader(type)
-    // A lost context makes none; every call after it would do nothing.
-    if (shader === null) continue
-    gl.shaderSource(shader, src)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-      throw new Error(`graph shader: ${gl.getShaderInfoLog(shader) ?? ''}`)
-    }
-    gl.attachShader(program, shader)
-    gl.deleteShader(shader)
-  }
-  gl.linkProgram(program)
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS) && !gl.isContextLost()) {
-    throw new Error(`graph program: ${gl.getProgramInfoLog(program) ?? ''}`)
-  }
-  return { program, uniforms: new Map() }
-}
-
-/** The bound target cleared to transparent, blending set to premultiplied alpha, `places` bound to unit 0. */
-function clearForEdges(gl: WebGL2RenderingContext, places: WebGLTexture): void {
-  gl.clearColor(0, 0, 0, 0)
-  gl.clear(gl.COLOR_BUFFER_BIT)
-  gl.enable(gl.BLEND)
-  gl.blendEquation(gl.FUNC_ADD)
-  gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA)
-  gl.activeTexture(gl.TEXTURE0)
-  gl.bindTexture(gl.TEXTURE_2D, places)
-}
-
-function uniform(gl: WebGL2RenderingContext, p: Program, name: string): WebGLUniformLocation | null {
-  let at = p.uniforms.get(name)
-  if (at === undefined) {
-    at = gl.getUniformLocation(p.program, name)
-    p.uniforms.set(name, at)
-  }
-  return at
-}
-
-const sameCamera = (a: GraphCamera, b: GraphCamera): boolean => a.k === b.k && a.x === b.x && a.y === b.y
 
 const TEX_WIDTH = 2048
 // Per edge in the instance buffer: its ends (2 × u32), its two colours
@@ -617,10 +509,13 @@ export class GraphLayer {
   private pointVao!: WebGLVertexArrayObject
   private emptyVao!: WebGLVertexArrayObject
   private places!: WebGLTexture
-  // The layout's copy into the places (EA14d): its program, the places as a
-  // target, and each node's index in the run. Null where the places can't
-  // be drawn into (no float targets): the layout's places come by the CPU.
-  private layoutCopy: { program: Program; frame: WebGLFramebuffer; runIndex: WebGLTexture } | null = null
+  // The layout's copy of its places (EA14d): its program, the texture it
+  // fills, set aside until the window's copy holds the same places, a target
+  // on it and one on the places shown, swapped with them, and each node's
+  // index in the run. Null where a float texture can't be drawn into: the
+  // layout's places come by the window's copy.
+  private layoutCopy: { program: Program; frame: WebGLFramebuffer; shownFrame: WebGLFramebuffer; aside: WebGLTexture; runIndex: WebGLTexture } | null =
+    null
   private runIndexData: Int32Array | null = null
   private cover!: WebGLTexture
   private coverFrame!: WebGLFramebuffer
@@ -852,13 +747,20 @@ export class GraphLayer {
   }
 
   /**
-   * The places as the layout left them on the GPU: cosmos.gl's texture of
-   * `side` texels square, its space mapped to the world by `map`.
+   * The places as the layout left them on the GPU, copied aside: cosmos.gl's
+   * texture of `side` texels square, its space mapped to the world by
+   * `map`. The drawing takes them at `showLayoutPlaces`; a node the run
+   * holds out keeps the place the drawing shows now.
    */
-  placesFromLayout(from: WebGLTexture, side: number, map: { scale: number; cx: number; cy: number; side: number }): boolean {
+  copyLayoutPlaces(from: WebGLTexture, side: number, map: { scale: number; cx: number; cy: number; side: number }): boolean {
     const copy = this.layoutCopy
     const gl = this.gl
     if (copy === null || this.lost || gl.isContextLost()) return false
+    // The places the drawing shows, as the held-out nodes' source, written first.
+    if (this.placesDue) {
+      this.placesDue = false
+      this.writePlaces()
+    }
     const p = copy.program
     gl.bindFramebuffer(gl.FRAMEBUFFER, copy.frame)
     gl.viewport(0, 0, TEX_WIDTH, this.rows)
@@ -871,6 +773,9 @@ export class GraphLayer {
     gl.activeTexture(gl.TEXTURE1)
     gl.bindTexture(gl.TEXTURE_2D, copy.runIndex)
     gl.uniform1i(uniform(gl, p, 'uRunIndex'), 1)
+    gl.activeTexture(gl.TEXTURE2)
+    gl.bindTexture(gl.TEXTURE_2D, this.places)
+    gl.uniform1i(uniform(gl, p, 'uKeep'), 2)
     gl.activeTexture(gl.TEXTURE0)
     gl.uniform1i(uniform(gl, p, 'uSide'), side)
     gl.uniform1i(uniform(gl, p, 'uCount'), this.scene.count)
@@ -881,27 +786,51 @@ export class GraphLayer {
     gl.drawArrays(gl.TRIANGLES, 0, 3)
     gl.bindVertexArray(null)
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-    this.placesVersion++
     return true
+  }
+
+  /**
+   * The places last copied aside become the drawing's: the window's copy
+   * holds them now. The texture they replace takes the next copy.
+   */
+  showLayoutPlaces(): void {
+    const copy = this.layoutCopy
+    if (copy === null || this.lost || this.gl.isContextLost()) return
+    const shown = this.places
+    this.places = copy.aside
+    copy.aside = shown
+    const frame = copy.frame
+    copy.frame = copy.shownFrame
+    copy.shownFrame = frame
+    this.placesVersion++
   }
 
   private makeLayoutCopy(): void {
     const gl = this.gl
     if (!gl.getExtension('EXT_color_buffer_float')) return
+    const aside = gl.createTexture()
+    gl.bindTexture(gl.TEXTURE_2D, aside)
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG32F, TEX_WIDTH, this.rows)
+    this.filter(gl.NEAREST)
     const frame = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, frame)
-    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.places, 0)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, aside, 0)
     const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     if (!complete) {
       gl.deleteFramebuffer(frame)
+      gl.deleteTexture(aside)
       return
     }
+    const shownFrame = gl.createFramebuffer()
+    gl.bindFramebuffer(gl.FRAMEBUFFER, shownFrame)
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.places, 0)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     const runIndex = gl.createTexture()
     gl.bindTexture(gl.TEXTURE_2D, runIndex)
     gl.texStorage2D(gl.TEXTURE_2D, 1, gl.R32I, TEX_WIDTH, this.rows)
     this.filter(gl.NEAREST)
-    this.layoutCopy = { program: compile(gl, SCREEN_VS, LAYOUT_COPY_FS), frame, runIndex }
+    this.layoutCopy = { program: compile(gl, SCREEN_VS, LAYOUT_COPY_FS), frame, shownFrame, aside, runIndex }
   }
 
   private dropLayoutCopy(): void {
@@ -910,6 +839,8 @@ export class GraphLayer {
     this.layoutCopy = null
     const gl = this.gl
     gl.deleteFramebuffer(copy.frame)
+    gl.deleteFramebuffer(copy.shownFrame)
+    gl.deleteTexture(copy.aside)
     gl.deleteTexture(copy.runIndex)
     gl.deleteProgram(copy.program.program)
   }
@@ -919,9 +850,15 @@ export class GraphLayer {
     this.paintsDue = true
   }
 
-  /** What the switches show changed. */
-  visibilityChanged(): void {
+  /** What the switches show changed; `landed`, a fade of theirs ended, and the kept picture, drawn as they end, stands. */
+  visibilityChanged(landed = false): void {
     this.flagsDue = true
+    if (!landed) this.version++
+  }
+
+  /** How many times the places the drawing reads have changed, for probes: the frames on which the nodes moved. */
+  get placesDrawn(): number {
+    return this.placesVersion
   }
 
   /** The level of detail the last frame took. */
@@ -991,17 +928,17 @@ export class GraphLayer {
   private writeAllFlags(): void {
     const { scene } = this
     const nodeFlags = this.nodeFlags
-    for (let i = 0; i < scene.count; i++) nodeFlags[i] = scene.hidden[i] !== 0 ? HIDDEN : 0
+    for (let i = 0; i < scene.count; i++) nodeFlags[i] = (nodeDrawn(scene, i) ? 0 : HIDDEN) | (Number(scene.fades.node[i]) << FADE_BITS)
     const matches = scene.matches
     if (matches) for (const i of matches) nodeFlags[i] = Number(nodeFlags[i]) | MATCH
     for (const i of scene.raisedNodes.keys()) nodeFlags[i] = Number(nodeFlags[i]) | RAISED
-    for (let e = 0; e < scene.edgeCount; e++) this.edgeSkip[Number(this.slotOfEdge[e])] = scene.edgeHidden[e] !== 0 ? EDGE_HIDDEN : 0
+    for (let e = 0; e < scene.edgeCount; e++) this.edgeSkip[Number(this.slotOfEdge[e])] = (edgeDrawn(scene, e) ? 0 : EDGE_HIDDEN) | (Number(scene.fades.edge[e]) << EDGE_FADE_BITS)
     for (const e of scene.raisedEdges.keys()) this.edgeSkip[Number(this.slotOfEdge[e])] = Number(this.edgeSkip[Number(this.slotOfEdge[e])]) | EDGE_RAISED
     this.flaggedNodes = new Set(scene.raisedNodes.keys())
     this.flaggedEdges = new Set(scene.raisedEdges.keys())
+    if (matches !== this.matches) this.version++
     this.matches = matches
     this.uploadFlags()
-    this.version++
   }
 
   private uploadFlags(): void {
@@ -1123,7 +1060,7 @@ export class GraphLayer {
       fade = linkFade(load, linkBudget.px)
       const steps = edgeSteps(this.groups, searching)
       this.timed('links', fade.fill, () => {
-        this.edgeUniforms(camera, view, m.s, searching, fade, EDGE_HIDDEN | EDGE_RAISED)
+        this.edgeUniforms(camera, view, m.s, searching, fade, EDGE_HIDDEN | EDGE_RAISED, scene.fades.opacity)
         this.runSteps(steps, { step: 0, done: 0 }, Infinity, null)
       })
     } else {
@@ -1150,6 +1087,7 @@ export class GraphLayer {
     this.cameraUniforms(np, camera, view)
     gl.uniform1f(uniform(gl, np, 'uS'), m.s)
     gl.uniform1f(uniform(gl, np, 'uSearching'), searching ? 1 : 0)
+    gl.uniform1fv(uniform(gl, np, 'uFades'), scene.fades.opacity)
     gl.uniform1i(uniform(gl, np, 'uHovered'), scene.hoveredNode)
     gl.uniform1i(uniform(gl, np, 'uFocused'), scene.focusedNode)
     gl.uniform1f(uniform(gl, np, 'uPointMost'), pointMost)
@@ -1217,7 +1155,7 @@ export class GraphLayer {
     gl.uniform1f(uniform(gl, p, 'uDpr'), view.dpr)
   }
 
-  private edgeUniforms(camera: GraphCamera, view: GraphViewport, s: number, searching: boolean, fade: LinkFade, skip: number): void {
+  private edgeUniforms(camera: GraphCamera, view: GraphViewport, s: number, searching: boolean, fade: LinkFade, skip: number, fades: Float32Array): void {
     const gl = this.gl
     const ep = this.edgeProgram
     gl.useProgram(ep.program)
@@ -1228,6 +1166,7 @@ export class GraphLayer {
     gl.uniform1f(uniform(gl, ep, 'uCoverOnly'), 0)
     gl.uniform1ui(uniform(gl, ep, 'uSkipMask'), skip)
     gl.uniform2f(uniform(gl, ep, 'uFade'), fade.start, fade.end)
+    gl.uniform1fv(uniform(gl, ep, 'uFades'), fades)
   }
 
   /**
@@ -1328,7 +1267,8 @@ export class GraphLayer {
       const at = { step: drawing.step, done: drawing.done }
       const share = drawing.fade.fill * (drawing.perFrame / Math.max(1, this.order.length))
       this.timed('links', share, () => {
-        this.edgeUniforms(drawing.picture.camera, view, s, searching, drawing.fade, EDGE_HIDDEN)
+        // Drawn as a switch's fades end: the pictures' cross-fade is its links' fade.
+        this.edgeUniforms(drawing.picture.camera, view, s, searching, drawing.fade, EDGE_HIDDEN, this.scene.fades.ends)
         this.runSteps(drawing.steps, at, drawing.perFrame, drawing.picture.frame)
       })
       drawing.step = at.step

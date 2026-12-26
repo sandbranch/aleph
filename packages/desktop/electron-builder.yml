@@ -36,6 +36,10 @@ files:
   - out/**/*
   - '!out/licenses/**'
   - package.json
+  # The main process requires loro-crdt, which resolves to its nodejs build;
+  # its builds for browsers and bundlers (about 16 MB) never load. The
+  # Mac's and Linux's lists below repeat this line.
+  - '!**/node_modules/loro-crdt/{bundler,browser,web,base64}/**'
 
 # Semantic search's model, fetched by scripts/fetch-model.mjs before the
 # build (docs/plans/s2-semantic-index.md).
@@ -107,6 +111,7 @@ mac:
     - out/**/*
     - '!out/licenses/**'
     - package.json
+    - '!**/node_modules/loro-crdt/{bundler,browser,web,base64}/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/linux/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/win32/**'
   # The Icon Composer icon, light, dark and tinted as macOS draws them
@@ -188,6 +193,7 @@ linux:
     - out/**/*
     - '!out/licenses/**'
     - package.json
+    - '!**/node_modules/loro-crdt/{bundler,browser,web,base64}/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/darwin/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/win32/**'
     - '!**/node_modules/onnxruntime-node/bin/napi-v6/linux/!(${arch})/**'

@@ -82,9 +82,9 @@ const VIEWS: BlockView[] = [
   { sort: { by: 'edited', propertyId: null, desc: false }, groupPropertyId: null, hideDone: true, showFields: null, showPath: false },
   { sort: { by: 'field', propertyId: STATUS, desc: false }, groupPropertyId: DIRECTOR, hideDone: false, showFields: [STATUS], showPath: false },
   { sort: { by: 'field', propertyId: STATUS, desc: true }, groupPropertyId: null, hideDone: true, showFields: null, showPath: false },
-  { sort: null, groupPropertyId: STATUS, hideDone: false, showFields: null, showPath: false },
+  { sort: null, groupPropertyId: STATUS, hideDone: false, showFields: null, showPath: false, numbered: true },
   // Sorted by the words a value shows, which a rename of its node changes (EA15b part 2).
-  { sort: { by: 'field', propertyId: DIRECTOR, desc: false }, groupPropertyId: STATUS, hideDone: false, showFields: null, showPath: false },
+  { sort: { by: 'field', propertyId: DIRECTOR, desc: false }, groupPropertyId: STATUS, hideDone: false, showFields: null, showPath: false, numbered: true },
 ]
 
 /**

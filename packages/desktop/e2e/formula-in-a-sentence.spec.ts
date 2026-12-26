@@ -579,7 +579,9 @@ test('a pick made in the middle of a word in a chip replaces the whole word (bac
     await page.keyboard.type('SUM')
     await expect(option(page, 'SUM')).toBeVisible()
     await page.keyboard.press('ArrowLeft')
-    await expect(option(page, 'SUM')).toBeVisible()
+    // The list is now SU's: SUBSTITUTE comes first, and SUM one step down (#1995).
+    await expect(option(page, 'SUBSTITUTE')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await expect.poll(() => bodyText(page, LINE)).toBe('SUM(')
   }, ASSIST)

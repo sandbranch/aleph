@@ -1,0 +1,3162 @@
+{
+  "v": 1,
+  "parties": {
+    "ana": {
+      "seed_text": "aleph test person 1",
+      "public": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013"
+    },
+    "ana-desktop": {
+      "seed_text": "aleph test device 1",
+      "public": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051"
+    },
+    "ana-laptop": {
+      "seed_text": "aleph test device 2",
+      "public": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb"
+    },
+    "bea": {
+      "seed_text": "aleph test person 2",
+      "public": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4"
+    },
+    "bea-laptop": {
+      "seed_text": "aleph test device 3",
+      "public": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656"
+    },
+    "cai": {
+      "seed_text": "aleph test person 3",
+      "public": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a"
+    },
+    "cai-laptop": {
+      "seed_text": "aleph test device 4",
+      "public": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513"
+    },
+    "bookshops": {
+      "seed_text": "aleph test node 1",
+      "public": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081"
+    }
+  },
+  "canonical": [
+    {
+      "name": "rfc8785-3.2.2",
+      "says": "The sample of RFC 8785, section 3.2.2, and the bytes of its section 3.2.4.",
+      "check": "bytes",
+      "input_text": "     {\n       \"numbers\": [333333333.33333329, 1E30, 4.50,\n                   2e-3, 0.000000000000000000000000001],\n       \"string\": \"\\u20ac$\\u000F\\u000aA'\\u0042\\u0022\\u005c\\\\\\\"\\/\",\n       \"literals\": [null, true, false]\n     }",
+      "expect_hex": "7b226c69746572616c73223a5b6e756c6c2c747275652c66616c73655d2c226e756d62657273223a5b3333333333333333332e333333333333332c31652b33302c342e352c302e3030322c31652d32375d2c22737472696e67223a22e282ac245c75303030665c6e4127425c225c5c5c5c5c222f227d"
+    },
+    {
+      "name": "rfc8785-3.2.3",
+      "says": "The sorting sample of RFC 8785, section 3.2.3, by its values in the RFC’s order.",
+      "check": "order",
+      "input_text": "     {\n       \"\\u20ac\": \"Euro Sign\",\n       \"\\r\": \"Carriage Return\",\n       \"\\ufb33\": \"Hebrew Letter Dalet With Dagesh\",\n       \"1\": \"One\",\n       \"\\ud83d\\ude00\": \"Emoji: Grinning Face\",\n       \"\\u0080\": \"Control\",\n       \"\\u00f6\": \"Latin Small Letter O With Diaeresis\"\n     }",
+      "expect_values": [
+        "Carriage Return",
+        "One",
+        "Control",
+        "Latin Small Letter O With Diaeresis",
+        "Euro Sign",
+        "Emoji: Grinning Face",
+        "Hebrew Letter Dalet With Dagesh"
+      ]
+    },
+    {
+      "name": "rfc8785-appendix-b",
+      "says": "The numbers of RFC 8785’s Appendix B that have a JSON form.",
+      "check": "numbers",
+      "numbers": [
+        {
+          "ieee_hex": "0000000000000000",
+          "text": "0"
+        },
+        {
+          "ieee_hex": "8000000000000000",
+          "text": "0"
+        },
+        {
+          "ieee_hex": "0000000000000001",
+          "text": "5e-324"
+        },
+        {
+          "ieee_hex": "8000000000000001",
+          "text": "-5e-324"
+        },
+        {
+          "ieee_hex": "7fefffffffffffff",
+          "text": "1.7976931348623157e+308"
+        },
+        {
+          "ieee_hex": "ffefffffffffffff",
+          "text": "-1.7976931348623157e+308"
+        },
+        {
+          "ieee_hex": "4340000000000000",
+          "text": "9007199254740992"
+        },
+        {
+          "ieee_hex": "c340000000000000",
+          "text": "-9007199254740992"
+        },
+        {
+          "ieee_hex": "4430000000000000",
+          "text": "295147905179352830000"
+        },
+        {
+          "ieee_hex": "44b52d02c7e14af5",
+          "text": "9.999999999999997e+22"
+        },
+        {
+          "ieee_hex": "44b52d02c7e14af6",
+          "text": "1e+23"
+        },
+        {
+          "ieee_hex": "44b52d02c7e14af7",
+          "text": "1.0000000000000001e+23"
+        },
+        {
+          "ieee_hex": "444b1ae4d6e2ef4e",
+          "text": "999999999999999700000"
+        },
+        {
+          "ieee_hex": "444b1ae4d6e2ef4f",
+          "text": "999999999999999900000"
+        },
+        {
+          "ieee_hex": "444b1ae4d6e2ef50",
+          "text": "1e+21"
+        },
+        {
+          "ieee_hex": "3eb0c6f7a0b5ed8c",
+          "text": "9.999999999999997e-7"
+        },
+        {
+          "ieee_hex": "3eb0c6f7a0b5ed8d",
+          "text": "0.000001"
+        },
+        {
+          "ieee_hex": "41b3de4355555553",
+          "text": "333333333.3333332"
+        },
+        {
+          "ieee_hex": "41b3de4355555554",
+          "text": "333333333.33333325"
+        },
+        {
+          "ieee_hex": "41b3de4355555555",
+          "text": "333333333.3333333"
+        },
+        {
+          "ieee_hex": "41b3de4355555556",
+          "text": "333333333.3333334"
+        },
+        {
+          "ieee_hex": "41b3de4355555557",
+          "text": "333333333.33333343"
+        },
+        {
+          "ieee_hex": "becbf647612f3696",
+          "text": "-0.0000033333333333333333"
+        },
+        {
+          "ieee_hex": "43143ff3c1cb0959",
+          "text": "1424953923781206.2"
+        }
+      ]
+    },
+    {
+      "name": "aleph-strings",
+      "says": "Characters that JSON writers escape in different ways: RFC 8785 escapes the backspace, form feed and tab, and writes the others as they are.",
+      "check": "bytes",
+      "input_text": "\"/<>&\\u007f\\u2028\\b\\f\\t\\u00e9e\\u0301\\ud83c\\udf0a\"",
+      "expect_hex": "222f3c3e267fe280a85c625c665c74c3a965cc81f09f8c8a22"
+    },
+    {
+      "name": "lone-surrogate",
+      "says": "Half of a surrogate pair is refused.",
+      "check": "refused",
+      "input_text": "\"\\ud800\""
+    }
+  ],
+  "signing": {
+    "case": "row",
+    "signing_hex": "616c6570682d7369672d76310a626c6f636b0a7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+  },
+  "blocks": [
+    {
+      "name": "row",
+      "says": "A row signed by Ana’s computer.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "e6113370c3a6fda6b7cbfb1da1b4afc4e889fc7a68918f91261d615a0d2b9dff",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "page",
+      "says": "A node with children, a mention, bold text, a web link and four properties.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000002",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Plan the *autumn* walk with [[id:019b4f2a-7c00-7000-8000-000000000009][the harbour list]], and buy tickets at [[https://example.org/ferries][the ferry office]]",
+          "children": [
+            "019b4f2a-7c00-7000-8000-000000000003",
+            "019b4f2a-7c00-7000-8000-000000000004"
+          ],
+          "properties": [
+            {
+              "name": "Rating",
+              "values": [
+                {
+                  "type": "number",
+                  "raw": "4.5"
+                }
+              ]
+            },
+            {
+              "name": "When",
+              "values": [
+                {
+                  "type": "date",
+                  "raw": "2027-01-08T14:00/2027-01-08T15:30"
+                }
+              ]
+            },
+            {
+              "name": "Booked",
+              "values": [
+                {
+                  "type": "boolean",
+                  "raw": "true"
+                }
+              ]
+            },
+            {
+              "name": "Meet at",
+              "values": [
+                {
+                  "type": "free",
+                  "raw": "Harbour office",
+                  "refBlockId": "019b4f2a-7c00-7000-8000-000000000009"
+                }
+              ]
+            }
+          ],
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "35792535899bc2910ee8d4ee7f5382d877c983a90d6658bd60ed4a593fa633e2a8d1972985da35ff3bd0139693261ff4f9355660cc3a0fa5295df152afbb210e",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "c0a76a990bc9d451acd728d90dcf94b166159a61b329476ae429260692b47fd7",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226368696c6472656e223a5b2230313962346632612d376330302d373030302d383030302d303030303030303030303033222c2230313962346632612d376330302d373030302d383030302d303030303030303030303034225d2c22636f6e74656e74223a22506c616e20746865202a617574756d6e2a2077616c6b2077697468205b5b69643a30313962346632612d376330302d373030302d383030302d3030303030303030303030395d5b74686520686172626f7572206c6973745d5d2c20616e6420627579207469636b657473206174205b5b68747470733a2f2f6578616d706c652e6f72672f666572726965735d5b746865206665727279206f66666963655d5d222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303032222c2270726f70657274696573223a5b7b226e616d65223a22526174696e67222c2276616c756573223a5b7b22726177223a22342e35222c2274797065223a226e756d626572227d5d7d2c7b226e616d65223a225768656e222c2276616c756573223a5b7b22726177223a22323032372d30312d30385431343a30302f323032372d30312d30385431353a3330222c2274797065223a2264617465227d5d7d2c7b226e616d65223a22426f6f6b6564222c2276616c756573223a5b7b22726177223a2274727565222c2274797065223a22626f6f6c65616e227d5d7d2c7b226e616d65223a224d656574206174222c2276616c756573223a5b7b22726177223a22486172626f7572206f6666696365222c22726566426c6f636b4964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303039222c2274797065223a2266726565227d5d7d5d2c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "code",
+      "says": "A code block of three lines with a tab.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000006",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "for (const stop of route) {\n\tvisit(stop)\n}",
+          "kind": "code",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "7bf427a1c945f2830676f66b7a729b08005e92d25ae50bdf8d5367a657bfd21e10b00cb4f29a11f6aa91de0f8a2688868e1da9b2301b854e9513474b16364701",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "7b08c3f6fec728844c82ef7e5e74c232c7f9f00e11cf7f98f96e112ac5a7f2c5",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22666f722028636f6e73742073746f70206f6620726f75746529207b5c6e5c7476697369742873746f70295c6e7d222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303036222c226b696e64223a22636f6465222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "page-reordered",
+      "says": "The page as a text with its members in another order and spaces between tokens: the same fingerprint.",
+      "text": "{ \"signer\": { \"statement\": { \"sig\": \"8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700\", \"issued_at\": \"2026-12-01T09:00:00Z\", \"subject\": \"a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051\", \"issuer\": \"0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013\", \"purpose\": \"device\", \"v\": 1 }, \"device\": \"a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051\" }, \"sig\": \"35792535899bc2910ee8d4ee7f5382d877c983a90d6658bd60ed4a593fa633e2a8d1972985da35ff3bd0139693261ff4f9355660cc3a0fa5295df152afbb210e\", \"block\": { \"published_at\": \"2026-12-23T10:15:00Z\", \"updated_at\": \"2026-12-10T09:30:00Z\", \"created_at\": \"2026-12-10T09:00:00Z\", \"properties\": [ { \"values\": [ { \"raw\": \"4.5\", \"type\": \"number\" } ], \"name\": \"Rating\" }, { \"values\": [ { \"raw\": \"2027-01-08T14:00/2027-01-08T15:30\", \"type\": \"date\" } ], \"name\": \"When\" }, { \"values\": [ { \"raw\": \"true\", \"type\": \"boolean\" } ], \"name\": \"Booked\" }, { \"values\": [ { \"refBlockId\": \"019b4f2a-7c00-7000-8000-000000000009\", \"raw\": \"Harbour office\", \"type\": \"free\" } ], \"name\": \"Meet at\" } ], \"children\": [ \"019b4f2a-7c00-7000-8000-000000000003\", \"019b4f2a-7c00-7000-8000-000000000004\" ], \"content\": \"Plan the *autumn* walk with [[id:019b4f2a-7c00-7000-8000-000000000009][the harbour list]], and buy tickets at [[https://example.org/ferries][the ferry office]]\", \"author\": \"0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013\", \"id\": \"019b4f2a-7c00-7000-8000-000000000002\", \"v\": 1 } }",
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "c0a76a990bc9d451acd728d90dcf94b166159a61b329476ae429260692b47fd7",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226368696c6472656e223a5b2230313962346632612d376330302d373030302d383030302d303030303030303030303033222c2230313962346632612d376330302d373030302d383030302d303030303030303030303034225d2c22636f6e74656e74223a22506c616e20746865202a617574756d6e2a2077616c6b2077697468205b5b69643a30313962346632612d376330302d373030302d383030302d3030303030303030303030395d5b74686520686172626f7572206c6973745d5d2c20616e6420627579207469636b657473206174205b5b68747470733a2f2f6578616d706c652e6f72672f666572726965735d5b746865206665727279206f66666963655d5d222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303032222c2270726f70657274696573223a5b7b226e616d65223a22526174696e67222c2276616c756573223a5b7b22726177223a22342e35222c2274797065223a226e756d626572227d5d7d2c7b226e616d65223a225768656e222c2276616c756573223a5b7b22726177223a22323032372d30312d30385431343a30302f323032372d30312d30385431353a3330222c2274797065223a2264617465227d5d7d2c7b226e616d65223a22426f6f6b6564222c2276616c756573223a5b7b22726177223a2274727565222c2274797065223a22626f6f6c65616e227d5d7d2c7b226e616d65223a224d656574206174222c2276616c756573223a5b7b22726177223a22486172626f7572206f6666696365222c22726566426c6f636b4964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303039222c2274797065223a2266726565227d5d7d5d2c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "signed-again",
+      "says": "The row signed by Ana’s laptop: the same fingerprint and another signature.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "de3236c1e5967da86a41c6fb98da772b446a1a6508a30eabad6049636530ab99be52483777f15dac53da62c300e52c57b134d59c72d720e44dbd363a66574b05",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "f55116a4b25008f969acab4e19177e0313f9830a3fa5f0e72edc7f82a4ee78a7066148e558d70d4d6f54b649beacd8bc005dcadd16042bd4b01bb0ca406ddf0b"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "e6113370c3a6fda6b7cbfb1da1b4afc4e889fc7a68918f91261d615a0d2b9dff",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "unknown-field",
+      "says": "Fields a reader does not know are kept and verified.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z",
+          "mood": "calm",
+          "source": {
+            "list": "spring",
+            "rank": 3
+          }
+        },
+        "sig": "37053260008e2d4dd34e254aa480a6cec70111d3baf5dbfe2a84486c3a4478b463a66a8f5c6fae0b03ca4a716227ef96bd3fcfe530faa8012b74f75f9a54d20c",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "0ebf1bdff696c0690bc2ddf59249ece6078c39ca65e8770ee04f3b29d527da37",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c226d6f6f64223a2263616c6d222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22736f75726365223a7b226c697374223a22737072696e67222c2272616e6b223a337d2c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "tampered-content",
+      "says": "One character added to the content after signing.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry!",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "tampered-children",
+      "says": "One id added to the children after signing.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000002",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Plan the *autumn* walk with [[id:019b4f2a-7c00-7000-8000-000000000009][the harbour list]], and buy tickets at [[https://example.org/ferries][the ferry office]]",
+          "children": [
+            "019b4f2a-7c00-7000-8000-000000000003",
+            "019b4f2a-7c00-7000-8000-000000000004",
+            "019b4f2a-7c00-7000-8000-000000000008"
+          ],
+          "properties": [
+            {
+              "name": "Rating",
+              "values": [
+                {
+                  "type": "number",
+                  "raw": "4.5"
+                }
+              ]
+            },
+            {
+              "name": "When",
+              "values": [
+                {
+                  "type": "date",
+                  "raw": "2027-01-08T14:00/2027-01-08T15:30"
+                }
+              ]
+            },
+            {
+              "name": "Booked",
+              "values": [
+                {
+                  "type": "boolean",
+                  "raw": "true"
+                }
+              ]
+            },
+            {
+              "name": "Meet at",
+              "values": [
+                {
+                  "type": "free",
+                  "raw": "Harbour office",
+                  "refBlockId": "019b4f2a-7c00-7000-8000-000000000009"
+                }
+              ]
+            }
+          ],
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "35792535899bc2910ee8d4ee7f5382d877c983a90d6658bd60ed4a593fa633e2a8d1972985da35ff3bd0139693261ff4f9355660cc3a0fa5295df152afbb210e",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "tampered-time",
+      "says": "The publish time moved after signing.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:01Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "tampered-author",
+      "says": "The author changed to another key after signing.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "wrong-purpose",
+      "says": "The row signed with the purpose of a change.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "0580e1cb1be4a6a90060095b6ff67f5b4481ae17cc84f53cba47bb084d6d8ee6b69808ffd6518a33ad3b1e516e8d1cbb6a9b942c2da885b0f65c9bb8c98e8404",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "swapped-statement",
+      "says": "A statement in which another person vouches for Ana’s computer, so that a signer who is not the author needs a grant.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "b4e4cfe4fff82af82eabf352ba7c04a3394a93e8cdf7de67dbe88405dee0618293c345547b77add35a6286907e714b47f488bbcc021097e60663c9f077ab6107"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "no-grant"
+    },
+    {
+      "name": "wrong-device",
+      "says": "The proof names another device than its statement does.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "wrong-device"
+    },
+    {
+      "name": "bad-statement",
+      "says": "One character of the statement’s signature changed.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c701"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-statement"
+    },
+    {
+      "name": "removal-as-statement",
+      "says": "A removal in the statement’s place.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device-removal",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-20T09:00:00Z",
+            "sig": "5669b44e1bf634cd9a4508da19d60122411e64eef0be57fa5d6d35443cc7606bf42ecf9da05354e7bf8bfbfc1f1729352d5b9f4e6f356bcb703cb5562679c702"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-statement"
+    },
+    {
+      "name": "removed-device",
+      "says": "A row signed by Ana’s laptop, which Ana has removed.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000007",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Water the plants",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "3ca29e4b8e3da827083fe25ee624e8d288acb836c3cf990ee2dcbbc21efdcfcd42eea83723ccd123bf2a92910c3461a5cdd84d12a7a3508a229741cfe66e8905",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "f55116a4b25008f969acab4e19177e0313f9830a3fa5f0e72edc7f82a4ee78a7066148e558d70d4d6f54b649beacd8bc005dcadd16042bd4b01bb0ca406ddf0b"
+          }
+        }
+      },
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "e5fd6e83c9bf000ae02127167344fe62e0856f70717cdfd6be327b6715e9d5e420d3e89dda625e0f419bbe4f93a6be3b480c4a6f86cdae0b1cf724083c4c790c"
+        }
+      ],
+      "expect": "removed"
+    },
+    {
+      "name": "removed-device-backdated",
+      "says": "The same, dated before the removal: no date counts.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000007",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Water the plants",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-15T09:00:00Z"
+        },
+        "sig": "10a0cfbd7b623eb4b12f3a682bd0df71608c2835f6fecf8a0a0a1a728a7d6ec3827a8b8e913a8c724a64f0307e7e8a213a9f1f646bdebb46218a7a0b15512a05",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "f55116a4b25008f969acab4e19177e0313f9830a3fa5f0e72edc7f82a4ee78a7066148e558d70d4d6f54b649beacd8bc005dcadd16042bd4b01bb0ca406ddf0b"
+          }
+        }
+      },
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "e5fd6e83c9bf000ae02127167344fe62e0856f70717cdfd6be327b6715e9d5e420d3e89dda625e0f419bbe4f93a6be3b480c4a6f86cdae0b1cf724083c4c790c"
+        }
+      ],
+      "expect": "removed"
+    },
+    {
+      "name": "removed-device-unknown",
+      "says": "The same row for a reader who knows of no removal.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000007",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Water the plants",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "3ca29e4b8e3da827083fe25ee624e8d288acb836c3cf990ee2dcbbc21efdcfcd42eea83723ccd123bf2a92910c3461a5cdd84d12a7a3508a229741cfe66e8905",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "f55116a4b25008f969acab4e19177e0313f9830a3fa5f0e72edc7f82a4ee78a7066148e558d70d4d6f54b649beacd8bc005dcadd16042bd4b01bb0ca406ddf0b"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "dad7ba12214d4f2aabb3d50a5bf05fcf66343c999a566d42de88911270570141",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a2257617465722074686520706c616e7473222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303037222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "removal-by-stranger",
+      "says": "A removal of Ana’s computer signed by another person.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+          "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "ad5499c5dd54cd4bfbb7421ffba8048e58eeb4471912e9d8d91ff7a9cd4751d4babb57bb856e462add34b40ffab2693ee3277f637ecaeabc8f2fe70f23236f0c"
+        }
+      ],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "e6113370c3a6fda6b7cbfb1da1b4afc4e889fc7a68918f91261d615a0d2b9dff",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "removal-broken",
+      "says": "Ana’s removal with one character of its signature changed.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "5669b44e1bf634cd9a4508da19d60122411e64eef0be57fa5d6d35443cc7606bf42ecf9da05354e7bf8bfbfc1f1729352d5b9f4e6f356bcb703cb5562679c700"
+        }
+      ],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "e6113370c3a6fda6b7cbfb1da1b4afc4e889fc7a68918f91261d615a0d2b9dff",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "shared-version",
+      "says": "A shared node’s version signed by a member who holds its grant.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ea1df8d90a417ee466fd55d1aff81f3737588a1b89076d3a6178b9564c9155206072712550ea94def944b98728853b39c304c32f506e5568c14e955e7bb68e0e",
+        "signer": {
+          "device": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+            "subject": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "e125c611833941c54a6e70878dbaebf6b94654df67fb102c8f621ceb6927f66d2832503868250d37ea8425d64d6a31ef55aedd7237d74bd46f6c138aa3c9d50e"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42606"
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+      "signer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+      "fingerprint": "fdb7555db69246cf3553201f18fc96f42da915c86b13531aa0de8b7623929b7b",
+      "canonical_hex": "7b22617574686f72223a2234376631396336613434376462326232316632313662356130346536653963373932663233643830373537656235623264313766366437623031323263303831222c22636f6e74656e74223a225365636f6e642d68616e642073686f707320627920746865207269766572222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303035222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "never-a-member",
+      "says": "A shared node’s version with no grant, by someone who was never a member.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "36f3a6f14f6838539c3ea621c542b4b42e253bb476fc75153950c70064358e891808fd7895eaeaf8df32268a0b2e259cfdc6dad5fde27f7788c2292faedd6b03",
+        "signer": {
+          "device": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "53824c84d40dbadd009085c07cb528d72300c8b3932cddfa66cee41d662450f992fd688a0c0aba888df6fe583e3e767b04082fad98bd408d9ccea4595947b10a"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "no-grant"
+    },
+    {
+      "name": "grant-of-another",
+      "says": "The member’s grant beside a version by someone else.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "36f3a6f14f6838539c3ea621c542b4b42e253bb476fc75153950c70064358e891808fd7895eaeaf8df32268a0b2e259cfdc6dad5fde27f7788c2292faedd6b03",
+        "signer": {
+          "device": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "53824c84d40dbadd009085c07cb528d72300c8b3932cddfa66cee41d662450f992fd688a0c0aba888df6fe583e3e767b04082fad98bd408d9ccea4595947b10a"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42606"
+        }
+      },
+      "removals": [],
+      "expect": "bad-grant"
+    },
+    {
+      "name": "grant-by-stranger",
+      "says": "A grant that a stranger signed for themselves.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "36f3a6f14f6838539c3ea621c542b4b42e253bb476fc75153950c70064358e891808fd7895eaeaf8df32268a0b2e259cfdc6dad5fde27f7788c2292faedd6b03",
+        "signer": {
+          "device": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "53824c84d40dbadd009085c07cb528d72300c8b3932cddfa66cee41d662450f992fd688a0c0aba888df6fe583e3e767b04082fad98bd408d9ccea4595947b10a"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+          "subject": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "b7d2825030d541d38143f69cd79e72d114d3be62dbb278d8412dd95438dbe9078488cda7fa4def7903fbf26e590c85dca87591db9c14b829392055346f594b0d"
+        }
+      },
+      "removals": [],
+      "expect": "bad-grant"
+    },
+    {
+      "name": "grant-wrong-purpose",
+      "says": "A device statement from the node’s key in the grant’s place.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "36f3a6f14f6838539c3ea621c542b4b42e253bb476fc75153950c70064358e891808fd7895eaeaf8df32268a0b2e259cfdc6dad5fde27f7788c2292faedd6b03",
+        "signer": {
+          "device": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "53824c84d40dbadd009085c07cb528d72300c8b3932cddfa66cee41d662450f992fd688a0c0aba888df6fe583e3e767b04082fad98bd408d9ccea4595947b10a"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "device",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "8de8ba8cb23574e3ea55da531d4f885907d26e20da69d5870b4de6a4670ce023e281dc51d69921bc949d5bb9f0778fbe1ac56aaccf559c41d8da4fd3ebd3dc09"
+        }
+      },
+      "removals": [],
+      "expect": "bad-grant"
+    },
+    {
+      "name": "grant-broken",
+      "says": "One character of the grant’s signature changed.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ea1df8d90a417ee466fd55d1aff81f3737588a1b89076d3a6178b9564c9155206072712550ea94def944b98728853b39c304c32f506e5568c14e955e7bb68e0e",
+        "signer": {
+          "device": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+            "subject": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "e125c611833941c54a6e70878dbaebf6b94654df67fb102c8f621ceb6927f66d2832503868250d37ea8425d64d6a31ef55aedd7237d74bd46f6c138aa3c9d50e"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42600"
+        }
+      },
+      "removals": [],
+      "expect": "bad-grant"
+    },
+    {
+      "name": "member-removed-device",
+      "says": "The member’s version, whose laptop the member has removed.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000005",
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "content": "Second-hand shops by the river",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ea1df8d90a417ee466fd55d1aff81f3737588a1b89076d3a6178b9564c9155206072712550ea94def944b98728853b39c304c32f506e5568c14e955e7bb68e0e",
+        "signer": {
+          "device": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+            "subject": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "e125c611833941c54a6e70878dbaebf6b94654df67fb102c8f621ceb6927f66d2832503868250d37ea8425d64d6a31ef55aedd7237d74bd46f6c138aa3c9d50e"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42606"
+        }
+      },
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "subject": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "2ed824ea7fa83fc9c6fd96000db4d84044f01ab263087f48ebb1ed02c3cf6988021d6c96e9e0271be337dcfa2678098944935fb9485f7c1c5b2b4a1f958f5d0d"
+        }
+      ],
+      "expect": "removed"
+    },
+    {
+      "name": "own-block-with-grant",
+      "says": "A person’s own block with a stray grant beside it, which is not read.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42606"
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "e6113370c3a6fda6b7cbfb1da1b4afc4e889fc7a68918f91261d615a0d2b9dff",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c22636f6e74656e74223a22426f6f6b20746865206665727279222c22637265617465645f6174223a22323032362d31322d31305430393a30303a30305a222c226964223a2230313962346632612d376330302d373030302d383030302d303030303030303030303031222c227075626c69736865645f6174223a22323032362d31322d32335431303a31353a30305a222c22757064617465645f6174223a22323032362d31322d31305430393a33303a30305a222c2276223a317d"
+    },
+    {
+      "name": "unknown-version",
+      "says": "A body of version 2.",
+      "signed": {
+        "block": {
+          "v": 2,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "6891f9568b5b48ac629e61d7e54f50bb85b8de1c1cba60e13712e78de3c837f4fca9efe3af0d08c0958a414dc3bf172b82764ffb256fffd8409c609bce725206",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "unknown-version"
+    },
+    {
+      "name": "malformed-no-author",
+      "says": "A body with no author.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "4997c11949abca90af4330424bfd9fc4e503bf8f8309ddb2bb092f94682bad1fd06ab4a5eb612dfd8762e426f82105c8f72e9308baf8376ae431316c84bed107",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-id",
+      "says": "An id with a space in it.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "two words",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "0bf86262f9b9285f320f5bd7100b2d1cd313f1822efd90eabb2bf11db4be201b64b60e06fb4e2465d67a915be87d31fd15834b94b9f259a044ee967f11766102",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-time",
+      "says": "A time with milliseconds.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00.000Z"
+        },
+        "sig": "f81f1b92e227f88981eebe57f6c0ebd30ec243a377955490c17555d099a59ea59b3cece261c3e275d4d72444bde555be51fccf0991d19fafc3d4b7fc4e8d5f07",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-fraction",
+      "says": "A field the reader does not know holding 0.5.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z",
+          "weight": 0.5
+        },
+        "sig": "b66f8b8c72bc590cc4670da0a90956863a3a4ab04f422990510efc2453a3d5e3c9b9ea5de8121ba8c9c7586d840290cd6f5e897497b5dbdb90c499584ff30d00",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-hex-case",
+      "says": "The author in capitals.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0AE8CCF2384F5B3192C27F0CB4A6E8119AEE0FD2CEB8557D6B5240C0F8AC9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "41451e7ab43928754dd35f9a87069adf4453f250262e1ce6c9b5ac02387485ae9be713710f33c8df21726f216ede6ac93dbb11f98c1ccbf1dd24d43d058f080a",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-null",
+      "says": "A kind of null.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z",
+          "kind": null
+        },
+        "sig": "c1481f5321e577245e7dd4c47a0d3610ced8e02da8050c374e84ba3d676b6300bdae2abf3ce8e550c790cdd1cb8d6694902f5888e8d78a33495007b6a3b63d08",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-child-twice",
+      "says": "One child listed twice.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000002",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Plan the *autumn* walk with [[id:019b4f2a-7c00-7000-8000-000000000009][the harbour list]], and buy tickets at [[https://example.org/ferries][the ferry office]]",
+          "children": [
+            "019b4f2a-7c00-7000-8000-000000000003",
+            "019b4f2a-7c00-7000-8000-000000000003"
+          ],
+          "properties": [
+            {
+              "name": "Rating",
+              "values": [
+                {
+                  "type": "number",
+                  "raw": "4.5"
+                }
+              ]
+            },
+            {
+              "name": "When",
+              "values": [
+                {
+                  "type": "date",
+                  "raw": "2027-01-08T14:00/2027-01-08T15:30"
+                }
+              ]
+            },
+            {
+              "name": "Booked",
+              "values": [
+                {
+                  "type": "boolean",
+                  "raw": "true"
+                }
+              ]
+            },
+            {
+              "name": "Meet at",
+              "values": [
+                {
+                  "type": "free",
+                  "raw": "Harbour office",
+                  "refBlockId": "019b4f2a-7c00-7000-8000-000000000009"
+                }
+              ]
+            }
+          ],
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "07ab18125280d4b93473008489828c5af96094733c72a5ac8f2b5c83b7a70b82d8a2eca8fc09a3a4590d79a5507e52dc6e6f063d4d454017c242a267ac62390f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-empty-list",
+      "says": "An empty list of children, which is left out instead.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000002",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Plan the *autumn* walk with [[id:019b4f2a-7c00-7000-8000-000000000009][the harbour list]], and buy tickets at [[https://example.org/ferries][the ferry office]]",
+          "children": [],
+          "properties": [
+            {
+              "name": "Rating",
+              "values": [
+                {
+                  "type": "number",
+                  "raw": "4.5"
+                }
+              ]
+            },
+            {
+              "name": "When",
+              "values": [
+                {
+                  "type": "date",
+                  "raw": "2027-01-08T14:00/2027-01-08T15:30"
+                }
+              ]
+            },
+            {
+              "name": "Booked",
+              "values": [
+                {
+                  "type": "boolean",
+                  "raw": "true"
+                }
+              ]
+            },
+            {
+              "name": "Meet at",
+              "values": [
+                {
+                  "type": "free",
+                  "raw": "Harbour office",
+                  "refBlockId": "019b4f2a-7c00-7000-8000-000000000009"
+                }
+              ]
+            }
+          ],
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "e6c80332db9f1fb1148db561013db2103c82561a2481475495b253f38658046e7077003492905cb35faaf3f7d1e83ee9a7d120aa6c3cf38a874fa07a92af1c0e",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-surrogate",
+      "says": "Content holding half of a surrogate pair, which has no canonical form.",
+      "text": "{\"block\":{\"v\":1,\"id\":\"019b4f2a-7c00-7000-8000-000000000001\",\"author\":\"0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013\",\"content\":\"Book the ferry \\ud800\",\"created_at\":\"2026-12-10T09:00:00Z\",\"updated_at\":\"2026-12-10T09:30:00Z\",\"published_at\":\"2026-12-23T10:15:00Z\"},\"sig\":\"c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101\",\"signer\":{\"device\":\"a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051\",\"statement\":{\"v\":1,\"purpose\":\"device\",\"issuer\":\"0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013\",\"subject\":\"a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051\",\"issued_at\":\"2026-12-01T09:00:00Z\",\"sig\":\"8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700\"}}}",
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-grant",
+      "says": "A person’s own block with a stray grant beside it that has no signature.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z"
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-proto",
+      "says": "A body with a member named __proto__, which a reader could lose.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z",
+          "__proto__": 1
+        },
+        "sig": "2fb0ba080ad88ad8e61ad610e400d641508d46268912b8e20e811542a6d6867353bd02d1c7a781edc8b73b90c2a18a9c918f095a8197ceaa8a3b0b139fe32c06",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-id-dots",
+      "says": "An id of two dots, which a URL reads as a step in its path.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "..",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "0cb06814fc8f0bf26821d0c60ac90c701c3d13ddaf82e581b06696be6f601b1415b5784b0a18996170a73a51f8cb294039957b6527b54e23944132da62deac02",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "malformed-statement-fraction",
+      "says": "A signer’s statement holding 0.5 in a member no reader knows, which the statement’s issuer signed.",
+      "signed": {
+        "block": {
+          "v": 1,
+          "id": "019b4f2a-7c00-7000-8000-000000000001",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "content": "Book the ferry",
+          "created_at": "2026-12-10T09:00:00Z",
+          "updated_at": "2026-12-10T09:30:00Z",
+          "published_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c12b9d1f5fbe60629b599725837bbae6a7a934057d8386b14214b435cc4bc5b2fa911fedbd740e53bcf19a9b3b15d23464b2d89ddbcb88e9be73de2d1a18f101",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "weight": 0.5,
+            "sig": "1ddc7a505cf2caaade5babf91e56da500060022c4caaff79e8a41354fb21b7ff19c03c05d534870c04de329b236da2cc36447d77a835b2e53a06dec34bd4ef00"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    }
+  ],
+  "changes": [
+    {
+      "name": "change",
+      "says": "A change to a room by Ana’s computer.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "175b743f0e8d2e02bb5b8f07ed5e29b1bfaf585785b639bde149f0e78ec4aa96ff1c1ab32431d5c2bc837e60d958ba5be508dba17a21f1ee7316d75852cf5b0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013"
+    },
+    {
+      "name": "change-other-bytes",
+      "says": "The change’s envelope with one byte of its update changed.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "175b743f0e8d2e02bb5b8f07ed5e29b1bfaf585785b639bde149f0e78ec4aa96ff1c1ab32431d5c2bc837e60d958ba5be508dba17a21f1ee7316d75852cf5b0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec4",
+      "removals": [],
+      "expect": "bad-digest"
+    },
+    {
+      "name": "change-room",
+      "says": "The room changed after signing.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-fedcba9876543210",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "175b743f0e8d2e02bb5b8f07ed5e29b1bfaf585785b639bde149f0e78ec4aa96ff1c1ab32431d5c2bc837e60d958ba5be508dba17a21f1ee7316d75852cf5b0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "change-removed-device",
+      "says": "A change by Ana’s laptop, which Ana has removed.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "efdb390fa530d7119cb60280cff31c0c04445c30a6a04f130f530518ad5fea4fc07049995635570299687ed3b16e7137ea7bf1f614753c12d551da674fe4650f",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "f55116a4b25008f969acab4e19177e0313f9830a3fa5f0e72edc7f82a4ee78a7066148e558d70d4d6f54b649beacd8bc005dcadd16042bd4b01bb0ca406ddf0b"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "e5fd6e83c9bf000ae02127167344fe62e0856f70717cdfd6be327b6715e9d5e420d3e89dda625e0f419bbe4f93a6be3b480c4a6f86cdae0b1cf724083c4c790c"
+        }
+      ],
+      "expect": "removed"
+    },
+    {
+      "name": "change-swapped-statement",
+      "says": "A statement in which another person vouches for Ana’s computer.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "175b743f0e8d2e02bb5b8f07ed5e29b1bfaf585785b639bde149f0e78ec4aa96ff1c1ab32431d5c2bc837e60d958ba5be508dba17a21f1ee7316d75852cf5b0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "b4e4cfe4fff82af82eabf352ba7c04a3394a93e8cdf7de67dbe88405dee0618293c345547b77add35a6286907e714b47f488bbcc021097e60663c9f077ab6107"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "wrong-author"
+    },
+    {
+      "name": "change-malformed",
+      "says": "A room with a slash in it.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan/0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "dfd51fbe0117e0c45623371a1ca13bb9062262296286f44cfe2c759ab6f4775cf79823bd649dab6439ea65a992b0a452cf781d78a0b6c9a87ca7bd797c30b100",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "change-unknown-version",
+      "says": "A change of version 2.",
+      "signed": {
+        "change": {
+          "v": 2,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "7b10d260ddedbd242326ba500f20e77b254b29b783baf008e29b0c87d6b0c9fcc7087c3230471e35e2bde3e03eea3c04608d6470d97c76d6a2d1133e49928806",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "unknown-version"
+    },
+    {
+      "name": "change-bad-statement",
+      "says": "One character of the statement’s signature changed.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "175b743f0e8d2e02bb5b8f07ed5e29b1bfaf585785b639bde149f0e78ec4aa96ff1c1ab32431d5c2bc837e60d958ba5be508dba17a21f1ee7316d75852cf5b0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c701"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "bad-statement"
+    },
+    {
+      "name": "change-wrong-device",
+      "says": "The proof names another device than its statement does.",
+      "signed": {
+        "change": {
+          "v": 1,
+          "room": "trip-plan-0123456789abcdef",
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "digest": "90202925504853497e21fdaad3d18a4caa0d3da1f25796fbfc221181cd5589aa"
+        },
+        "sig": "175b743f0e8d2e02bb5b8f07ed5e29b1bfaf585785b639bde149f0e78ec4aa96ff1c1ab32431d5c2bc837e60d958ba5be508dba17a21f1ee7316d75852cf5b0d",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "update_hex": "0b30557a9fc4e90e33587da2c7ec11365b80a5caef14395e83a8cdf2173c6186abd0f51a3f6489aed3f81d42678cb1d6fb20456a8fb4d9fe23486d92b7dc01264b7095badf04294e7398bde2072c51769bc0e50a2f54799ec3",
+      "removals": [],
+      "expect": "wrong-device"
+    }
+  ],
+  "profiles": [
+    {
+      "name": "card",
+      "says": "A card with a name.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "ccde4df587bc75a651223fda20adeb183950475aa16d797b8be99733563cf177",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22416e61204c696d61222c2276223a317d"
+    },
+    {
+      "name": "card-no-name",
+      "says": "A card with no name, which says the author shows none.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "6e4dd1030b64eb07a9447cf8466b234fcf4354bce66b9752b5dd8599535a119cb6b66fc16f7b6bc2cb49d9c8066615ed81da8a5616f89c1d3529e74cfaddda0f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "2053dc4fb714a5a464c48a218d8c79c55352e60931851b94f416e68103c90e8d",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c2276223a317d"
+    },
+    {
+      "name": "card-shared-node",
+      "says": "A shared node’s card by a member who holds its grant.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "name": "Bookshops by the river",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "5eaa910e0d0f9dd705c9f359e2ce6f828c23bc0c9f64bbff051686e306a0154a108a68ca0f6b5580f3dd7886d7ce48f55abe1ad9997821925e36bafb6752280a",
+        "signer": {
+          "device": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+            "subject": "93fb5e76bcee14c56f1c66007bbbbfe0dc2fe8c8717f4bb2c9310210ace58656",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "e125c611833941c54a6e70878dbaebf6b94654df67fb102c8f621ceb6927f66d2832503868250d37ea8425d64d6a31ef55aedd7237d74bd46f6c138aa3c9d50e"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42606"
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+      "signer": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+      "fingerprint": "d182d2c1287c169df266b49eefd7bec7839ad4d927e6ec309d1e7625bfa63be6",
+      "canonical_hex": "7b22617574686f72223a2234376631396336613434376462326232316632313662356130346536653963373932663233643830373537656235623264313766366437623031323263303831222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22426f6f6b73686f707320627920746865207269766572222c2276223a317d"
+    },
+    {
+      "name": "card-removed-device",
+      "says": "A card by Ana’s laptop, which Ana has removed.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "688b3478bcfd64031b3c43a1b035c030560972df87b33aaa24f109de7eb7cbe3b97b3bebf2cecb0b751541cb2eb49f03ad05d87753648ffddd540ada726de70e",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "f55116a4b25008f969acab4e19177e0313f9830a3fa5f0e72edc7f82a4ee78a7066148e558d70d4d6f54b649beacd8bc005dcadd16042bd4b01bb0ca406ddf0b"
+          }
+        }
+      },
+      "removals": [
+        {
+          "v": 1,
+          "purpose": "device-removal",
+          "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "subject": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "issued_at": "2026-12-20T09:00:00Z",
+          "sig": "e5fd6e83c9bf000ae02127167344fe62e0856f70717cdfd6be327b6715e9d5e420d3e89dda625e0f419bbe4f93a6be3b480c4a6f86cdae0b1cf724083c4c790c"
+        }
+      ],
+      "expect": "removed"
+    },
+    {
+      "name": "card-name-tampered",
+      "says": "A name changed after signing.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima Silva",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-signature"
+    },
+    {
+      "name": "card-direction-override",
+      "says": "A name with a right-to-left override.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\u202eLima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "111c28c75b27ae9796c8f45108cb652cc0889e4306aa9bc89f3cabead39b9d5fe19fe3c9c0535c6ca9f20abf48bd7e48a58c851421bc3a919806bdb64113c10b",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "card-at",
+      "says": "A name that looks like a handle.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "ana@aleph.example",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "795e8cb67ffda5960d5fe257dc535a94139a441c6dfa421aa2b311367eec899281cf5e8b69f69dbd5306846fb76cdd7164de7bdfb4a2ac5c06b26e6abc43ab02",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "card-unknown-version",
+      "says": "A card of version 2.",
+      "signed": {
+        "profile": {
+          "v": 2,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "44a9638872553f8a593e186451cec7f61dc68763a87b1b1e320a4d86b0d3411961191fe630b7c4ab0d648a7685d39e808709904bbc1de7f6a3c6814397385503",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "unknown-version"
+    },
+    {
+      "name": "cards-same-second",
+      "says": "Two cards of one second: the one with the higher fingerprint is kept.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima Silva",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "7a1976c815a2ab7762c1f647f5017c71a885c909da78b154bb64aa5aa37149fd8612bb2669959afb2f35b10206f5f78a8615bd781da1d902c08ad268b458f204",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "ccde4df587bc75a651223fda20adeb183950475aa16d797b8be99733563cf177",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22416e61204c696d61222c2276223a317d",
+      "other": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      }
+    },
+    {
+      "name": "name-joiner-between",
+      "says": "A joiner and a non-joiner, each between two visible characters.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "می\u200cخواهم 👩\u200d💻",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "696b01d81f86104cf131c049623967067fe953627d01850ddf212e8ed8ea05509f9802e45a7328abf3cb65910d935a0c27e2332d80d5bcd2c232e8c39aace10c",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "76f063dbde6a112fb07ed5f0581f5b2764e257dba308d811cdb5facbc9d9d6d2",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22d985db8ce2808cd8aed988d8a7d987d98520f09f91a9e2808df09f92bb222c2276223a317d"
+    },
+    {
+      "name": "name-joiner-at-end",
+      "says": "A joiner at the end of the name.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\u200d",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "73ca0e9ef78131b0ea6a74750e8502344e8a426f89bc2000789a33cd41e9e9a0bfc0925558019c43e87e5e3347583b75f5102954389f37055f19520280a7ef06",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-fullwidth-at",
+      "says": "A fullwidth @, which looks like an @.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "ana＠aleph.example",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "49822ef609340b88d981c4b28651776fae336527fbf2d6203a8dbabd595e2d8cad839d9fc57a87d9109ec2a9839af2bf5b06478aa6a422cff29168c335e27106",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-lone-surrogate",
+      "says": "A name holding half of a surrogate pair, beside another card’s signature.",
+      "text": "{\"profile\":{\"v\":1,\"author\":\"0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013\",\"name\":\"Ana \\ud800\",\"issued_at\":\"2026-12-23T10:15:00Z\"},\"sig\":\"aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505\",\"signer\":{\"device\":\"a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051\",\"statement\":{\"v\":1,\"purpose\":\"device\",\"issuer\":\"0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013\",\"subject\":\"a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051\",\"issued_at\":\"2026-12-01T09:00:00Z\",\"sig\":\"8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700\"}}}",
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-blank",
+      "says": "A name of two Hangul fillers, which shows as nothing.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "\u3164\u3164",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c30eb8e3dc83fba880c832ce088837890748dcd9cdd8eb60571dccaf3a429f25e7d8d0a1f75376e6ea2844c920bc9108cb2f3d04f57ad7865e1021890ddf2a0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-emoji-selector",
+      "says": "A red heart: a variation selector directly after a visible character.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana ❤\ufe0f",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ea162c5d9e25d904b95f6fe342f19ff4c96b18ba9a0466150beffaaba3c354f826d98cb25f403829388d5ee3f0fe2b9fe8799901619033498be7a862fe80740f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "58d93409efb36ad891f512bed2e7f2a5e856f2096f837e20295bd37440cafbc0",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22416e6120e29da4efb88f222c2276223a317d"
+    },
+    {
+      "name": "name-flag-wales",
+      "says": "The flag of Wales: a black flag, its tag characters and the cancel tag.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana 🏴\udb40\udc67\udb40\udc62\udb40\udc77\udb40\udc6c\udb40\udc73\udb40\udc7f",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "10b39bf36796815f72cba739976f24ee87d7d4aae5d971b8f0a2398e97dc2cefd01e7ab04ff62f3ed35ea31e57f0a80a1c50693bc977482958cd09581ba68203",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "e03ca40191f8156007f6cc466e8f3bf0b20657c6fd3abf89c59021f71f22903a",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22416e6120f09f8fb4f3a081a7f3a081a2f3a081b7f3a081acf3a081b3f3a081bf222c2276223a317d"
+    },
+    {
+      "name": "name-stray-tag",
+      "says": "A tag character with no black flag before it, which shows as nothing.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\udb40\udc67",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "422bc248dce93397700f7520fe1f52121d43596254bbf353458d89e54a47a80d43c95995d24147ce145094b000c5f97c6ae8c22b700e146ec1efcd3e18ba100f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "card-bad-statement",
+      "says": "One character of the statement’s signature changed.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c701"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "bad-statement"
+    },
+    {
+      "name": "card-wrong-device",
+      "says": "The proof names another device than its statement does.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "25f3a216640686fdbe15fcf28e363bc9289f4689c346b586ac85c2b3504841eb",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "wrong-device"
+    },
+    {
+      "name": "card-no-grant",
+      "says": "A shared node’s card with no grant, by someone who was never a member.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "name": "Bookshops by the river",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "2c317a07926603af2be751b6de9fc41f556d9266b33e3ed95dce296a4ab53655e1220929e10595b4c865755ce6fd1cc773dcdc8bdc5f90b21884ebb9d4d9be05",
+        "signer": {
+          "device": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "53824c84d40dbadd009085c07cb528d72300c8b3932cddfa66cee41d662450f992fd688a0c0aba888df6fe583e3e767b04082fad98bd408d9ccea4595947b10a"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "no-grant"
+    },
+    {
+      "name": "card-bad-grant",
+      "says": "The member’s grant beside a card by someone else.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "name": "Bookshops by the river",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "2c317a07926603af2be751b6de9fc41f556d9266b33e3ed95dce296a4ab53655e1220929e10595b4c865755ce6fd1cc773dcdc8bdc5f90b21884ebb9d4d9be05",
+        "signer": {
+          "device": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "a30af0934b9e3264080ba42e1225819df295d8281e5d391b1089b0f6792e7d4a",
+            "subject": "1c42d0db383f3477b0a9e4027d281fa016bdfcd30118aa106e333a3f12a72513",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "53824c84d40dbadd009085c07cb528d72300c8b3932cddfa66cee41d662450f992fd688a0c0aba888df6fe583e3e767b04082fad98bd408d9ccea4595947b10a"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z",
+          "sig": "175d2073557646db489663f7aea93cb1301bc6e4285017cc55206dee9357cd8dc4d4ee7d16cdd2b03cf410fe7f5892271a294835231d1095dc6b71b570e42606"
+        }
+      },
+      "removals": [],
+      "expect": "bad-grant"
+    },
+    {
+      "name": "name-longest",
+      "says": "64 emoji: 64 code points, which are 128 UTF-16 units and 256 bytes of UTF-8.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊🌊",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c632e92873200dbcf07a2cda246c40b7f7e31751d7d5f5dd534716ae1724da5d688fd94ee2cb3f0c62ad04fe01ae98b6f426782a8b3128234cf6e74922560c0e",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "2e30dc263549f758ba546a2c4c8db426171b892a7ae05481964bd46e4925dc31",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22f09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8af09f8c8a222c2276223a317d"
+    },
+    {
+      "name": "name-flag-england",
+      "says": "The flag of England, written with its tag characters.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana 🏴\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "5f3b0a80d4aa3568f511e649762401fe7cd60bcdec15c8ecedb82d04496ebf99c066b9b80cf574f8c6adb52b0257dbb0c61a6ba16cb9fe30d8ef97d0ba76d306",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "ee967f1c809c7aecc1cd79c55bce81d9b2da1b873771203f03ea353b38281387",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22416e6120f09f8fb4f3a081a7f3a081a2f3a081a5f3a081aef3a081a7f3a081bf222c2276223a317d"
+    },
+    {
+      "name": "name-flag-scotland",
+      "says": "The flag of Scotland, written with its tag characters.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana 🏴\udb40\udc67\udb40\udc62\udb40\udc73\udb40\udc63\udb40\udc74\udb40\udc7f",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ca48eb7ef1a84f8608533ef17f88708269167da3dfa6499fb68b52e002c9b355d917708852169807f9b022b6d8cb59c31b7c44f782f31584d14254e2eb43f606",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "ok",
+      "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "signer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+      "fingerprint": "eb44ea9bfea1e7c56dd03373985fe19cefcd827abdbd18a5ef087aa15e08ad72",
+      "canonical_hex": "7b22617574686f72223a2230616538636366323338346635623331393263323766306362346136653831313961656530666432636562383535376436623532343063306638616339303133222c226973737565645f6174223a22323032362d31322d32335431303a31353a30305a222c226e616d65223a22416e6120f09f8fb4f3a081a7f3a081a2f3a081b3f3a081a3f3a081b4f3a081bf222c2276223a317d"
+    },
+    {
+      "name": "name-empty",
+      "says": "An empty name.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "84d5f9467aa0a09a5f09b6bb269c92b1d2c14b4d4c788bb61be7fc17123ffbf35d3511078c871153f5aedf919b62bc4f467c21962bc63388328eb10c77453608",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-too-long",
+      "says": "65 code points.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "f35b0eec753ffb1268d4f73adb5879eb6b4a120b51c936c9b53873d7a7b316663daa2d74ef546f1c1ba5d17040932db89ec12075baaf1fd10b0c29d391752f02",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-nfd",
+      "says": "An e and a combining accent, which NFC writes as one code point.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Jose\u0301",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "6f0241501a3bc35500b793d3c9f8135b09cedf333221719e7932deb49de0c9e9abb0af328d68d248713cbb582fc63fb8d24d61c5571849f7c151a739102aea0f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-space-at-start",
+      "says": "A no-break space at the start.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "\u00a0Ana",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "28269ced8c9fc897f70e3d67c2114ef7ec770f6c2dd764da0eadcfe00a857cefed9ea3ca18041aa4f0dcf3a8c8334b5d10bffec22ff051bc1887c6c30d9c4608",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-space-at-end",
+      "says": "An ideographic space at the end.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\u3000",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "fde23d2a8a0ccbdaf48b7714b77372d92ff24144cc412cb9a27982a157174c4117c5f199911817d3bfff210b5fff4bfc46a45cefcf95c9bc9371953961d92607",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-two-spaces",
+      "says": "A space and a no-break space in a row.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana \u00a0Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ef673305ec5f46a60f983ada70d415316cb7a14a4d758c3d49fbd0fb11a3a6bbfad639710513bcbf6db7cfc62cb0a412f73c8308d04a9308f2718db7e4876500",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-line-break",
+      "says": "A line break, which is a control character.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\nLima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "ad5e63ec1d739cda017c263befe3cf98d78e7118d25b003778c15d5fcdd1bf9ef0383d24e4d1011dc713774b3861e6c1b6ea066fd93043c9205d87f39e65d00e",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-line-separator",
+      "says": "A line separator.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\u2028Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "07694978ea4d25728cd9be540bec1a0b6f95cb0bbc0c8a65a0c5bf4303757ac0280d5ade6834bf3acae9e05d76448b176eda4b82ee03872723a231a72142480f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-small-at",
+      "says": "A small @ (U+FE6B), which looks like an @.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "﹫ana",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "c0cd148ea24c3d67a96058ef7ab7debd151809bc16c44fdf5f474d89b00040532d8e768255fba37952e9d7c786a2089b0cca7231d85fd6f3f51d8daa522c0d04",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-joiner-beside-space",
+      "says": "A joiner beside a space.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana \u200dLima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "663b6d67129557085e66963e9584bc1da0721cdda03d692d41298d7b881f9384469ea54863ee428813738efee7b80bc16f860bbf00e4d66efed3c3952a0e2205",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-selector-at-start",
+      "says": "A variation selector at the start.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "\ufe0fAna",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "234fe8b0ac60b5a04df5c128bc8c99206ee2e47f938696367730d344de8c935fedccb4c2386b4a81c8471879959799f7d429f15667245c62fd8a923f5e323e00",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-selector-doubled",
+      "says": "Two variation selectors in a row.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana ❤\ufe0f\ufe0f",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "a6d0cc252d62160fa632616a40acf06684bfd7710950e66d9a01bab0b9b50c89f63125b9fb1f198cedf8bdae00a7b166a0be2caf4968ef29cb88b93e8afd9f05",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-blank-braille",
+      "says": "A blank braille pattern, which shows as nothing.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\u2800Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "cdeb98c069a37c7fdb211e86a0e85bd7588e4ab6227878e1d279d8e1a4878dd9b95bffca87c87bd387dab06425a9becf0eac70656393b6233ee627354c888e0d",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-blank-khitan",
+      "says": "A Khitan small script filler (U+16FE4), which shows as nothing.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\ud81b\udfe4Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "26a6f817f96b6ea91f1546c62e94817aee4650efb28413ffd507a32f908efc2edcb9ded4ae436439915afa36fdc47f1936f971a3216114cb08797a59aa520f0f",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-blank-notehead",
+      "says": "A musical null notehead (U+1D159), which shows as nothing.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana\ud834\udd59",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "8f98e427f1240a448de5ae1c633b12fae1fcf5236185b0a0b2b0921adaeb27addd9a7513c87c3520c45c34047cbb9ce4b3762cdddcfe0477c277db36c3457b05",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-private-use",
+      "says": "A private-use character (U+E000), which each font draws its own way.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana \ue000",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "5df19d2f3bbe29c83da3e7493fff248e97adcf75115aa923b0efe35765a455e90578232fc84a2131f92ea55a982fb08b649349f8e49d0dcd91a6dc41cb40e504",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-unassigned",
+      "says": "U+1FA8B, which Unicode 17.0 leaves unassigned and 18.0 assigns: every reader refuses it.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana 🪋",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "4daea06ba58f678b00f4d628438988b51914ccbbd1fe7b8681e7a7a80bdb6b6b8fa111b25b0e51fa86662f92acf63d2b7b57e1753c3f3f4c93a38cebfc7bb404",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "name-other-flag",
+      "says": "A tag sequence for a region that is none of the three flags.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana 🏴\udb40\udc75\udb40\udc73\udb40\udc63\udb40\udc61\udb40\udc7f",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "e7e3651c95a43c731b2e9038f300afb2d4f6c9c704e52c7c1562cb7d94363f6490be404b234fa6c368359982b2d9245199b52fc2aedae6318b537d1a5acba500",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "card-malformed-grant",
+      "says": "A person’s own card with a stray grant beside it that has no signature.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700"
+          }
+        },
+        "grant": {
+          "v": 1,
+          "purpose": "publish-grant",
+          "issuer": "47f19c6a447db2b21f216b5a04e6e9c792f23d80757eb5b2d17f6d7b0122c081",
+          "subject": "1afea65b22d7384e860438900729145b3512413ea610f9b3ad213997962bcbf4",
+          "issued_at": "2026-12-01T09:00:00Z"
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    },
+    {
+      "name": "card-proto-in-statement",
+      "says": "A card whose device statement holds a member named __proto__, which a reader could lose.",
+      "signed": {
+        "profile": {
+          "v": 1,
+          "author": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+          "name": "Ana Lima",
+          "issued_at": "2026-12-23T10:15:00Z"
+        },
+        "sig": "aa63bf98c39243886965a80749fd5da671c976ead6030d90fe465fc8bc9742950b02763a971d0d304a05d4bce68ef349f868a21288ffaaf98e2432c518b42505",
+        "signer": {
+          "device": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+          "statement": {
+            "v": 1,
+            "purpose": "device",
+            "issuer": "0ae8ccf2384f5b3192c27f0cb4a6e8119aee0fd2ceb8557d6b5240c0f8ac9013",
+            "subject": "a19e243b68c894969618de08a73f0b0eb26cab4b5e8d6de3f3fde13fd2638051",
+            "issued_at": "2026-12-01T09:00:00Z",
+            "sig": "8ee7a885388b565c88bb4fccf77f5af0a208fd73cfdc209032bd7aea2d9a3077acfada444d1652271e5f84f0e2c792043e10929382ae3fe0ee381ca67ee8c700",
+            "__proto__": 1
+          }
+        }
+      },
+      "removals": [],
+      "expect": "malformed"
+    }
+  ]
+}

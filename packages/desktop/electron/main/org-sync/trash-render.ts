@@ -15,7 +15,7 @@
 // (`graftTrash`, `@aleph/org`).
 
 import type { Database } from 'better-sqlite3'
-import { dateOfId, dayBlockId, labelOf, monthBlockId, yearBlockId } from '@aleph/shared'
+import { dateOfId, dayBlockId, labelOf, monthBlockId, yearBlockId, yearOfId } from '@aleph/shared'
 import {
   TAGS_BLOCK_ID,
   flattenOrgLabel,
@@ -30,7 +30,7 @@ import {
   type TrashPlace,
 } from '@aleph/org'
 import { SerializeModel } from './serialize-data.js'
-import { CANONICAL_ORDER } from '../services/node-places.js'
+import { CANONICAL_ORDER, fieldAboveArm, rowsAboveArm } from '../services/node-places.js'
 import { readIndexZone } from '../org-file-state.js'
 import { statement } from '../db/statements.js'
 
@@ -68,6 +68,9 @@ export function trashShown(db: Database): ShownTrash[] {
  * live one has its own place in the outline, so it is an entry of its own;
  * a definition or tag is one wherever it sat, as only under Properties or
  * Tags does a load read one as such, and restoring it restores it alone.
+ * The walk up passes through a value with no row of its own to the nodes
+ * whose fields hold it, as a path does (`fieldAboveArm`): a trashed holder
+ * writes the value in its entry with the rows under it (backlog #2010).
  */
 export function trashEntries(db: Database, shown: readonly ShownTrash[], live: (ids: string[]) => ReadonlySet<string>): ShownTrash[] {
   if (shown.length <= 1) return [...shown]
@@ -79,18 +82,26 @@ export function trashEntries(db: Database, shown: readonly ShownTrash[], live: (
   )
   const isSchema = new Set(schema.all(JSON.stringify(shown.map(s => s.id)), TAGS_BLOCK_ID) as string[])
   const ids = shown.map(s => s.id)
-  // Every block above the shown ones, and each one's parents.
+  // Every block above the shown ones, and each one's parents: its rows'
+  // parents, and the holders of a value with no row of its own.
   const above = statement(
     db,
     `WITH RECURSIVE up(id) AS (
          SELECT value FROM json_each(?)
-         UNION SELECT p.parent_id FROM placements p JOIN up ON p.block_id = up.id WHERE p.parent_id IS NOT NULL
+         UNION ${rowsAboveArm('up')}
+         UNION ${fieldAboveArm('up', 'bp.block_id != up.id')}
        ) SELECT id FROM up`,
     { pluck: true },
   ).all(JSON.stringify(ids)) as string[]
   const parents = new Map<string, string[]>()
-  for (const r of statement(db, 'SELECT block_id, parent_id FROM placements WHERE block_id IN (SELECT value FROM json_each(?)) AND parent_id IS NOT NULL')
-    .all(JSON.stringify(above)) as Array<{ block_id: string; parent_id: string }>) {
+  for (const r of statement(
+    db,
+    `WITH here(id) AS (SELECT value FROM json_each(?))
+       SELECT here.id AS block_id, p.parent_id FROM here CROSS JOIN placements p ON p.block_id = here.id WHERE p.parent_id IS NOT NULL
+       UNION SELECT here.id, bp.block_id FROM here CROSS JOIN block_property_values v ON v.ref_block_id = here.id
+         CROSS JOIN block_properties bp ON bp.id = v.property_id
+         WHERE bp.block_id != here.id AND NOT EXISTS (SELECT 1 FROM placements o WHERE o.block_id = here.id)`,
+  ).all(JSON.stringify(above)) as Array<{ block_id: string; parent_id: string }>) {
     parents.set(r.block_id, [...(parents.get(r.block_id) ?? []), r.parent_id])
   }
   const isShown = new Set(ids)
@@ -129,9 +140,25 @@ export interface RenderedTrash {
   trashed: Set<string>
   /** Every block the text reads: a write to one renders it again. */
   reads: Set<string>
+  /**
+   * Each year, month and day whose carry the text read, and what it read. A
+   * link, a tag or a row elsewhere can write one, or leave it out, with no
+   * write to it: the trash file renders again when one moves (backlog #1944).
+   */
+  dates: Map<string, boolean>
+  /**
+   * Each place the text names, as its parent, the trashed block and the row
+   * before it there (null when none is): a write to the parent's own row
+   * renders it again, and one to its list only when it puts a row between
+   * the two (#1983), since the place's line names that row and no other.
+   */
+  places: TrashPlaceRead[]
   /** Each entry and its text, newest first: an open joins another Mac's file by them. */
   entries: Array<{ id: string; at: number; text: string }>
 }
+
+/** A place the trash file names: its parent, the trashed block there and the row before it, or null. */
+type TrashPlaceRead = readonly [parent: string, block: string, after: string | null]
 
 /** Whether the folder's files carry a block: a full render's `written`, or a save's answer (`FilesCarry`). */
 export interface Carried {
@@ -141,8 +168,15 @@ export interface Carried {
 /** The trash file for the index, beside an org file that carries `mainWritten`. */
 export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
   const shown = trashShown(db)
-  if (shown.length === 0) return { text: '', held: new Set(), trashed: new Set(), reads: new Set(), entries: [] }
+  if (shown.length === 0) return { text: '', held: new Set(), trashed: new Set(), reads: new Set(), dates: new Map(), places: [], entries: [] }
   const zone = readIndexZone(db)
+  const dates = new Map<string, boolean>()
+  /** Whether the org file carries `id`, a date's answer kept (`RenderedTrash.dates`). */
+  const carried = (id: string): boolean => {
+    const has = mainWritten.has(id)
+    if (dateOfId(id) !== null || yearOfId(id) !== null) dates.set(id, has)
+    return has
+  }
 
   const childrenOf = statement(db, 'SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position ASC, rowid ASC')
   // The values a block holds that have no place of their own: each its
@@ -189,7 +223,7 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
     }
     for (const c of childrenOf.all(blockId) as Array<{ block_id: string; is_reference: number | null }>) {
       const byReference = c.is_reference === 1 && hasOwnPlace.get(c.block_id) !== undefined
-      if (mainWritten.has(c.block_id) || full.has(c.block_id) || path.has(c.block_id) || isSchema(c.block_id) || byReference) {
+      if (carried(c.block_id) || full.has(c.block_id) || path.has(c.block_id) || isSchema(c.block_id) || byReference) {
         links.add(c.block_id)
         node.children.push({ blockId: c.block_id, parentId: blockId, asLink: true, as: 'block', marks: [], children: [] })
       } else {
@@ -225,6 +259,7 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
   // What its going changed (docs/plans/restore-puts-links-back.md): lines after its places.
   const records = new Map(trashRows.map(r => [r.block_id, recordLines(r.unlinked, r.value_from)]))
   const reads = new Set<string>([...full, ...links])
+  const placesRead: TrashPlaceRead[] = []
   // The years, months and days the places name: one the org file leaves out, a load makes again. Named
   // whatever the org file holds, so a save that leaves the trash file as it was still finds them held.
   const dated = new Set<string>()
@@ -256,7 +291,7 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
         rowid: number
       }>
       for (const r of rows) {
-        if (mainWritten.has(r.id) || trashedAt.has(r.id)) return r.id
+        if (carried(r.id) || trashedAt.has(r.id)) return r.id
         // A row the files leave out, read past: an empty day written once
         // a row lands in it names another row before, so a write under it
         // renders the trash again.
@@ -286,7 +321,8 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
       // the line back as it reads it.
       const place = i === 0 && p.reference ? { ...p, reference: false } : p
       node.marks.push(`:TRASHED_FROM${i === 0 ? '' : '+'}: ${formatTrashPlace(place, labelById)}`)
-      reads.add(p.parentId)
+      // The parent is read as a place: its label, and its list between the row before and the block.
+      placesRead.push([p.parentId, node.blockId, p.afterId])
       if (p.afterId !== null) reads.add(p.afterId)
       for (const id of calendarChain(p.parentId)) dated.add(id)
     })
@@ -320,6 +356,8 @@ export function renderTrash(db: Database, mainWritten: Carried): RenderedTrash {
     held: new Set([...full, ...dated]),
     trashed: new Set(trashedAt.keys()),
     reads,
+    dates,
+    places: placesRead,
     entries,
   }
 }

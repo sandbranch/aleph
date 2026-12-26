@@ -309,7 +309,20 @@ export interface SubtreeCache {
   get(blockId: string, parentId: string, level: number): string | undefined
   /** Whether it holds the subtree of `blockId` under `parentId`: text the last save wrote, so not an empty date. */
   holds(blockId: string, parentId: string): boolean
+  /** The rows of `parentId` as a save by runs writes them (#1977); undefined for a list written child by child. */
+  rows?(parentId: string): HeldRows | undefined
 }
+
+/** A stretch of sibling subtrees a text holds one after another: the headings `from` up to `to` of its cut. */
+export interface HeldRun {
+  readonly from: number
+  readonly to: number
+  /** The run's text, its first heading at `level`. */
+  text(level: number): string
+}
+
+/** A parent's rows as a save by heading writes them: a run taken whole from the text, or the id of a row to write. */
+export type HeldRows = ReadonlyArray<HeldRun | string>
 
 /**
  * What a render of one file wrote, heading by heading, in order (EA15b): the
@@ -327,6 +340,8 @@ export interface WriteTrace {
   heading(index: number, blockId: string | null, level: number, full: boolean): void
   /** The subtree of `blockId` under `parentId`, taken whole from the `SubtreeCache` as the part at `index`. */
   held(index: number, blockId: string, parentId: string, level: number): void
+  /** A run of sibling subtrees taken whole from the text (`HeldRun`), as the part at `index`, its first heading at `level`. */
+  run(index: number, run: HeldRun, level: number): void
   /** The file's parts, as they join into its text. */
   parts(parts: readonly string[]): void
 }

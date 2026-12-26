@@ -1,4 +1,4 @@
-// Any field on any node (docs/plans/ad-hoc-keys.md, backlog #3): Add field… on an untagged row, a new name made a
+// Any field on any node (docs/plans/ad-hoc-keys.md, backlog #3): Add property… on an untagged row, a new name made a
 // Text property, a value typed and kept across a relaunch; `name::` typed at the start of a row making the row its
 // parent's field, the row itself the value, and one undo putting it back as typed.
 
@@ -33,12 +33,12 @@ async function fieldsOf(page: Page, blockId: string): Promise<Array<[string, num
   return fields.map((f) => [f.key, f.values.length])
 }
 
-test('Add field… gives an untagged row a new property, and its value stays across a relaunch', async () => {
+test('Add property… gives an untagged row a new property, and its value stays across a relaunch', async () => {
   const ws = await launchWith(SOURCE)
   try {
     await gotoSection(ws.page, 'Notebook')
     await rowOf(ws.page, 'A loose idea').click({ button: 'right' })
-    await ws.page.locator('.block-context-menu-item', { hasText: 'Add field…' }).click()
+    await ws.page.locator('.block-context-menu-item', { hasText: 'Add property…' }).click()
     await expect(ws.page.locator('.picker-popover')).toBeVisible()
     await ws.page.keyboard.type('Mood')
     await expect(ws.page.locator('.picker-item').first()).toContainText('Create property')
@@ -61,7 +61,7 @@ test('a property only held by hand opens with References listing the node that h
   try {
     await gotoSection(ws.page, 'Notebook')
     await rowOf(ws.page, 'A loose idea').click({ button: 'right' })
-    await ws.page.locator('.block-context-menu-item', { hasText: 'Add field…' }).click()
+    await ws.page.locator('.block-context-menu-item', { hasText: 'Add property…' }).click()
     await expect(ws.page.locator('.picker-popover')).toBeVisible()
     await ws.page.keyboard.type('Mood')
     await expect(ws.page.locator('.picker-item').first()).toContainText('Create property')

@@ -4,6 +4,18 @@
 // files left out of the load do.
 
 import type { UnreadFile } from '@aleph/shared'
+import { keptOnline } from './workspace-folder.js'
+
+/**
+ * The file an open was refused for, off its error (`unreadError`), for the failure card (#2047): only for a code the
+ * window has words for (`unreadReason`), a file kept online only or one with no permission. Empty for any other failure.
+ */
+export function refusedBy(error: unknown): { unreadFile?: UnreadFile } {
+  if (!(error instanceof Error && 'key' in error && 'code' in error)) return {}
+  const { key: path, code } = error
+  if (typeof path !== 'string' || typeof code !== 'string') return {}
+  return code === 'EACCES' || keptOnline(code) ? { unreadFile: { path, code } } : {}
+}
 
 /** Hears the files and folders the session couldn't read; the app tells the windows. True when a window heard them. */
 export type UnreadListener = (files: UnreadFile[]) => boolean

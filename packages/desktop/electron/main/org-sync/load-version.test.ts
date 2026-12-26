@@ -193,7 +193,20 @@ import { listWholeFolder, readOrgTexts } from '../workspace-folder.js'
 // formula or code block written as a value reads the value's text as its label (#1930), so the digest moves.
 // Version 61 (backlog #1635): a year, a month or a day of the Calendar under two headings loads as one node, where 60
 // loaded each heading as its own. The corpus writes every date once, so its digest stays.
-const RECORDED = { version: 61, digest: 'c3d5f2881a83ef40' }
+// Version 63 (backlog #1981): a row with its own `:ID:` holding only a link to a node, under a value that node's own
+// subtree holds, loads as a row holding the link, where 60 made it a placement of the node: the check a mention made a
+// clone meets climbs through the field of a node with no row of its own (`standsBelow`). The corpus holds no such row,
+// so the digest stays.
+// Version 64 reads a list's `:NUMBERED: t` (docs/plans/numbered-rows.md), which a load before it took for a
+// property of the person's called NUMBERED and left out; the view's row holds it. It was built as 62 on the cloud's
+// branch, and main had taken 63 by the time it merged, so 62 was never a load's version.
+// Version 65 (backlog #1961): the node a load writes in a done task's empty Boolean field takes an id worked out from the
+// task and the field, and its task's time, where 64 gave it a random id and the load's time. The corpus holds no such
+// task, so the digest stays.
+// The digest moves without a raise with migration v69 (backlog #1292): `several` on `block_properties`, the mark of a
+// property holding two values or more, filled by the migration at the upgrade and kept by its triggers, which stay on
+// at a load, so a kept index holds what a load builds.
+const RECORDED = { version: 65, digest: '7d71a76e2e46832a' }
 
 const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gu
 

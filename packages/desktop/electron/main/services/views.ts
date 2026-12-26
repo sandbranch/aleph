@@ -21,6 +21,7 @@ import { CARD_DEFAULT_FIELDS,
   isCoverPicture,
   formatViewGroup,
   formatViewLayout,
+  formatViewNumbered,
   formatViewShow,
   formatViewSort,
   formatViewWhere,
@@ -29,6 +30,7 @@ import { CARD_DEFAULT_FIELDS,
   parseViewFilter,
   parseViewGroup,
   parseViewLayout,
+  parseViewNumbered,
   parseViewShow,
   parseViewSort,
   parseViewWhere,
@@ -72,6 +74,8 @@ export interface ViewRow {
   card_picture: string | null
   /** The field a card's picture comes from, when `card_picture` names one. */
   card_picture_property_id: string | null
+  /** The list's rows show their numbers. */
+  numbered: number
 }
 
 /** `show_fields` read back: a list of ids, or null for the default. */
@@ -98,6 +102,7 @@ function toView(r: ViewRow): BlockView | null {
     ...(r.where_query === null ? {} : { where: parseViewWhere(r.where_query) }),
     ...layoutOf(r.layout),
     ...storedCardPicture(r.card_picture, r.card_picture_property_id),
+    ...(r.numbered === 1 ? { numbered: true } : {}),
   }
   return isNoView(view) ? null : view
 }
@@ -144,7 +149,7 @@ function pictureColumns(picture: CardPicture | undefined): { words: string | nul
 }
 
 const VIEW_COLUMNS =
-  'block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, where_query, layout, card_picture, card_picture_property_id'
+  'block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, where_query, layout, card_picture, card_picture_property_id, numbered'
 
 /** A view's row in `block_views`, its shown list settled; null when nothing is left. */
 function viewRowValues(view: BlockView): {
@@ -159,6 +164,7 @@ function viewRowValues(view: BlockView): {
   layout: string | null
   cardPicture: string | null
   cardPicturePropertyId: string | null
+  numbered: number
 } | null {
   const settled = withShowSettled(view)
   if (isNoView(settled)) return null
@@ -174,12 +180,13 @@ function viewRowValues(view: BlockView): {
     layout: formatViewLayout(settled.layout),
     cardPicture: pictureColumns(settled.cardPicture).words,
     cardPicturePropertyId: pictureColumns(settled.cardPicture).propertyId,
+    numbered: settled.numbered === true ? 1 : 0,
   }
 }
 
 const INSERT_VIEW =
-  'INSERT OR REPLACE INTO block_views (block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, where_query, layout, card_picture, card_picture_property_id, updated_at) ' +
-  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  'INSERT OR REPLACE INTO block_views (block_id, sort_by, sort_property_id, sort_desc, group_property_id, hide_done, show_fields, show_path, where_query, layout, card_picture, card_picture_property_id, numbered, updated_at) ' +
+  'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
 
 /** Writes a block's view row, or takes it away when the view holds nothing. */
 export function writeViewRow(db: Database, blockId: string, view: BlockView | null, now: number): void {
@@ -189,7 +196,7 @@ export function writeViewRow(db: Database, blockId: string, view: BlockView | nu
     return
   }
   statement(db, INSERT_VIEW).run(
-    blockId, row.sortBy, row.sortPropertyId, row.sortDesc, row.groupPropertyId, row.hideDone, row.showFields, row.showPath, row.where, row.layout, row.cardPicture, row.cardPicturePropertyId, now,
+    blockId, row.sortBy, row.sortPropertyId, row.sortDesc, row.groupPropertyId, row.hideDone, row.showFields, row.showPath, row.where, row.layout, row.cardPicture, row.cardPicturePropertyId, row.numbered, now,
   )
 }
 
@@ -264,7 +271,7 @@ function writeLibraryView(folder: NonNullable<Ctx['folder']>, db: Database, show
   const row = shown === null ? null : viewRowValues(shown)
   const keys = drawerKeys(db)
   const lines = row === null ? null : viewDrawerValues(
-    { ...row, sortDesc: row.sortDesc === 1, hideDone: row.hideDone === 1, showFields: shown?.showFields ?? null, showPath: row.showPath === 1, cardPicture: null },
+    { ...row, sortDesc: row.sortDesc === 1, hideDone: row.hideDone === 1, showFields: shown?.showFields ?? null, showPath: row.showPath === 1, cardPicture: null, numbered: false },
     id => keys.get(id) ?? null,
   )
   updateWorkspaceSettings(folder, () => ({ library: { view: lines } }))
@@ -313,6 +320,7 @@ export function readDrawerView(
     viewShow: string | null
     viewLayout?: string | null
     viewPicture?: string | null
+    viewNumbered?: string | null
   },
   resolve: (key: string) => string | null,
 ): BlockView | null {
@@ -334,6 +342,7 @@ export function readDrawerView(
     ...(block.viewWhere == null ? {} : { where: parseViewWhere(block.viewWhere) }),
     ...layoutOf(block.viewLayout),
     ...readCardPicture(block.viewPicture, resolve),
+    ...(parseViewNumbered(block.viewNumbered) ? { numbered: true } : {}),
   })
   return isNoView(view) ? null : view
 }
@@ -351,9 +360,10 @@ export function viewDrawerValues(
     where?: string | null
     layout?: string | null
     cardPicture?: CardPicture | null
+    numbered?: boolean
   },
   key: (propertyId: string) => string | null,
-): { sort: string | null; group: string | null; filter: string | null; where: string | null; show: string | null; layout: string | null; picture?: string } | null {
+): { sort: string | null; group: string | null; filter: string | null; where: string | null; show: string | null; layout: string | null; picture?: string; numbered?: string } | null {
   const by = view.sortBy as ViewSortKey | null
   const sortKey = by === 'field' && view.sortPropertyId !== null ? key(view.sortPropertyId) : null
   const sort = by === null ? null : formatViewSort({ by, propertyId: view.sortPropertyId, desc: view.sortDesc }, sortKey)
@@ -379,8 +389,9 @@ export function viewDrawerValues(
   const where = view.where ?? null
   const lines = { sort, group, filter, where, show, layout: formatViewLayout(parseViewLayout(view.layout)) }
   const picture = pictureLine(view.cardPicture, key)
-  if (picture !== null) return { ...lines, picture }
-  return Object.values(lines).every(line => line === null) ? null : lines
+  const numbered = formatViewNumbered(view.numbered)
+  const all = { ...lines, ...(picture === null ? {} : { picture }), ...(numbered === null ? {} : { numbered }) }
+  return Object.values(all).every(line => line === null) ? null : all
 }
 
 /** `:CARD_PICTURE:`'s value, its field by `key`: one gone for good names nothing, and the cards take their covers. */
@@ -494,10 +505,14 @@ export function placeInView<T extends BlockWithPlacement>(ctx: Ctx, view: BlockV
   // Your order breaks a tie: the rows come in it, so their index is it.
   const entries = listed.map((row, index) => order.keyOf(row, [row.placement.position, index]))
   entries.sort(order.compare)
+  let groupStart = 0
   entries.forEach((e, rank) => {
     // The first row of a group: its head comes before it, wherever a window starts.
     const headed = e.group !== null && (rank === 0 || present(entries[rank - 1]).group?.key !== e.group.key)
-    e.row.view = { rank, group: e.group, sorted: view.sort !== null, ...(headed ? { headed: true as const } : {}), ...extras?.(e.row.block.id) }
+    if (headed) groupStart = rank
+    // A numbered list counts each group from 1, a window into it too (docs/plans/numbered-rows.md).
+    const groupAt = view.numbered === true && e.group !== null ? { groupAt: rank - groupStart } : {}
+    e.row.view = { rank, group: e.group, sorted: view.sort !== null, ...(headed ? { headed: true as const } : {}), ...groupAt, ...extras?.(e.row.block.id) }
   })
   return listed
 }

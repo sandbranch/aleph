@@ -10,6 +10,9 @@ import type { FormulaValue } from '../types/formula.js'
 import { readNumber } from './numbers.js'
 import { bool, date, EMPTY, num, text } from './values.js'
 
+/** Letters, digits, spaces and punctuation that opens no markup: its own plain text, as `row-value.test.ts` holds against `contentToPlainText`. */
+const PLAIN = /^[\p{L}\p{N} .,:;%'"()\-\u00a0\u202f]*$/u
+
 /**
  * The value of a row whose text is `content`, read by the workspace's
  * decimal mark: a date for a calendar day (`day`, its `YYYY-MM-DD`) or for
@@ -24,7 +27,7 @@ export function rowValue(content: string, mark: '.' | ',', day?: string): Formul
     const { start } = stamp.value
     return date(dayString(start), start.time === null ? undefined : start.time.h * 60 + start.time.min)
   }
-  const plain = contentToPlainText(content)
+  const plain = PLAIN.test(content) ? content : contentToPlainText(content)
   const trimmed = plain.trim()
   if (trimmed === '') return EMPTY
   const upper = trimmed.toUpperCase()

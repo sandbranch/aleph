@@ -4,7 +4,8 @@
 
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, render, renderHook, waitFor } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { useEffect, useReducer, type ReactNode } from 'react'
+import { flushSync } from 'react-dom'
 import { present, type BlockWithPlacement, type ChildrenWindowRead, type ListWindow } from '@aleph/shared'
 import { DataVersionProvider, OWN_PAUSE_MS, childrenTopic, useDataVersion, useVersionReader, type PrimeOptions } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
@@ -66,6 +67,50 @@ describe('useChildren and the one-commit bump', () => {
     expect(fetchLists.mock.calls.map((c) => c[0])).toEqual([['a', 'b'], ['x', 'y']])
     // Never y in both lists, or in neither.
     expect(seen.filter((s) => s === 'x,y|y' || s === 'x|')).toEqual([])
+  })
+
+  // A landing's stash lasts one task, and a key pressed right after it renders
+  // ahead of any update an effect asked for: drawn from before the landing,
+  // the list lost the row an Enter had just made (backlog #2021).
+  it('keeps the rows a landing brought in a more urgent render right after it', async () => {
+    const seen: string[] = []
+    let bump: (t?: string[]) => void = () => {}
+    let landing = false
+    function Probe() {
+      const a = useChildren('a')
+      const [, again] = useReducer((n: number) => n + 1, 0)
+      bump = useDataVersion().bump
+      const shows = ids(a.items)
+      seen.push(shows)
+      useEffect(() => {
+        if (shows !== 'x,new,y' || !landing) return
+        landing = false
+        queueMicrotask(() => {
+          vi.advanceTimersByTime(1) // the task that lets the stash go
+          flushSync(again)
+          seen.push('drawn again')
+        })
+      }, [shows])
+      return null
+    }
+    render(<DataVersionProvider fetchLists={async (parentIds) => parentIds.map(listOf)}><Probe /></DataVersionProvider>)
+    await waitFor(() => { expect(seen.at(-1)).toBe('x,y') })
+
+    store = { a: ['x', 'new', 'y'] }
+    seen.length = 0
+    landing = true
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    // Outside `act`, which would run the effects' updates with the landing.
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', false)
+    try {
+      bump(['children:a'])
+      for (let i = 0; i < 50 && !seen.includes('drawn again'); i++) await Promise.resolve()
+      expect(seen).toContain('drawn again')
+      expect(seen.slice(seen.indexOf('x,new,y'))).not.toContain('x,y')
+    } finally {
+      vi.unstubAllGlobals()
+      vi.useRealTimers()
+    }
   })
 
   it('refreshes every mounted list on a refresh of everything, in one call', async () => {

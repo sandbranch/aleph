@@ -250,9 +250,9 @@ describe('the kept formulas', () => {
         asFormula(ctx, id, body(`[[id:${hub()}][x]]`))
         graphs.add(id)
       }
-      // Each list is summed and counted, so an error in a row it reads is the formula's own value. A formula that reads
-      // past an error shows a cycle of three or more by the order its formulas are worked out (found 2026-12-20, FX6 step 4).
-      const both = (list: string) => `SUM(${list})+COUNTA(${list})*100`
+      // Each list is summed and counted, an error in a row it reads the formula's own value, or counted alone, which reads
+      // past an error: a cycle through one shows on the same formulas in any order (#1707, `formula-cycles.test.ts`).
+      const both = (list: string) => (random() < 0.5 ? `SUM(${list})+COUNTA(${list})*100` : `COUNTA(${list})*100`)
       ops.push(
         // Formulas over who links to a node, what it links to, where it is placed, what sits under it, and the rows beside and above.
         graph((of) => `=${both(`REFS(${of})`)}`),

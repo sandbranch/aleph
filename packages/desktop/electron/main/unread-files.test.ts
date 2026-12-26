@@ -10,15 +10,16 @@
 // which fails for root too.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { HOME_BLOCK_ID, LIBRARY_BLOCK_ID, ROOT_BLOCK_ID } from '@aleph/org'
 import type { UnreadFile, WorkspaceReload } from '@aleph/shared'
 import { readOrgFileRecords } from './org-file-state.js'
 import { serializeWorkspace } from './org-sync/sync.js'
 import { readFolderText, writeFolderText } from './org-sync/test-support.js'
-import { updateBlock } from './services/block-edits.js'
+import { createBlock, updateBlock } from './services/block-edits.js'
+import { positionAfterLast } from './services/positions.js'
 import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js'
 import { sleep, waitUntil, watchArmed } from '../../test-support/session-waits.js'
 import { readAttempts, readEverything, refuseList, refuseReads } from '../../test-support/unreadable-files.js'
@@ -261,78 +262,121 @@ describe('the window hears of a file it can’t read (#1362)', () => {
   })
 })
 
-describe('a file iCloud keeps online only (#1363)', () => {
-  it('keeps its page while iCloud keeps the month, asks for it, and reads it once it is back', { timeout: 40_000 }, async () => {
-    const s = await started()
-    const error = vi.spyOn(console, 'error')
-    const warn = vi.spyOn(console, 'warn')
-    const recorded = readOrgFileRecords(ctxOf(s).db).get(MONTH)
-    expect(recorded).toBeDefined()
-    const edited = readFileSync(month, 'utf8').replace('A page of October', 'A page, edited on another Mac')
-    evict(month)
-    await waitUntil(() => unreadLines(error, MONTH).some((line) => line.includes('CLOUD_ONLY')), 8000)
-    expect(askCloudForFile).toHaveBeenCalledWith(month)
-    await sleep(6000)
-    // The page stands as the index held it, the month's record as it was.
-    expect(contentOf(s, PAGE)).toBe('A page of October')
-    expect(readOrgFileRecords(ctxOf(s).db).get(MONTH)).toEqual(recorded)
-    expect(heard).toHaveLength(0)
-    download(month, edited)
-    await waitUntil(() => contentOf(s, PAGE) === 'A page, edited on another Mac', 15_000)
-    expect(readsAgain(warn, MONTH)).toHaveLength(1)
-    expect(serializeWorkspace(ctxOf(s).db)).toBe(readFolderText(folder))
-  })
+// #1363 for iCloud, which Aleph asks for the file; #1942 for Nextcloud, which it can't ask (docs/plans/sync-placeholders.md).
+for (const [service, code] of [
+  ['iCloud', 'CLOUD_ONLY'],
+  ['Nextcloud', 'NEXTCLOUD_ONLY'],
+] as const) {
+  const asks = service === 'iCloud'
+  /** Whether the service was asked for the month: iCloud is, Nextcloud never. */
+  const askedRight = () => {
+    if (asks) expect(askCloudForFile).toHaveBeenCalledWith(month)
+    else expect(askCloudForFile).not.toHaveBeenCalled()
+  }
+  describe(`a file ${service} keeps online only (${asks ? '#1363' : '#1942'})`, () => {
+    it(
+      `keeps its page while ${service} keeps the month, ${asks ? 'asks for it' : 'asks no one for it'}, and reads it once it is back`,
+      { timeout: 40_000 },
+      async () => {
+        const s = await started()
+        const error = vi.spyOn(console, 'error')
+        const warn = vi.spyOn(console, 'warn')
+        const recorded = readOrgFileRecords(ctxOf(s).db).get(MONTH)
+        expect(recorded).toBeDefined()
+        const edited = readFileSync(month, 'utf8').replace('A page of October', 'A page, edited on another Mac')
+        evict(month, service)
+        await waitUntil(() => unreadLines(error, MONTH).some((line) => line.includes(code)), 8000)
+        askedRight()
+        await sleep(6000)
+        // The page stands as the index held it, the month's record as it was.
+        expect(contentOf(s, PAGE)).toBe('A page of October')
+        expect(readOrgFileRecords(ctxOf(s).db).get(MONTH)).toEqual(recorded)
+        expect(heard).toHaveLength(0)
+        download(month, edited)
+        await waitUntil(() => contentOf(s, PAGE) === 'A page, edited on another Mac', 15_000)
+        expect(readsAgain(warn, MONTH)).toHaveLength(1)
+        expect(serializeWorkspace(ctxOf(s).db)).toBe(readFolderText(folder))
+      },
+    )
 
-  it('a save holds back the month while iCloud keeps it, and writes it once it is back', { timeout: 40_000 }, async () => {
-    const s = await started()
-    const error = vi.spyOn(console, 'error')
-    evict(month)
-    await waitUntil(() => unreadLines(error, MONTH).some((line) => line.includes('CLOUD_ONLY')), 8000)
-    updateBlock(ctxOf(s), PAGE, 'A page typed in Aleph', null)
-    updateBlock(ctxOf(s), NOTE, 'A note typed in Aleph', null)
-    await waitUntil(() => readFileSync(org, 'utf8').includes('A note typed in Aleph'), 8000)
-    // Home is written; the month waits, held back, and nothing is written beside its placeholder.
-    expect(ahead(s)).toEqual([MONTH])
-    expect(existsSync(month)).toBe(false)
-    expect(existsSync(placeholderOf(month))).toBe(true)
-    download(month)
-    await waitUntil(() => existsSync(month) && readFileSync(month, 'utf8').includes('* A page typed in Aleph\n'), 15_000)
-    await waitUntil(() => ahead(s).length === 0, 4000)
-    expect(serializeWorkspace(ctxOf(s).db)).toBe(readFolderText(folder))
-  })
+    it(`a save holds back the month while ${service} keeps it, and writes it once it is back`, { timeout: 40_000 }, async () => {
+      const s = await started()
+      const error = vi.spyOn(console, 'error')
+      evict(month, service)
+      await waitUntil(() => unreadLines(error, MONTH).some((line) => line.includes(code)), 8000)
+      updateBlock(ctxOf(s), PAGE, 'A page typed in Aleph', null)
+      updateBlock(ctxOf(s), NOTE, 'A note typed in Aleph', null)
+      await waitUntil(() => readFileSync(org, 'utf8').includes('A note typed in Aleph'), 8000)
+      // Home is written; the month waits, held back, and nothing is written beside its placeholder.
+      expect(ahead(s)).toEqual([MONTH])
+      expect(existsSync(month)).toBe(false)
+      expect(existsSync(placeholderOf(month, service))).toBe(true)
+      download(month)
+      await waitUntil(() => existsSync(month) && readFileSync(month, 'utf8').includes('* A page typed in Aleph\n'), 15_000)
+      await waitUntil(() => ahead(s).length === 0, 4000)
+      expect(serializeWorkspace(ctxOf(s).db)).toBe(readFolderText(folder))
+    })
 
-  it('tells the window only once the month has stayed with iCloud a minute, and once', { timeout: 150_000 }, async () => {
-    const hear = vi.fn<(files: UnreadFile[]) => boolean>(() => true)
-    await startedHearing(hear)
-    const warn = vi.spyOn(console, 'warn')
-    const evicted = Date.now()
-    evict(month)
-    await sleep(15_000)
-    expect(hear).not.toHaveBeenCalled()
-    await waitUntil(() => hear.mock.calls.length > 0, 90_000)
-    expect(hear.mock.calls).toEqual([[[{ path: MONTH, code: 'CLOUD_ONLY' }]]])
-    expect(Date.now() - evicted).toBeGreaterThanOrEqual(60_000)
-    download(month)
-    await waitUntil(() => readsAgain(warn, MONTH).length > 0, 15_000)
-    expect(hear).toHaveBeenCalledTimes(1)
-  })
+    it(`tells the window only once the month has stayed with ${service} a minute, and once`, { timeout: 150_000 }, async () => {
+      const hear = vi.fn<(files: UnreadFile[]) => boolean>(() => true)
+      await startedHearing(hear)
+      const warn = vi.spyOn(console, 'warn')
+      const evicted = Date.now()
+      evict(month, service)
+      await sleep(15_000)
+      expect(hear).not.toHaveBeenCalled()
+      await waitUntil(() => hear.mock.calls.length > 0, 90_000)
+      expect(hear.mock.calls).toEqual([[[{ path: MONTH, code }]]])
+      expect(Date.now() - evicted).toBeGreaterThanOrEqual(60_000)
+      download(month)
+      await waitUntil(() => readsAgain(warn, MONTH).length > 0, 15_000)
+      expect(hear).toHaveBeenCalledTimes(1)
+    })
 
-  it('an open that finds the month with iCloud keeps its page, asks for it, and tells no window yet', { timeout: 40_000 }, async () => {
-    const first = await startedHearing(() => true)
-    first.close()
-    session = null
-    evict(month)
-    const hear = vi.fn<(files: UnreadFile[]) => boolean>(() => true)
-    const s = await startedHearing(hear)
-    const warn = vi.spyOn(console, 'warn')
-    expect(contentOf(s, PAGE)).toBe('A page of October')
-    expect(askCloudForFile).toHaveBeenCalledWith(month)
-    expect(hear).not.toHaveBeenCalled()
-    expect(s.takeUnread()).toEqual([])
-    download(month)
-    await waitUntil(() => readsAgain(warn, MONTH).length > 0, 15_000)
+    it(
+      `an open that finds the month with ${service} keeps its page, ${asks ? 'asks for it' : 'asks no one for it'}, and tells no window yet`,
+      { timeout: 40_000 },
+      async () => {
+        const first = await startedHearing(() => true)
+        first.close()
+        session = null
+        evict(month, service)
+        const hear = vi.fn<(files: UnreadFile[]) => boolean>(() => true)
+        const s = await startedHearing(hear)
+        const warn = vi.spyOn(console, 'warn')
+        expect(contentOf(s, PAGE)).toBe('A page of October')
+        askedRight()
+        expect(hear).not.toHaveBeenCalled()
+        expect(s.takeUnread()).toEqual([])
+        download(month)
+        await waitUntil(() => readsAgain(warn, MONTH).length > 0, 15_000)
+      },
+    )
+
+    it(
+      `a row typed in a page of the month while ${service} keeps it lands in the file once it is back, and nothing is written beside the placeholder`,
+      { timeout: 40_000 },
+      async () => {
+        const s = await started()
+        const error = vi.spyOn(console, 'error')
+        evict(month, service)
+        await waitUntil(() => unreadLines(error, MONTH).some((line) => line.includes(code)), 8000)
+        const row = createBlock(ctxOf(s), 'Buy oat milk', null, PAGE, positionAfterLast(ctxOf(s).db, PAGE))
+        await sleep(3000)
+        expect(existsSync(month)).toBe(false)
+        expect(readdirSync(join(folder, 'library')).filter((name) => name.includes('2026-10'))).toEqual([basename(placeholderOf(month, service))])
+        download(month)
+        const once = (text: string, what: string) => text.split(what).length - 1 === 1
+        await waitUntil(() => {
+          const text = existsSync(month) ? readFileSync(month, 'utf8') : ''
+          return once(text, `:ID: ${PAGE}\n`) && once(text, `:ID: ${row.block.id}\n`) && once(text, ' Buy oat milk\n')
+        }, 10_000)
+        expect(contentOf(s, row.block.id)).toBe('Buy oat milk')
+        expect(serializeWorkspace(ctxOf(s).db)).toBe(readFolderText(folder))
+      },
+    )
   })
-})
+}
 
 describe('a file whose bytes a sync service keeps online only (#1399)', () => {
   const editedMonth = () => readFileSync(month, 'utf8').replace('A page of October', 'A page, edited on another Mac')

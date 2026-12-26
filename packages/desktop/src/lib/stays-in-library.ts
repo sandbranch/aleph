@@ -31,7 +31,7 @@ const counted = (n: number, one: string, many: string) => `${n} ${n === 1 ? one 
 /** The toast's words: the node's name, then what names it, a zero left out. */
 export function staysInLibraryText(label: string, stays: Pick<StaysInLibrary, 'values' | 'mentions'>): string {
   const by = [
-    ...(stays.values > 0 ? [counted(stays.values, 'field value', 'field values')] : []),
+    ...(stays.values > 0 ? [counted(stays.values, 'property value', 'property values')] : []),
     ...(stays.mentions > 0 ? [counted(stays.mentions, 'mention', 'mentions')] : []),
   ].join(' and ')
   return `${label === '' ? 'Untitled' : label} stays in the Library, named by ${by}`

@@ -55,7 +55,7 @@ interface BlockMenuProps {
   onAddTag?: (() => void) | undefined
   addTagMultiCount?: number | undefined
   /**
-   * The rendering Add field… opens onto (docs/plans/ad-hoc-keys.md); omitted
+   * The rendering Add property… opens onto (docs/plans/ad-hoc-keys.md); omitted
    * where the node takes no fields of its own (a tag, a definition, the Calendar).
    */
   fieldRendering?: PromptRendering | undefined
@@ -175,7 +175,7 @@ export function BlockMenu({
   const [namesAnchor, setNamesAnchor] = useState<HTMLElement | null>(null)
   // The emoji panel for the node's icon, at the rendering.
   const [iconAnchor, setIconAnchor] = useState<HTMLElement | null>(null)
-  // Add field…'s picker, under the rendering (docs/plans/ad-hoc-keys.md).
+  // Add property…'s picker, under the rendering (docs/plans/ad-hoc-keys.md).
   const [addFieldAnchor, setAddFieldAnchor] = useState<HTMLElement | null>(null)
   const addFieldTo = useAddFieldTo()
   // The list's view (V1), under the rendering.

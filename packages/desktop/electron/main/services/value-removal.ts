@@ -17,6 +17,11 @@
 // A field hidden by its × takes all its values at once, and each by the same
 // rule (backlog #1840): before, its plain delete left such a node with no
 // place, and a load of the saved files dropped it.
+//
+// The window removes every value through one recorded call, which this
+// answers with the value as the index held it (backlog #2000). Before, a value
+// the window's read didn't hold yet went with no rule and no undo step, and a
+// node with rows that the field alone held was lost at the next open.
 
 import {
   LIBRARY_BLOCK_ID,
@@ -39,20 +44,57 @@ import { updateBlock } from './block-edits.js'
 import { addPropertyValue, putFieldRowsBack, rebindPropertyValueRef, removePropertyValue } from './block-properties.js'
 import { fileInLibrary, reconcileLibraryFilingOf } from './library-filing.js'
 import { isBoundOn } from './tag-fields.js'
+import { deleteTaken } from './taken-rows.js'
 import { restoreBlock, trashBlock } from './trash.js'
 
 const PLUCK = { pluck: true }
 
 /**
- * Remove a value; with `trashNode`, the node it named goes to the Trash when
- * nothing else holds it (`livesNowhere`) and it holds something (`holdsAnything`).
+ * Remove a value, and answer with it as it stood, for the undo to write back
+ * (backlog #2000). With `trashNode`, the user's removal, the node it named
+ * goes to the Trash when nothing else holds it (`livesNowhere`) and it holds
+ * something (`holdsAnything`). Without it, such a node goes only when it
+ * holds rows: the files write a node with no place nowhere, so a load would
+ * drop it with its rows. A value gone already removes nothing.
  */
 export function removeValue(ctx: Ctx, valueId: string, trashNode: boolean): RemovedValue {
+  const held = heldValue(ctx.db, valueId)
+  if (held === null) return { removed: null, trashed: null }
+  removePropertyValue(ctx, valueId)
+  const { from, ...removed } = held
+  const node = removed.refBlockId
+  if (node === null || !(trashNode || holdsRows(ctx.db, node))) return { removed, trashed: null }
+  return { removed, trashed: trashLeftNode(ctx, node, from) ? node : null }
+}
+
+/**
+ * The undo of a value a write made on its own: a tag's default, a field
+ * filled from the row above (backlog #1857). The value goes, and the node made
+ * for it goes for good, as an undo leaves nothing in the Trash
+ * (`take-away.ts`), and is not held for a redo, which writes the value again
+ * with a node of its own. Before, the node was left with no place, which a load of
+ * the files drops. A node that stands somewhere, or that something else names,
+ * stays; one that holds rows by now goes to the Trash, so none is lost.
+ */
+export function takeValueBack(ctx: Ctx, valueId: string): void {
   const node = statement(ctx.db, 'SELECT ref_block_id FROM block_property_values WHERE id = ?', PLUCK).get(valueId) as string | null | undefined
   const from = valueFromOf(ctx.db, valueId)
   removePropertyValue(ctx, valueId)
-  if (!trashNode || node === null || node === undefined) return { trashed: null }
-  return { trashed: trashLeftNode(ctx, node, from) ? node : null }
+  if (node === null || node === undefined || !livesNowhere(ctx, node)) return
+  if (statement(ctx.db, 'SELECT 1 FROM placements WHERE parent_id = ? LIMIT 1').get(node) === undefined) deleteTaken(ctx.db, [node])
+  else trashLeftNode(ctx, node, from)
+}
+
+/**
+ * The window's undo of the values a write made on its own, in one go: a tag's
+ * defaults, or a field's default filled in on its carriers. One gone already
+ * is passed over, and the rest go.
+ */
+export function takeValuesBack(ctx: Ctx, valueIds: readonly string[]): void {
+  ctx.db.transaction(() => {
+    const stands = statement(ctx.db, 'SELECT 1 FROM block_property_values WHERE id = ?')
+    for (const id of valueIds) if (stands.get(id) !== undefined) takeValueBack(ctx, id)
+  })()
 }
 
 /**
@@ -250,12 +292,23 @@ export function keepValueFrom(db: Database, nodeId: string, from: TrashValueFrom
 
 /** The row and the field that hold the value `valueId`; null when it is gone. */
 function valueFromOf(db: Database, valueId: string): TrashValueFrom | null {
+  return heldValue(db, valueId)?.from ?? null
+}
+
+/** The value `valueId` as it stands, with the row and the field that hold it; null when it is gone. */
+function heldValue(db: Database, valueId: string): (NonNullable<RemovedValue['removed']> & { from: TrashValueFrom }) | null {
   const row = statement(
     db,
-    'SELECT bp.block_id AS holder, bp.property_id AS field, bp.key AS key FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE v.id = ?',
-  ).get(valueId) as { holder: string; field: string | null; key: string } | undefined
+    `SELECT v.value AS value, v.ref_block_id AS ref, bp.id AS row, bp.block_id AS holder, bp.property_id AS field, bp.key AS key
+       FROM block_property_values v JOIN block_properties bp ON bp.id = v.property_id WHERE v.id = ?`,
+  ).get(valueId) as { value: string; ref: string | null; row: string; holder: string; field: string | null; key: string } | undefined
   if (row === undefined) return null
-  return { holderId: row.holder, fieldId: row.field, key: row.field === null ? row.key : null }
+  return {
+    field: { id: row.row, blockId: row.holder, propertyId: row.field },
+    value: row.value,
+    refBlockId: row.ref,
+    from: { holderId: row.holder, fieldId: row.field, key: row.field === null ? row.key : null },
+  }
 }
 
 /** The node's text set, its kind kept. */
@@ -287,5 +340,10 @@ function holdsAnything(ctx: Ctx, id: string): boolean {
   const row = statement(db, 'SELECT content, note FROM blocks WHERE id = ?').get(id) as { content: string; note: string | null } | undefined
   if (row === undefined) return false
   if (row.content.replace(/[\u200b\ufeff]/gu, '').trim() !== '' || (row.note ?? '') !== '') return true
+  return holdsRows(db, id)
+}
+
+/** Rows of its own under it. */
+function holdsRows(db: Database, id: string): boolean {
   return statement(db, 'SELECT EXISTS (SELECT 1 FROM placements WHERE parent_id = ?)', PLUCK).get(id) === 1
 }

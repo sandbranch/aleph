@@ -1,14 +1,14 @@
 // The phone's captures (M2, docs/plans/m2-snapshot-and-captures.md): a file
 // put in `captures/` is filed at the end of its day, the day made in date
-// order if needed, and the file goes only once the org file holds it. A file
-// still being written waits; one that never parses stays, and so does one
-// the filing refuses, until it changes; a hidden or a temporary one is never
-// read; a capture filed twice lands once; and a capture, an edit Aleph holds
-// unsaved and an edit made outside Aleph all survive together. The windows
-// hear it as a write another window made.
+// order if needed, and the file goes only once the org file holds it. A lone
+// capture lands at once. A file still being written waits; one that never
+// parses stays, and so does one the filing refuses, until it changes; a
+// hidden or a temporary one is never read; a capture filed twice lands once;
+// and a capture, an edit Aleph holds unsaved and an edit made outside Aleph
+// all survive together. The windows hear it as a write another window made.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { readFolderText, writeFolderText } from './org-sync/test-support.js'
@@ -18,6 +18,7 @@ import { readOrgFileState } from './org-file-state.js'
 import { updateBlock } from './services/block-edits.js'
 import { getChildren } from './services/child-rows.js'
 import { workspaceKey } from './workspace-index.js'
+import { PhoneCaptures } from './phone-captures.js'
 import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js'
 import { sleep, waitUntil as until, watchArmed } from '../../test-support/session-waits.js'
 
@@ -142,6 +143,14 @@ describe('the phone’s captures', () => {
         lists: expect.arrayContaining([idOf(s, '2026-10-20 Tuesday')]),
       }),
     })
+  })
+
+  it('files a lone capture as soon as it lands, with no wait for the folder to go quiet (#2027)', async () => {
+    const s = await started()
+    put(`${FIRST}.json`, capture(FIRST, '2026-10-18', 'Landed at once', SUNDAY))
+    // The quiet a burst waits for is 300 ms, and the window's budget for an answer is 250 ms.
+    await until(() => contentOf(s, FIRST) !== undefined, 250, 5)
+    expect(contentOf(s, FIRST)).toBe('Landed at once')
   })
 
   it('deletes a file only once the save that carries its capture is written', async () => {
@@ -273,16 +282,23 @@ describe('the phone’s captures', () => {
     expect(orgText()).not.toContain('2026-10-18')
   })
 
-  it('finds the folder the phone makes after the open, at the next poll', async () => {
+  it('finds the folder the phone makes after the open as soon as a capture lands in it (#2027)', async () => {
     rmSync(captures(), { recursive: true })
+    const polls = vi.spyOn(PhoneCaptures.prototype, 'poll')
     const s = await started()
-    // After the open's own pass, which found no folder.
-    await sleep(500)
-    mkdirSync(captures())
-    const path = put(`${FIRST}.json`, capture(FIRST, '2026-10-18', 'In a folder made later', SUNDAY))
+    // A second after one of the session's polls, once the read of the folder it asked for has
+    // run, so the next poll is four seconds away and only the workspace's watch can find the new
+    // folder sooner. Before then no capture path exists, so each call counted here is a poll's.
+    const seen = polls.mock.calls.length
+    await until(() => polls.mock.calls.length > seen, 8000)
     await sleep(1000)
-    expect(existsSync(path)).toBe(true)
-    await until(() => !existsSync(path), 8000)
+    mkdirSync(captures())
+    // As the phone writes it: a hidden temporary file, then one rename, so the folder's own watch,
+    // made when the temporary file is heard, may start too late to hear the rename.
+    const path = join(captures(), `${FIRST}.json`)
+    writeFileSync(`${join(captures(), `.${FIRST}.json`)}.tmp`, capture(FIRST, '2026-10-18', 'In a folder made later', SUNDAY))
+    renameSync(`${join(captures(), `.${FIRST}.json`)}.tmp`, path)
+    await until(() => !existsSync(path), 1500)
     expect(contentOf(s, FIRST)).toBe('In a folder made later')
   }, 15_000)
 })

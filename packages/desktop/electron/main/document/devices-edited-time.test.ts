@@ -18,7 +18,7 @@ import { recordIn } from './doc-read.js'
 import { DocumentReader } from './reader.js'
 import { differences, documentState, indexState } from './test-support.js'
 import { recordHash } from './translator.js'
-import { runTakeImport } from './take-import.js'
+import { importAsJob } from '../../../test-support/take-job.js'
 
 const T0 = Date.UTC(2026, 10, 5, 12)
 const T1 = T0 + 5 * 60_000
@@ -174,10 +174,7 @@ describe("a node's edited time alone (#1931)", () => {
 describe("a node's edited time on two computers (#1931)", () => {
   /** b's import of what waits, as the jobs process runs it, and its landing begun. */
   const beginTake = (b: Device) => {
-    const ask = b.doc.takeImportAsk()
-    expect(
-      runTakeImport({ kind: 'take', dir: present(b.dir), folder: b.doc.folder.folder, deviceId: ask.deviceId, waiting: ask.waiting }, () => {}).imported,
-    ).toBe(true)
+    expect(importAsJob(b)).toBe(true)
     expect(b.doc.beginTakeApply()).toBe(true)
   }
   /** The time `d`'s index holds for `id`, as the files write it. */

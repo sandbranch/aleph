@@ -117,6 +117,25 @@ describe('the unread toast’s words (#1362)', () => {
     )
   })
 
+  it('names Nextcloud or ownCloud and how to pin the folder when every file is one they keep online only (#1942)', () => {
+    const pin = (service: string) =>
+      `${service} keeps it online only, and Aleph can’t download it itself. In ${service}, choose “Make always available locally” for the workspace folder.`
+    const pinMany = (service: string) =>
+      `${service} keeps them online only, and Aleph can’t download them itself. In ${service}, choose “Make always available locally” for the workspace folder.`
+    expect(unreadToastText([file('library/2026-10.org', 'NEXTCLOUD_ONLY')])).toBe(
+      `Aleph couldn’t read library/2026-10.org. ${pin('Nextcloud')} Its nodes stay as they were, and Aleph tries again by itself.`,
+    )
+    expect(unreadToastText([file('library/2026-10.org', 'NEXTCLOUD_ONLY'), file('calendar/2026-09.org', 'NEXTCLOUD_ONLY')])).toBe(
+      `Aleph couldn’t read library/2026-10.org, calendar/2026-09.org. ${pinMany('Nextcloud')} Their nodes stay as they were, and Aleph tries again by itself.`,
+    )
+    expect(unreadToastText([file('library/2026-10.org', 'OWNCLOUD_ONLY')])).toBe(
+      `Aleph couldn’t read library/2026-10.org. ${pin('ownCloud')} Its nodes stay as they were, and Aleph tries again by itself.`,
+    )
+    expect(unreadToastText([file('library/2026-10.org', 'NEXTCLOUD_ONLY'), file('calendar/2026-09.org', 'CLOUD_ONLY')])).toBe(
+      'Aleph couldn’t read library/2026-10.org, calendar/2026-09.org. Their nodes stay as they were, and Aleph tries again by itself.',
+    )
+  })
+
   it('names no service when every file is one whose bytes a sync service keeps online only (#1399)', () => {
     expect(unreadToastText([file('library/2026-10.org', 'ONLINE_ONLY')])).toBe(
       'Aleph couldn’t read library/2026-10.org. Its sync service keeps it online only. Its nodes stay as they were, and Aleph tries again by itself.',

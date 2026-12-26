@@ -1,7 +1,7 @@
 import { LIBRARY_BLOCK_ID, present, PROPERTIES_BLOCK_ID, type BlockWithPlacement, type DeletedTag, type DissolvedLibraryNode, type OutlineOp, type PasteReceipt, type ReplacedTag, type TrashValueFrom } from '@aleph/shared'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { historyStore } from './history-store.js'
-import { recordDeleteTag, recordDissolveLibraryNode, recordReplaceTag, setRawForRecord } from './record.js'
+import { recordDeleteTag, recordDissolveLibraryNode, recordRemovePropertyValue, recordReplaceTag, setRawForRecord } from './record.js'
 import { recordingService, type Recorder } from '../../../test-support/recording-service.js'
 import type { LocalDataService } from '../local-data-service.js'
 import type { Command } from './types.js'
@@ -242,6 +242,27 @@ describe('historyStore', () => {
       expect(ids).toEqual(['existing'])
       await historyStore.redo()
       expect(ids).toEqual(['added', 'existing'])
+    })
+  })
+
+  // Backlog #2000: a value removed is one undo step whatever the window had
+  // read of it, the value written back as the main process answered it held.
+  describe('a value removed', () => {
+    const FIELD = { id: 'row', blockId: 'owner', propertyId: 'prop' }
+
+    it('is one step: the undo writes the value back with its node out of the Trash, and the redo removes it again', async () => {
+      recorder = recordingService((method, args, c) => {
+        if (method === 'removePropertyValue') return { removed: { field: FIELD, value: 'Wren', refBlockId: 'node' }, trashed: 'node' }
+        if (method === 'restoreRemovedValue') return { id: 'pv-back' }
+        return answers(method, args, c)
+      })
+      historyStore.setRawService(recorder.service)
+      setRawForRecord(recorder.service)
+      await recordRemovePropertyValue('pv')
+      await historyStore.undo()
+      expect(recorder.calls.slice(-1)).toEqual([{ method: 'restoreRemovedValue', args: [FIELD, 'Wren', 'node', 'node'] }])
+      await historyStore.redo()
+      expect(recorder.calls.slice(-1)).toEqual([{ method: 'removePropertyValue', args: ['pv-back', true] }])
     })
   })
 

@@ -74,7 +74,8 @@ export function usePlaceLine(placeId: string | undefined): string | undefined {
   const chain = useSyncExternalStore(placeId === undefined ? subscribeNone : subscribe, () =>
     placeId === undefined ? undefined : (entries.get(placeId)?.chain ?? undefined),
   )
-  const topics = placeId === undefined ? NO_TOPICS : chain !== undefined ? chain.map((p) => `block:${p.id}`) : [`block:${placeId}`]
+  // The place itself too: in the Trash it leaves its chain, and a Restore or an undo brings it back.
+  const topics = placeId === undefined ? NO_TOPICS : [...new Set([placeId, ...(chain ?? []).map((p) => p.id)])].map((id) => `block:${id}`)
   const version = useTopicVersions(topics)
   useEffect(() => {
     if (placeId === undefined) return

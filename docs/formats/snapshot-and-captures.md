@@ -215,6 +215,11 @@ field in the trash is named nowhere.
   one, and none otherwise. A row shows its own values in those fields (its `fields`), a field it
   holds no value in left out: each value as its node's text (a Date value by its field's `dateShow`),
   or as its text when it is none. On a Cards list, a card shows the fields its list's `cards` name (below).
+- `numbered`: `true` when the rows show their numbers (`:NUMBERED:`, `docs/plans/numbered-rows.md`; since
+  2026-12-24, so the version stays 1). Left out under Tabs and Cards, which draw none. A reader counts the rows
+  it draws, 1, 2, 3, again from 1 under each group's heading, and each row under a numbered one carries on
+  (2.1), but a search's results, which are numbered only by the search node's own `numbered`. Laid out as a
+  `document`, only the rows with rows under them take a number, counted among themselves.
 - `paths`: `true` when each result of a search shows its path above it. The snapshot carries no path: a
   reader walks up the `rows` that hold the result, at each step through a place outside the Library
   first, then the oldest node, the Library after those and Favorites last. Root and Favorites are named
@@ -225,7 +230,7 @@ field in the trash is named nowhere.
 
 The chip names the view as the desktop's does, each part apart from the next by ` · `: the layout
 (`Document`, `Tabs`, `Cards`), the sort (`Created ↓`, `Text ↑`, a field's name and its arrow), `By` and the
-group's field, `Done hidden`, a plain list's filter (`Filtered: 3 of 12`, from its `filter`), `Paths`, and
+group's field, `Done hidden`, `Numbered`, a plain list's filter (`Filtered: 3 of 12`, from its `filter`), `Paths`, and
 `Shows` with the fields `show` names. The desktop's Library also says `Orphans` while a window lists its
 orphans alone: that choice lives in the window and is never saved, so it never reaches the snapshot.
 

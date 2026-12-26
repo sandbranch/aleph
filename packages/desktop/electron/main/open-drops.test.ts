@@ -18,17 +18,19 @@ import { positionAfterLast } from './services/positions.js'
 import { trashBlock } from './services/trash.js'
 import { workspaceIndexDir } from './workspace-index.js'
 import { createWorkspaceSession } from './workspace-session.js'
+import { removed } from '../../test-support/reload-harness.js'
 
 vi.mock('electron', () => ({ BrowserWindow: { getAllWindows: () => [] } }))
 
 const HOME = '00000000-0000-0000-0000-000000000008'
 const NOTE = 'aa000000-0000-4000-a000-000000000001'
+const ANOTHER = 'aa000000-0000-4000-a000-000000000002'
 const drawer = (id: string) => `:PROPERTIES:\n:ID: ${id}\n:CREATED: [2026-10-05 Mon 09:00]\n:END:\n`
 const ORG = `* Root
 ${drawer('00000000-0000-0000-0000-000000000001')}** Home
 ${drawer(HOME)}*** A note worth keeping
 ${drawer(NOTE)}*** Another note
-${drawer('aa000000-0000-4000-a000-000000000002')}`
+${drawer(ANOTHER)}`
 
 let root: string
 let folder: string
@@ -84,6 +86,25 @@ describe('what the open drops (#114)', () => {
     expect(record().blocks[row]).toBeUndefined()
     expect(record().settings['trash']?.[row]).toBeUndefined()
     for (const list of Object.values(record().lists)) expect(list.map((e) => e.b)).not.toContain(row)
+  })
+
+  it('a heading deleted outside Aleph while it was closed goes from the record at the next rebuild (#2031)', async () => {
+    const opened = vi.spyOn(WorkspaceDocument.prototype, 'open')
+    const first = createWorkspaceSession(join(root, 'app'), 'build-1')
+    first.open(status())
+    const doc = opened.mock.contexts[0] as WorkspaceDocument
+    for (let i = 0; i < 20_000 && doc.store.meta('seeded') !== '1'; i++) await turn()
+    first.close()
+    expect(record().blocks[ANOTHER]).toBeDefined()
+
+    // Deleted in another editor, then an open that builds the index again.
+    const home = join(folder, 'home.org')
+    writeFileSync(home, removed(ANOTHER)({ text: readFileSync(home, 'utf8'), trash: '' }).text)
+    const second = createWorkspaceSession(join(root, 'app'), 'build-1')
+    second.open(status(), { rebuild: true })
+    second.close()
+    expect(record().blocks[ANOTHER]).toBeUndefined()
+    expect(record().blocks[NOTE]).toBeDefined()
   })
 
   it('a row taken out of its file while Aleph was closed goes from the record too', async () => {

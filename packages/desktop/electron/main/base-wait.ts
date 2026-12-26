@@ -135,7 +135,8 @@ const BASE_WAIT_MS = 120_000
 /**
  * What the open reads of the jobs process's work, when a job built the index
  * before the wait and another joined the base after it: the build's path,
- * both times, the files either left out, and the join's document work.
+ * both times, the files either left out, the join's document work, and what
+ * the build dropped of what the old index left out of the files (#2016).
  */
 export function openedBoth(before: OpenedByJob | null, after: OpenedByJob | null): OpenedByJob | null {
   if (before === null || after === null) return after ?? before
@@ -145,5 +146,6 @@ export function openedBoth(before: OpenedByJob | null, after: OpenedByJob | null
     leftOut: [...new Set([...before.leftOut, ...after.leftOut])],
     heldBack: before.heldBack || after.heldBack,
     documentDone: after.documentDone,
+    ...(before.dropped === undefined ? {} : { dropped: before.dropped }),
   }
 }

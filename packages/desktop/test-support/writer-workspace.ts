@@ -21,10 +21,9 @@ import {
   type PasteReceipt,
   type RelabelReceipt,
 } from '@aleph/shared'
-import {
-  getBlock,
-} from '../electron/main/services/block-reads.js'
+import { getBlock } from '../electron/main/services/block-reads.js'
 import { getOrCreateDate } from '../electron/main/services/calendar-dates.js'
+import { cloneAsTheAppDoes } from './walk-clones.js'
 import { placeOnDay } from '../electron/main/services/place-on-day.js'
 import { addTag, deleteTag, removeTag, renameTag } from '../electron/main/services/tag-edits.js'
 import { createBlock, setBlockNote, setTaskState, updateBlock } from '../electron/main/services/block-edits.js'
@@ -784,10 +783,11 @@ export function walkOps(
   // takes at random, each run walked another path, and its clipboard
   // steps fell under the floor below about one run in eight.
   const live = () =>
-    ctx.db
+    ctx.db // A node living in a field alone has no place: it joins by its value.
       .prepare(
-        'SELECT b.id FROM blocks b JOIN placements p ON p.block_id = b.id ' +
-          "WHERE b.id NOT IN (SELECT block_id FROM trash) AND b.kind IS NULL AND p.parent_id IN (SELECT id FROM blocks WHERE kind IS NULL) " +
+        'SELECT b.id FROM blocks b LEFT JOIN placements p ON p.block_id = b.id ' +
+          "WHERE b.id NOT IN (SELECT block_id FROM trash) AND b.kind IS NULL AND (p.parent_id IN (SELECT id FROM blocks WHERE kind IS NULL) " +
+          'OR (p.id IS NULL AND b.id IN (SELECT ref_block_id FROM block_property_values WHERE ref_block_id IS NOT NULL))) ' +
           'AND b.id NOT IN (SELECT id FROM property_definitions) AND b.id NOT IN (SELECT block_id FROM placements WHERE parent_id = ?) ' +
           `AND b.id NOT LIKE ?${calendar} ORDER BY b.rowid, p.rowid`,
       )
@@ -813,7 +813,8 @@ export function walkOps(
     () => updateBlock(ctx, pick(live()), `Link to [[id:${pick(live())}][x]] ${at.n}`, null),
     () => createBlock(ctx, `Row ${at.n}`, null, pick([HOME, ...live()]), `n${String(at.n).padStart(5, '0')}`),
     () => movePlacement(ctx, pick(placements()), pick([HOME, ...live()]), `m${String(at.n).padStart(5, '0')}`),
-    () => createPlacement(ctx, pick(live()), pick([HOME, ...live()]), `c${String(at.n).padStart(5, '0')}`),
+    // A year, a month or a day is never cloned, as in the app (backlog #1944, `./walk-clones.ts`).
+    () => { cloneAsTheAppDoes(ctx, pick(live()), pick([HOME, ...live()]), `c${String(at.n).padStart(5, '0')}`) },
     ...(opts.trash === false ? [] : [() => deleteRendering(ctx, pick(placements())), () => restoreBlock(ctx, pick(trashed()))]),
     () => addTag(ctx, pick(live()), pick(['task', 'note', 'idea'])),
     () => removeTag(ctx, pick(live()), pick(['task', 'note', 'idea'])),
@@ -871,7 +872,7 @@ export function walkOps(
     () => {
       const id = pick(live())
       setBlockKind(ctx, id, 'code')
-      updateBlock(ctx, id, `line ${at.n}\n  * star\n[[id:${pick(live())}][x]]\n`, null)
+      updateBlock(ctx, id, `line ${at.n}\n  * star\n[[id:${(pick(live()) as string | undefined) ?? id}][x]]\n`, null) // itself when it was the last live row
       if (random() < 0.5) setCodeHeader(ctx, id, pick(['python', 'sh :results output', null]))
     },
     () => {

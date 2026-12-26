@@ -1,8 +1,15 @@
 import { useEffect } from 'react'
-import { CLOUD_ONLY_CODE, ONLINE_ONLY_CODE, type NodeVersion, type ReloadPlace, type UnreadFile, type WorkspaceReload, present } from '@aleph/shared'
+import {
+  type NodeVersion,
+  type ReloadPlace,
+  type UnreadFile,
+  type WorkspaceReload,
+  present,
+} from '@aleph/shared'
 import { useHistory } from '../contexts/HistoryContext.js'
 import { localDataService } from '../services/local-data-service.js'
 import { showToast, type ToastAction } from '../lib/toast.js'
+import { unreadName, unreadReason } from '../lib/unread-words.js'
 
 /** The toast's words for a reload from the file (LR1, docs/plans/live-reload.md). */
 export function reloadToastText(reload: WorkspaceReload): string {
@@ -17,23 +24,10 @@ export function leftOutToastText(files: readonly string[]): string {
   return `Left out of the workspace: ${named}`
 }
 
-/** What the person sees in Finder of an unread entry: its path, or the folder it names. */
-const unreadName = (path: string): string =>
-  path === '' ? 'the workspace folder' : path === 'calendar' ? 'the Calendar folder' : path === 'library' ? 'the Library folder' : path
-
-/** The reason a toast gives when every file failed for one cause it knows (#1362, #1363, #1399); none for a mix. */
-function unreadReason(files: readonly UnreadFile[]): string {
-  const one = files.length === 1
-  const all = (code: string): boolean => files.every(file => file.code === code)
-  if (all('EACCES')) return ` It has no permission to open ${one ? 'it' : 'them'}.`
-  if (all(CLOUD_ONLY_CODE)) return ` iCloud keeps ${one ? 'it' : 'them'} online only.`
-  if (all(ONLINE_ONLY_CODE)) return one ? ' Its sync service keeps it online only.' : ' Their sync service keeps them online only.'
-  return ''
-}
-
 /**
  * The toast's words for files and folders the session couldn't read (#1362): each named, up to three, with the
- * reason when every one was refused by permission, every one is a file iCloud keeps online only (#1363), or every
+ * reason when every one was refused by permission, every one is a file one sync service keeps online only (#1363,
+ * #1942: iCloud, Nextcloud or ownCloud, named with how to keep the folder when Aleph can't ask for it), or every
  * one is a file whose bytes a sync service keeps online only, which names no service (#1399). The nodes they hold
  * stay, and Aleph tries again by itself.
  */

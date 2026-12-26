@@ -406,6 +406,8 @@ nonisolated struct SnapshotView: Decodable, Sendable, Equatable {
     var show: [String]? = nil
     /// Each result shows its path above it.
     var paths: Bool? = nil
+    /// The rows show their numbers, and the rows under those carry on from them (backlog #145).
+    var numbered: Bool? = nil
 
     nonisolated struct Sort: Decodable, Sendable, Equatable {
         let by: String

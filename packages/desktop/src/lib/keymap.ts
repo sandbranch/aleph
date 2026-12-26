@@ -14,10 +14,12 @@
 // a Portuguese layout types `[` (Option+8): Cmd+[ is Cmd+Option+8 there.
 
 import { useSyncExternalStore } from 'react'
-import { isGlobalAction, splitKeymap, type Keymap, present } from '@aleph/shared'
+import { isGlobalAction, splitKeymap, type Features, type Keymap, present } from '@aleph/shared'
 import { getKeymap, onKeymapChanged, setKeymap } from './ipc.js'
 import { IS_MAC, isModKey } from './keys.js'
 import { ACTION_CATALOG, catalogAction } from './action-catalog.js'
+import { features } from './features.js'
+import { goSection, sectionKeys } from './sections.js'
 import { changeWorkspaceSettings, subscribeWorkspaceSettings, workspaceSettings } from './workspace-settings.js'
 
 /** This Mac's keys for the global actions. */
@@ -45,37 +47,75 @@ export async function loadKeymap(): Promise<void> {
   setMacKeys(await getKeymap())
 }
 
-let merged: { shortcuts: Keymap; mac: Keymap; keymap: Keymap } | null = null
+let merged: { shortcuts: Keymap; mac: Keymap; features: Features; keymap: Keymap } | null = null
 
-/** The keys the person changed: the workspace's, and this Mac's for the global actions. */
+/**
+ * The keys that differ from the defaults: the workspace's, and this Mac's for
+ * the global actions, with no key held by two of the workspace's actions
+ * (`oneHolderEach`).
+ */
 export function currentOverrides(): Keymap {
   const shortcuts = workspaceSettings().shortcuts
-  if (merged?.shortcuts !== shortcuts || merged.mac !== macKeys) {
-    merged = { shortcuts, mac: macKeys, keymap: { ...shortcuts, ...macKeys } }
+  const on = features()
+  if (merged?.shortcuts !== shortcuts || merged.mac !== macKeys || merged.features !== on) {
+    merged = { shortcuts, mac: macKeys, features: on, keymap: { ...oneHolderEach(shortcuts), ...macKeys } }
   }
   return merged.keymap
 }
 
 /**
+ * The workspace's keys, each held by one action: keys the person gave an
+ * action are its own, and an action whose default they are has none. A
+ * default can come to a key after the person gave it away: New tab's Cmd+T
+ * arrived in a workspace where Add tag had it, and the palette listed both
+ * (backlog #1735). Of two actions given the same keys, which only a hand edit
+ * or two computers' changes can leave, the first holds them. Off the Mac,
+ * keys naming Ctrl hold a press before keys naming Mod, as `eventMatches`
+ * reads it.
+ */
+function oneHolderEach(shortcuts: Keymap): Keymap {
+  // An action this version doesn't know takes nothing from one it does.
+  const given = Object.keys(shortcuts).filter((id) => catalogAction(id) !== undefined)
+  const rest = ACTION_CATALOG.map((a) => a.id).filter((id) => !Object.hasOwn(shortcuts, id) && !isGlobalAction(id))
+  const wants = [...given.map((id) => ({ id, keys: shortcuts[id] })), ...rest.map((id) => ({ id, keys: defaultKeys(id) }))]
+    .flatMap(({ id, keys }) => (keys === null || keys === undefined ? [] : [{ id, keys }]))
+  const namesCtrl = (keys: string) => !IS_MAC && parse(keys).ctrl
+  const out: Keymap = { ...shortcuts }
+  const held: string[] = []
+  for (const { id, keys } of [...wants.filter((w) => namesCtrl(w.keys)), ...wants.filter((w) => !namesCtrl(w.keys))]) {
+    if (held.some((h) => sameKeys(h, keys))) out[id] = null
+    else held.push(keys)
+  }
+  return out
+}
+
+/** The keys `id` has while the person gives it no others: the catalog's, and a section's by its place among those this computer shows. */
+export function defaultKeys(id: string): string | undefined {
+  const section = goSection(id)
+  return section === null ? catalogAction(id)?.keys : sectionKeys(section, features())
+}
+
+/**
  * Give `id` new keys (`null` for none), or its default back (`undefined`).
- * Keys another action of its own kind has are taken from it: it has none
- * until reset. A workspace's action is refused keys a global action holds,
- * and a global action takes none from a workspace's. Returns the action that
- * lost them.
+ * Keys another action of its own kind has are taken from it, a default given
+ * back as much as new ones: it has none until reset. A workspace's action is
+ * refused keys a global action holds, and a global action takes none from a
+ * workspace's. Returns the action that lost them.
  */
 export function bindKeys(id: string, keys: string | null | undefined): string | null {
   const global = isGlobalAction(id)
   if (!global && keys !== undefined && keys !== null && globalHolder(keys) !== null) return null
   const next: Keymap = { ...(global ? macKeys : workspaceSettings().shortcuts) }
   let took: string | null = null
-  if (keys !== undefined && keys !== null) {
-    for (const other of allIdsWithKeys(keys)) {
+  const wanted = keys === undefined ? defaultKeys(id) : keys
+  if (wanted !== undefined && wanted !== null) {
+    for (const other of allIdsWithKeys(wanted)) {
       if (other === id || isGlobalAction(other) !== global) continue
       next[other] = null
       took = other
     }
   }
-  if (keys === undefined || keys === catalogAction(id)?.keys) delete next[id]
+  if (keys === undefined || keys === defaultKeys(id)) delete next[id]
   else next[id] = keys
   if (global) {
     setMacKeys(next)
@@ -95,7 +135,7 @@ export function resetKeymap(): void {
 export function effectiveKeys(id: string, fallback?: string): string | undefined {
   const overrides = currentOverrides()
   if (Object.hasOwn(overrides, id)) return overrides[id] ?? undefined
-  return fallback ?? catalogAction(id)?.keys
+  return fallback ?? defaultKeys(id)
 }
 
 /** The global action holding `keys` on this Mac, which takes them before any window; null for none. */
@@ -112,7 +152,10 @@ function allIdsWithKeys(keys: string): string[] {
 }
 
 function defaultsWith(keys: string): string[] {
-  return ACTION_CATALOG.filter((a) => a.keys !== undefined && sameKeys(a.keys, keys)).map((a) => a.id)
+  return ACTION_CATALOG.map((a) => a.id).filter((id) => {
+    const own = defaultKeys(id)
+    return own !== undefined && sameKeys(own, keys)
+  })
 }
 
 function subscribe(listener: () => void): () => void {

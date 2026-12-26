@@ -147,13 +147,13 @@ function typeOn(ctx: Ctx, parentId: string, name: string, children: string[] = [
   return row
 }
 
-describe('+ Add field / + Add template content (C1)', () => {
+describe('+ Add property / + Add template content (C1)', () => {
   it('a tag the file gives no Fields takes them at load', () => {
     const text = withCtx(ctx => serializeWorkspace(ctx.db))
     expect(withoutPropertyDrawers(text)).toMatch(/\n\*\*\* recipe\n\*\*\*\* Fields\n\*\* /)
   })
 
-  it('+ Add field adds a row in Fields; + Add template content makes Template on first use', () => {
+  it('+ Add property adds a row in Fields; + Add template content makes Template on first use', () => {
     const [field, first, second] = withCtx((ctx) => {
       const field = addTagSlotRow(ctx, RECIPE, 'fields')
       updateBlock(ctx, field.row.block.id, 'servings', null)

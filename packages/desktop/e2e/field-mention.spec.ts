@@ -70,3 +70,35 @@ test("a pill's menu sets the row's field to its node, and undo takes it back", a
     await ws.close()
   }
 })
+
+// Two rows of one tag linked a person each, and the menu offered the field for
+// one of them alone (backlog #1501): the field's search was read through its
+// limit of 200 results, and the other person came after them.
+test("a pill's menu offers the row's field for every node its search finds, however many it finds", async () => {
+  const FIRST = 'fm000000-0000-4000-a000-000000000031'
+  const LAST = 'fm000000-0000-4000-a000-000000000032'
+  const crowd = Array.from({ length: 220 }, (_, i) => heading(3, `Firm ${String(i)}  :empresa:`, `fm000000-0000-4000-b000-${String(i).padStart(12, '0')}`))
+  const source = SOURCE.replace(
+    heading(3, 'Ana', ANA),
+    heading(3, `Reunião com [[id:${FIRST}][Northwind]]  :projeto:`, 'fm000000-0000-4000-a000-000000000033') +
+      heading(3, `Reunião com [[id:${LAST}][Contoso]]  :projeto:`, 'fm000000-0000-4000-a000-000000000034') +
+      heading(3, 'Ana', ANA) +
+      heading(3, 'Northwind  :empresa:', FIRST) +
+      crowd.join('') +
+      heading(3, 'Contoso  :empresa:', LAST),
+  )
+  const ws = await launchWith(source)
+  try {
+    const { page } = ws
+    await gotoSection(page, 'Notebook')
+    const entries = page.locator('.block-context-menu-item')
+    for (const person of [FIRST, LAST]) {
+      await page.locator(`.inline-link[data-link-id="${person}"]`).first().click({ button: 'right' })
+      await expect(entries.filter({ hasText: /^Set as / })).toHaveText(['Set as cliente', 'Set as contacto'])
+      await page.keyboard.press('Escape')
+      await expect(entries).toHaveCount(0)
+    }
+  } finally {
+    await ws.close()
+  }
+})

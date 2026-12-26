@@ -73,7 +73,8 @@ export interface RowFacts {
   notTreePosition: boolean
   /**
    * In the order for focus, so the arrows reach its pill, and no row of the
-   * outline for selection or levels: a table's key cell, a clause's node.
+   * outline for selection or levels: a table's key cell, a clause's node, a
+   * typed row listed again by its own formula (`hiddenAt`).
    */
   hidden: boolean
   /** A calendar year, month or day. */
@@ -195,6 +196,18 @@ function byRank(a: List, b: List): number {
   return a.rank[0] - b.rank[0] || (a.rank[1] ?? 0) - (b.rank[1] ?? 0) || a.id - b.id
 }
 
+/**
+ * Whether a row is hidden (`RowFacts.hidden`) where a list names it `listedAs`:
+ * as it says, under a hidden row, or listed by a key of its own (`ListedRows`)
+ * when its parent already drew it. A formula that lists its own typed rows
+ * (`=SORT(CHILDREN; 1; -1)`) draws each twice, one placement (#1708): the
+ * arrows stop at both, and a selection, which names a row by its key, and the
+ * levels know the first alone.
+ */
+function hiddenAt(row: RowFacts, listedAs: string, parent: RowFacts | null, seen: ReadonlySet<string>): boolean {
+  return row.hidden || parent?.hidden === true || (listedAs !== row.key && seen.has(row.key))
+}
+
 export class RowsModel {
   private entries = new Map<number, Registered>()
   private byParent = new Map<number | null, Map<string, Registered[]>>()
@@ -209,7 +222,7 @@ export class RowsModel {
     return this.nextId++
   }
 
-  /** A row (with its facts) or a stop (`row` null) under `parent`, with its element. */
+  /** A row (with its facts) or a stop (`row` null) under `parent`, with its element. `key` is what its list names it by, the row's own but for `ListedRows`. */
   setEntry(id: number, parent: number | null, key: string, el: HTMLElement | null, row: RowFacts | null): void {
     const prev = this.entries.get(id)
     if (prev !== undefined) this.unindex(prev)
@@ -318,13 +331,13 @@ export class RowsModel {
             seen.add(key)
             const row = mounted.get(reg.id)
             if (row === undefined) continue
-            const known: KnownRow = { ...row, parent }
-            if (!row.hidden) out.push(known)
+            const known: KnownRow = { ...row, parent, hidden: hiddenAt(row, key, parent, seen) }
+            if (!known.hidden) out.push(known)
             under(reg.id, known, refs, props, depth + 1)
             continue
           }
           const facts = list.facts?.get(key)
-          if (facts === undefined || facts.hidden) continue
+          if (facts === undefined || hiddenAt(facts, key, parent, seen)) continue
           seen.add(key)
           out.push({
             ...facts,
@@ -476,6 +489,7 @@ export class RowsModel {
           }
           const row: VisibleRow = {
             ...reg.row,
+            hidden: hiddenAt(reg.row, key, parent, seen),
             kind: 'row',
             el: reg.el,
             instance: reg.id,

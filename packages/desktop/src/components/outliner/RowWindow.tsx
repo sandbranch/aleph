@@ -218,14 +218,27 @@ export function RowWindow(props: RowWindowProps) {
   // joins the adjustments not yet applied, so a correction in the same frame
   // starts from where the scroller stands and keeps the move. A reveal still
   // aiming at its row stops: the move is the newer wish. The next scroll
-  // event sets the offset and the range as for any scroll.
+  // event sets the offset and the range as for any scroll. Before such a move
+  // reads where its line stands (`settleOutline`), each mounted row whose
+  // height isn't the one held is measured, with the correction it makes: left
+  // to the observer, the correction came after the move and doubled it.
   useEffect(() => {
     const scroller = getScrollElement()
     if (scroller === null) return
-    return followOutlineScroll(scroller, (top) => {
+    const moved = (top: number) => {
       virtualizer.cancelScroll()
       virtualizer.scrollAdjustments = top - (virtualizer.scrollOffset ?? top)
-    })
+    }
+    const settle = () => {
+      for (const el of [...virtualizer.elementsCache.values()]) {
+        if (!el.isConnected) continue
+        const index = virtualizer.indexFromElement(el)
+        // Rounded as the observer's own measure is, so it finds no change after.
+        const size = Math.round(el.getBoundingClientRect().height)
+        if (size !== sizeRef.current(index)) virtualizer.resizeItem(index, size)
+      }
+    }
+    return followOutlineScroll(scroller, moved, settle)
   }, [getScrollElement, virtualizer])
 
   // The offset, measured as the list mounts and whenever the scroller's

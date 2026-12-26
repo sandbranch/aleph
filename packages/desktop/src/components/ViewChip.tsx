@@ -3,6 +3,8 @@ import { LIBRARY_BLOCK_ID, NO_VIEW, PROPERTIES_BLOCK_ID, isRestingView, restingV
 import { useChildren, WHOLE_LIST } from '../hooks/useChildren.js'
 import { useFieldName } from '../hooks/useFieldName.js'
 import { contentToPlainText } from '../lib/render-links.js'
+import { useBlock } from '../hooks/useBlock.js'
+import { numbersOffered } from '../lib/row-number.js'
 import { useDataVersion, useTopicVersion } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
 import { ViewPanel } from './ViewPanel.js'
@@ -33,6 +35,13 @@ const LAYOUT_SAID: Record<ViewLayout, { part: string; said: string } | null> = {
   cards: { part: 'Cards', said: 'Each child shows as a card in a grid.' },
 }
 
+/** The chip's words for a numbered list, where its rows show a number: the outline and a document (docs/plans/numbered-rows.md). */
+function sayNumbers(view: BlockView, isSearch: boolean, parts: string[], said: string[]): void {
+  if (view.numbered !== true || !numbersOffered(view, isSearch)) return
+  parts.push('Numbered')
+  said.push('Each node shows its number.')
+}
+
 export function ViewChip({
   blockId,
   view: own,
@@ -50,6 +59,7 @@ export function ViewChip({
   // The list's resting view names nothing.
   const view = isRestingView(blockId, own) ? NO_VIEW : own
   const ref = useRef<HTMLButtonElement>(null)
+  const isSearch = useBlock(blockId).block?.kind === 'search'
   const [open, setOpen] = useState(false)
   const { bump } = useDataVersion()
   const libraryFilter = useLibraryFilter(blockId)
@@ -87,6 +97,7 @@ export function ViewChip({
     parts.push('Done hidden')
     said.push('Done tasks are hidden.')
   }
+  sayNumbers(view, isSearch, parts, said)
   if (view.where != null) {
     parts.push(counts === null ? 'Filtered' : `Filtered: ${counts.matched.toLocaleString('en')} of ${counts.total.toLocaleString('en')}`)
     said.push(isLibrary ? libraryFilterSentence(counts, orphansOnly) : filterSentence(counts))

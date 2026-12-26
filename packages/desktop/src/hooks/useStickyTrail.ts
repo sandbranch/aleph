@@ -89,7 +89,8 @@ function read(wrap: HTMLElement, page: HTMLElement, scroller: HTMLElement, title
   if (!stuck) return AT_REST
   // A page with no title (the continuous calendar) reads its rows at once.
   if (titleless) return { stuck, titleOut: false, rows: rowsUnder(page, line) }
-  const title = page.querySelector<HTMLElement>('.hoist-title, .section-title')
+  // A formula's title at rest is its morph's run, the editor out of sight at its top (#1493).
+  const title = page.querySelector<HTMLElement>('.hoist-title-morph.is-formula-rest, .hoist-title, .section-title')
   const titleOut = title !== null && title.getBoundingClientRect().bottom <= line
   return { stuck, titleOut, rows: titleOut ? rowsUnder(page, line) : [] }
 }

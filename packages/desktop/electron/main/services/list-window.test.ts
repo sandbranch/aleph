@@ -82,7 +82,7 @@ const VIEWS: Array<BlockView | null> = [
   { sort: { by: 'created', propertyId: null, desc: true }, groupPropertyId: null, hideDone: false, showFields: null, showPath: false },
   { sort: { by: 'edited', propertyId: null, desc: false }, groupPropertyId: null, hideDone: true, showFields: null, showPath: false },
   { sort: null, groupPropertyId: null, hideDone: true, showFields: null, showPath: false },
-  { sort: { by: 'field', propertyId: STATUS, desc: false }, groupPropertyId: DIRECTOR, hideDone: false, showFields: null, showPath: false },
+  { sort: { by: 'field', propertyId: STATUS, desc: false }, groupPropertyId: DIRECTOR, hideDone: false, showFields: null, showPath: false, numbered: true },
   { sort: null, groupPropertyId: null, hideDone: false, showFields: [STATUS], showPath: false },
 ]
 
@@ -365,6 +365,42 @@ describe('a list read by window', () => {
       const wrong = Array.from({ length: 5 }, () => wrongWindows(ctx, list, false, random)).flat()
       expect(wrong, JSON.stringify(view)).toEqual([])
     }
+  }, 60_000)
+
+  // A numbered document's window says how many headings stand before each row (docs/plans/numbered-rows.md).
+  it('counts the headings before a numbered document’s window as the whole list has them', () => {
+    const ctx = ctxOf()
+    const list = createBlock(ctx, 'A long document', null, HOME, 'zy').block.id
+    let key: string | null = null
+    // Kept here: a whole read brings facts for its first 500 rows alone.
+    const headings = new Set<string>()
+    for (let i = 0; i < 700; i++) {
+      key = generateKeyBetween(key, null)
+      const id = createBlock(ctx, `row ${String((i * 6007) % 700).padStart(4, '0')}`, null, list, key).block.id
+      if (i % 4 === 0) {
+        createBlock(ctx, 'under it', null, id, 'a0')
+        headings.add(id)
+      }
+      if (i % 6 === 0) setTaskState(ctx, id, 'done')
+    }
+    const view = { groupPropertyId: null, showFields: null, showPath: false, hideDone: false, sort: null, layout: 'document' as const, numbered: true }
+    for (const laid of [view, { ...view, hideDone: true }, { ...view, sort: { by: 'text' as const, propertyId: null, desc: false } }]) {
+      setBlockView(ctx, list, laid)
+      const whole = wholeShown(ctx, list, false)
+      let above = 0
+      const expected = whole.map((row) => {
+        const at = above
+        if (headings.has(row.block.id)) above++
+        return [row.block.id, at]
+      })
+      for (const index of [0, 1, 317, whole.length - 40]) {
+        const got = readChildrenWindow(ctx, { parentId: list, at: { index }, count: 40 })
+        expect(got.rows.map((row) => [row.block.id, row.headingAt])).toEqual(expected.slice(index, index + 40))
+      }
+    }
+    // Under an outline, numbered or not, nothing is counted.
+    setBlockView(ctx, list, { ...view, layout: 'outline' })
+    expect(readChildrenWindow(ctx, { parentId: list, at: { index: 317 }, count: 3 }).rows.map((row) => row.headingAt)).toEqual([undefined, undefined, undefined])
   }, 60_000)
 
   // The tagged window's order and what it leaves out, written out (test audit MA8): the walk holds each window to a

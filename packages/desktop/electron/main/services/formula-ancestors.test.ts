@@ -194,15 +194,16 @@ describe('the formulas reading the nodes above', () => {
         formulas.push(f)
       }
       // The lists that hang on the chain: the rows beside, the nodes above, and a graph list of the node a word names.
-      // Each is summed and counted, so an error in a row it reads is the formula's own value. A formula that reads
-      // past an error shows a cycle of three or more by the order its formulas are worked out (found 2026-12-20, FX6 step 4).
+      // Each is summed and counted, an error in a row it reads the formula's own value, or counted alone, which reads past
+      // an error (#1707, `formula-cycles.test.ts`).
       const both = (list: string) => `SUM(${list})+COUNTA(${list})*100`
+      const count = (list: string) => `COUNTA(${list})*100`
       const listBodies = [
         `=${both('SIBLINGS')}`,
         `=${both('ANCESTORS')}`,
-        `=SUM(SIBLINGS[${tagLink(DIRECTOR, 'director')}])+${both('ANCESTORS')}`,
+        `=SUM(SIBLINGS[${tagLink(DIRECTOR, 'director')}])+${count('ANCESTORS')}`,
         `=${both('DESCENDANTS(PARENT)')}`,
-        `=${both('REFS(ANCESTOR(2))')}+${both('PLACES(PARENT)')}`,
+        `=${count('REFS(ANCESTOR(2))')}+${both('PLACES(PARENT)')}`,
         `=${both(`DESCENDANTS(ANCESTOR(${tagLink(project, 'project')}))`)}`,
         `=LET(p; PARENT; ${both('DESCENDANTS(p)')}+${both('LINKS(p)')})`,
       ]

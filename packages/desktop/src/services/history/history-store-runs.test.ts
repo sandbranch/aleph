@@ -1,11 +1,12 @@
 // The history store's handling of runs of steps (test audit RB10): a rename's
 // typing taken out of its step, the labels a rename moved kept with the step
 // that wrote its text, a run of rows deleted together put back in one call, a
-// note's typing as a step and a note shown again on a replay. The main process
+// note's typing as a step, a note shown again on a replay, and the values a tag
+// or a field filled taken back before the tag (#1857). The main process
 // is a stand-in that keeps the calls it was given.
 
 import { beforeEach, describe, expect, it } from 'vitest'
-import type { RelabelReceipt } from '@aleph/shared'
+import type { AddedTag, RelabelReceipt } from '@aleph/shared'
 import type { LocalDataService } from '../local-data-service.js'
 import { historyStore } from './history-store.js'
 import { beginNoteEdit, flushTextEdit, updateNoteEdit } from './text-edit-coalesce.js'
@@ -242,5 +243,21 @@ describe('a property set on a selection (backlog #112)', () => {
     expect(called('undoSetFieldOnBlocks').map((c) => c.args[0])).toEqual([set])
     await historyStore.redo()
     expect(called('setFieldOnBlocks').map((c) => c.args[0])).toEqual([request])
+  })
+})
+
+// Backlog #1857: each value goes with the node made for it, in one call a step.
+describe('the values a tag or a field filled', () => {
+  it('are taken back in one call a step, before the tag goes', async () => {
+    const added: AddedTag = { tagBlockCreated: null, seeded: [], defaulted: ['v1', 'v2'] }
+    historyStore.run({ kind: 'addTag', blockId: 'b', tag: 'job', receipt: added }, 'b')
+    historyStore.run({ kind: 'fillFieldDefault', propertyId: 'f', written: ['v3'] }, 'f')
+    await historyStore.undo()
+    await historyStore.undo()
+    expect(calls.map((c) => [c.method, c.args[0]])).toEqual([
+      ['takeValuesBack', ['v3']],
+      ['takeValuesBack', ['v1', 'v2']],
+      ['removeTag', 'b'],
+    ])
   })
 })

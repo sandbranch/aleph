@@ -6,8 +6,9 @@
 // one the cache keeps is folded where it stands at 64.
 //
 // Each update this device makes waits in the outbox until the saves settle,
-// when it joins the device's log in the folder (`folder.ts`): a crash between
-// the two loses nothing.
+// when it joins the device's log in the folder (`folder.ts`), and leaves it
+// only once the log holds it (`handOutbox`, #1921): a crash between the two,
+// or a log that can't be written, loses nothing.
 //
 // Beside them, each record's projection: a hash of what the document holds
 // for the block, and the names a label that follows it reads. A record the
@@ -73,6 +74,13 @@ export interface Heard {
 export class BucketStore {
   private readonly db: Db
   private readonly cache = new Map<number, Loro.LoroDoc>()
+  /** The last row of the outbox this session's log took: a row's number is never given twice. */
+  private handed = 0
+  /**
+   * The `meta` values read or written so far, null for a key with none: a save asks for them thirty times and more
+   * (#1984). Null while the store is lent (`lend`), when every read goes to the table.
+   */
+  private known: Map<string, string | null> | null = new Map()
   /** Loads since the store opened, for the tests and the measure. */
   loads = 0
 
@@ -172,9 +180,14 @@ export class BucketStore {
     })
   }
 
-  /** `fn` in one transaction of the store. */
+  /** `fn` in one transaction of the store. One that throws takes its `meta` writes back, so what was known of them goes. */
   transaction<T>(fn: () => T): T {
-    return this.db.transaction(fn)()
+    try {
+      return this.db.transaction(fn)()
+    } catch (err) {
+      this.known?.clear()
+      throw err
+    }
   }
 
   /** The least recently used buckets go, down to the cache's size. */
@@ -256,7 +269,24 @@ export class BucketStore {
     return statement(this.db, 'SELECT 1 FROM outbox LIMIT 1').get() !== undefined
   }
 
-  /** The updates waiting for the log, in order, and forget them. */
+  /**
+   * The updates waiting for the log given to `append`, in order, and forgotten
+   * once it returns (#1921). One that throws leaves them all for the next
+   * call, and an update that came meanwhile waits for it too. Rows a failed
+   * delete left are not given again; a stop before the delete has the next
+   * session append them twice, which every reader takes as nothing.
+   */
+  handOutbox(append: (records: Array<[bucket: number, update: Uint8Array]>) => void): void {
+    const rows = statement(this.db, 'SELECT bucket, bytes, seq FROM outbox WHERE seq > ? ORDER BY seq', { raw: true }).all(this.handed) as Array<[number, Buffer, number]>
+    const last = rows.at(-1)
+    if (last !== undefined) {
+      append(rows.map(([b, bytes]) => [b, new Uint8Array(bytes)]))
+      this.handed = last[2]
+    }
+    if (this.owesLog()) statement(this.db, 'DELETE FROM outbox WHERE seq <= ?').run(this.handed)
+  }
+
+  /** The updates waiting for the log, in order, and forget them: a rejoin's, which move to another store (#1378). */
   takeOutbox(): Array<[bucket: number, update: Uint8Array]> {
     return this.transaction(() => {
       const rows = statement(this.db, 'SELECT bucket, bytes FROM outbox ORDER BY seq', { raw: true }).all() as Array<[number, Buffer]>
@@ -333,13 +363,33 @@ export class BucketStore {
       .all({ from, to }) as number[]
   }
 
+  /** Another connection may write the store from now (a large take's import, EA15b part 8c): every `meta` read goes to the table until `takeBack`. */
+  lend(): void {
+    this.known = null
+  }
+
+  /** The other connection is done: `meta` is read from the table once more, and known from then. */
+  takeBack(): void {
+    this.known = new Map()
+  }
+
+  /** Whether another connection may be writing the store. */
+  get lent(): boolean {
+    return this.known === null
+  }
+
   meta(key: string): string | null {
-    return (statement(this.db, 'SELECT value FROM meta WHERE key = ?', { pluck: true }).get(key) as string | undefined) ?? null
+    const known = this.known?.get(key)
+    if (known !== undefined) return known
+    const value = (statement(this.db, 'SELECT value FROM meta WHERE key = ?', { pluck: true }).get(key) as string | undefined) ?? null
+    this.known?.set(key, value)
+    return value
   }
 
   setMeta(key: string, value: string | null): void {
     if (value === null) statement(this.db, 'DELETE FROM meta WHERE key = ?').run(key)
     else statement(this.db, 'INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)').run(key, value)
+    this.known?.set(key, value)
   }
 
   /** The document's lineage (`lineage.ts`): its seed's peer and when the seed began. */

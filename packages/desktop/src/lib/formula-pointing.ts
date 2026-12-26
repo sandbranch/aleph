@@ -49,8 +49,8 @@ export function pointedAt(target: EventTarget | null, editor: HTMLElement): Poin
   if (!(target instanceof Element)) return null
   if (target.closest('.outline-item-bullet') !== null) return 'bullet'
   if (target.closest(ORDINARY) !== null) return null
-  const title = target.closest<HTMLElement>('.hoist-title[data-block-id]')
-  if (title !== null) return title.contains(editor) ? null : node(title, title.dataset.blockId)
+  const title = pageTitleAt(target)
+  if (title !== null) return title.page.contains(editor) ? null : node(title.shown, title.page.dataset.blockId)
   const row = target.closest<HTMLElement>('.outline-item-row[data-row-block-id]')
   if (row === null || row.contains(editor)) return null
   const pill = target.closest<HTMLElement>('[data-pill-widget]')
@@ -65,6 +65,19 @@ export function pointedAt(target: EventTarget | null, editor: HTMLElement): Poin
   if (link !== null && row.contains(link)) return node(link, link.dataset.linkId)
   const cell = target.closest<HTMLElement>('.block-title-cell')
   return cell !== null && row.contains(cell) ? node(cell, row.dataset.rowBlockId) : null
+}
+
+/**
+ * The page title `target` is in: the element naming the page, and the one that
+ * shows it, which for a formula's page at rest is its name and value (#1493).
+ */
+function pageTitleAt(target: Element): { page: HTMLElement; shown: HTMLElement } | null {
+  const atRest = target.closest<HTMLElement>('.hoist-title-run > .formula-rest')
+  const page =
+    atRest === null
+      ? target.closest<HTMLElement>('.hoist-title[data-block-id]')
+      : (atRest.parentElement?.querySelector<HTMLElement>(':scope > .hoist-title[data-block-id]') ?? null)
+  return page === null ? null : { page, shown: atRest ?? page }
 }
 
 function node(el: HTMLElement, id: string | undefined): PointedNode | null {

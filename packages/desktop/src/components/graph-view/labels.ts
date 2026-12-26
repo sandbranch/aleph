@@ -21,7 +21,7 @@ import type { GraphRun, Region, WorldBox } from './run.js'
  * the labels again. Its cleanup stops listening for forgotten names.
  */
 export function installLabels(run: GraphRun): () => void {
-  const { ctx, shape, n, scene, maxR, viewSize, isTag, applyVisibility, known, probeStale, layer, saved } = run
+  const { ctx, shape, n, scene, maxR, viewSize, isTag, known, probeStale, saved } = run
   const { names, tuningRef, applySwitchesRef } = run
 
   // Each label wraps onto at most two lines, and the placement below
@@ -270,8 +270,8 @@ export function installLabels(run: GraphRun): () => void {
   run.zoomOfNode = zoomOfNode
   applySwitchesRef.current = () => {
     const abandoned = run.abandonLevels()
-    applyVisibility()
-    layer.visibilityChanged()
+    // Before the labels are placed: what leaves keeps its label while it fades.
+    run.showSwitched()
     placeLabels()
     // The rest of a first layout in levels, run whole under the new
     // switches: from the seed, a first layout's run, if the order hadn't

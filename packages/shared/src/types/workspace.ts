@@ -50,6 +50,8 @@ export interface WorkspaceStatus {
   progress?: OpeningProgress
   /** With `unreadable`, after a job that failed: the phase it stopped in (EA15d, §4.1). */
   failedIn?: string
+  /** With `unreadable`: the file the open was refused for, when the failure card has words for its code (#2047). */
+  unreadFile?: UnreadFile
   /**
    * Set once a move of the workspace's folder opened it where it stands now
    * (#1694): the path it was opened from. The window moves its tabs and recent
@@ -146,6 +148,12 @@ export interface UnreadFile {
 
 /** The code of a file iCloud keeps online only (#1363): macOS 13's hidden `.<name>.icloud` stands where the file was. */
 export const CLOUD_ONLY_CODE = 'CLOUD_ONLY'
+
+/** The code of a file Nextcloud keeps online only (#1942): its client's suffix mode puts `<name>.nextcloud` where the file was, on Linux and in the Mac's classic sync. */
+export const NEXTCLOUD_ONLY_CODE = 'NEXTCLOUD_ONLY'
+
+/** The code of a file ownCloud keeps online only (#1942): versions 2 to 6 of its client put `<name>.owncloud` where the file was. */
+export const OWNCLOUD_ONLY_CODE = 'OWNCLOUD_ONLY'
 
 /** The code of a file whose bytes a sync service keeps online only (#1399): macOS 14's dataless file, under its own name, which a read would download (TN3150). */
 export const ONLINE_ONLY_CODE = 'ONLINE_ONLY'

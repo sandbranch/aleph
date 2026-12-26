@@ -298,12 +298,21 @@ describe('a word typed in a node 20,000 values name costs what it costs at 1,000
 // a save of a file past 1 MiB (its id and writes go to the thread pool).
 // Their 10,000 holders sit in one file with 40,000 rows more, Home's, the
 // worst a step meets: every step renders it.
+//
+// A step's time is held against a save of as many holders' rows in that file,
+// taken after each step, so that both meet the same load. A line in
+// milliseconds failed on unchanged code while other test runs shared the Mac
+// (macedotavares/aleph-backlog#2002). Measured on 2026-12-24, one-minute load
+// 3 to 16: a step's median went from 37 to 107 ms, and stayed between 0.89 and
+// 0.99 of the save's. The line is 1.3 times the save's, and a step made
+// about 1.4 times slower goes over it. A slowdown that every save shares moves both
+// sides, so the 250 ms the main process may be held bounds a step too.
 
 const FILLER = 40_000
 const filler = (n: number) => `vl200000-0000-4000-a000-${String(n).padStart(12, '0')}`
 
 describe("a rename's catch-up at 10,000 holders, in a file of 50,000 rows (EA15b part 2c)", () => {
-  it("writes the node's heading at once; then 250 holders a step, each step under 50 ms, in its heading's file alone", async () => {
+  it("writes the node's heading at once; then 250 holders a step, each costing about a save of as many rows, in its heading's file alone", async () => {
     const dir = mkdtempSync(join(tmpdir(), 'aleph-value-labels-'))
     const db = openDatabase(dir)
     try {
@@ -347,6 +356,21 @@ describe("a rename's catch-up at 10,000 holders, in a file of 50,000 rows (EA15b
       const steps: number[] = []
       const reads: number[] = []
       const sizes: number[] = []
+      // The yardstick: the holders the step has just rendered, their text
+      // written again, and the save that renders them the ordinary way.
+      const plain: number[] = []
+      let done = 0
+      const plainSave = (count: number) => {
+        for (let n = done; n < done + count; n++) updateBlock(ctx, holder(n), `Task ${n}, written again`, null)
+        done += count
+        const { out, ms } = save()
+        // As a step's save: those rows' headings, in their one file.
+        expect(out.whole).toBe(false)
+        expect(out.rendered).toBe(1)
+        expect(out.rows).toBeGreaterThanOrEqual(count)
+        expect(out.rows).toBeLessThan(300)
+        plain.push(ms)
+      }
       for (;;) {
         // Yield between steps, as the session does: better-sqlite3 frees a statement's memory then.
         await new Promise(resolve => setImmediate(resolve))
@@ -358,27 +382,31 @@ describe("a rename's catch-up at 10,000 holders, in a file of 50,000 rows (EA15b
           reads.push(marked)
           continue
         }
-        sizes.push(writer.stepRead.rows)
+        const size = writer.stepRead.rows
+        sizes.push(size)
         const { out, ms } = save()
         expect(out.rows).toBeLessThan(300)
         expect(out.rendered).toBeLessThanOrEqual(4)
         steps.push(marked + ms)
+        plainSave(size)
       }
       // A node's first two steps read cold, and take fewer holders (EA15b part 2e).
       expect(sizes.slice(0, 3)).toEqual([60, 120, 250])
       expect(steps).toHaveLength(2 + Math.ceil((HOLDERS - 180) / 250))
       expect(reads.length).toBeGreaterThan(0)
-      // The two bounds in time are the Mac's; the counts above hold anywhere.
+      // The bounds in time are the Mac's; the counts above hold anywhere.
       for (const ms of reads) expect(ms).toBeLessThan(onTheMac(50))
       expect(db.prepare('SELECT COUNT(*) FROM labels_behind').pluck().get()).toBe(0)
       expect(folder.get('home.org')).toBe(renderFolder(db).files.get('home.org'))
-      const sorted = [...steps].sort((a, b) => a - b)
+      const median = (times: number[]) => present([...times].sort((a, b) => a - b)[times.length >> 1])
       console.log(
         `[catch-up] ${steps.length} steps over ${present(folder.get('home.org')).length} characters: ` +
-          `median ${present(sorted[sorted.length >> 1]).toFixed(1)} ms, slowest ${present(sorted[sorted.length - 1]).toFixed(1)} ms; ` +
+          `median ${median(steps).toFixed(1)} ms, slowest ${Math.max(...steps).toFixed(1)} ms, ` +
+          `a plain save of as many rows ${median(plain).toFixed(1)} ms; ` +
           `the word ${typed.ms.toFixed(1)} ms, the edit's end ${ended.ms.toFixed(1)} ms`,
       )
-      expect(sorted[sorted.length >> 1]).toBeLessThan(onTheMac(50))
+      expect(median(steps)).toBeLessThan(onTheMac(1.3 * median(plain)))
+      expect(median(steps)).toBeLessThan(onTheMac(250))
       writer.uninstall()
     } finally {
       db.close()

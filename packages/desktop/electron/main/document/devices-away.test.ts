@@ -46,20 +46,23 @@ function written(a: Device): string {
 }
 
 describe("another device's log a sync service keeps online only (#1392)", () => {
-  it("another device's log iCloud keeps online only is asked for, and taken once back", async () => {
-    await withDevices(async (a, b) => {
-      const log = written(a)
-      evict(log)
-      exchange([a, b])
-      await aTurn()
-      expect(content(b, PERSON), 'the write, before its log is back').not.toBe(WRITTEN)
-      expect(askCloudForFile).toHaveBeenCalledWith(log)
-      expect(b.doc.inStep(), 'a log kept online only still waits').toBe(false)
-      download(log)
-      exchange([a, b])
-      expect(content(b, PERSON)).toBe(WRITTEN)
+  // iCloud is asked for the log; Nextcloud can't be asked, and its log is taken once the client brings it back (#1942).
+  for (const service of ['iCloud', 'Nextcloud'] as const) {
+    it(`another device's log ${service} keeps online only is ${service === 'iCloud' ? 'asked for' : 'asked of no one'}, and taken once back`, async () => {
+      await withDevices(async (a, b) => {
+        const log = written(a)
+        evict(log, service)
+        exchange([a, b])
+        await aTurn()
+        expect(content(b, PERSON), 'the write, before its log is back').not.toBe(WRITTEN)
+        expect(vi.mocked(askCloudForFile).mock.calls.flat().includes(log)).toBe(service === 'iCloud')
+        expect(b.doc.inStep(), 'a log kept online only still waits').toBe(false)
+        download(log)
+        exchange([a, b])
+        expect(content(b, PERSON)).toBe(WRITTEN)
+      })
     })
-  })
+  }
 
   it('a log heard and then evicted is left alone', async () => {
     await withDevices(async (a, b) => {

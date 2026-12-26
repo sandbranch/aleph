@@ -5,10 +5,10 @@
 // computer's earlier text goes beside it as a copy.
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { HOME_BLOCK_ID, present } from '@aleph/shared'
+import { HOME_BLOCK_ID } from '@aleph/shared'
 import { createBlock, updateBlock } from '../services/block-edits.js'
 import { positionAfterLast } from '../services/positions.js'
-import { runTakeImport } from './take-import.js'
+import { importAsJob } from '../../../test-support/take-job.js'
 import { exchange, same, settled, withDevices, type Device } from '../../../test-support/devices.js'
 
 /** The peers the two computers write as: on one edit each, the larger's wins Loro's merge. */
@@ -29,10 +29,7 @@ function typeAt(d: Device, id: string, text: string, minute: number): void {
 
 /** b's import of what waits, as the jobs process runs it, and its landing begun. */
 function beginTake(b: Device): void {
-  const ask = b.doc.takeImportAsk()
-  expect(
-    runTakeImport({ kind: 'take', dir: present(b.dir), folder: b.doc.folder.folder, deviceId: ask.deviceId, waiting: ask.waiting }, () => {}).imported,
-  ).toBe(true)
+  expect(importAsJob(b)).toBe(true)
   expect(b.doc.beginTakeApply()).toBe(true)
 }
 

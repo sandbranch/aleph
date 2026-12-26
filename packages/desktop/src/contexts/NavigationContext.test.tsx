@@ -393,6 +393,59 @@ describe('a reload that deleted a node', () => {
   })
 })
 
+describe('a delete for good from outside the page (backlog #2049)', () => {
+  const flush = () => act(async () => {
+    await Promise.resolve()
+    await Promise.resolve()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  function mountWithTrash(held: string[]) {
+    let fire: (named: ReadonlySet<string> | null) => void = () => {}
+    vi.spyOn(localDataService, 'onTrashChange').mockImplementation(callback => {
+      fire = callback
+      return () => {}
+    })
+    const existing = vi.spyOn(localDataService, 'existingBlocks').mockImplementation(ids => Promise.resolve(ids.filter(id => held.includes(id))))
+    return { ...mount(), fire: (named: string[] | null) => { fire(named === null ? null : new Set(named)) }, existing }
+  }
+
+  it('moves the page on screen and the way back up their paths', async () => {
+    const { nav, fire } = mountWithTrash([HOME_BLOCK_ID, 'people'])
+    act(() => { nav().navigateToBlock('ana', [HOME_BLOCK_ID, 'people'], 0, 'hoist') })
+    act(() => { nav().navigateToBlock('people', [HOME_BLOCK_ID], 0, 'hoist') })
+    act(() => { nav().navigateToBlock('ana', [HOME_BLOCK_ID, 'people'], 0, 'hoist') })
+    act(() => { fire(['ana']) })
+    await flush()
+    expect(nav().view).toMatchObject({ type: 'block', blockId: 'people', hoistStack: [HOME_BLOCK_ID] })
+    act(() => { nav().navigateBack() })
+    act(() => { nav().navigateBack() })
+    expect(nav().view).toMatchObject({ type: 'block', blockId: 'people' })
+  })
+
+  it('asks the index nothing when the change set names no node on a path', async () => {
+    const { nav, fire, existing } = mountWithTrash([])
+    act(() => { nav().navigateToBlock('ana', [HOME_BLOCK_ID, 'people'], 0, 'hoist') })
+    act(() => { fire(['a row elsewhere']) })
+    await flush()
+    expect(existing).not.toHaveBeenCalled()
+    expect(nav().view).toMatchObject({ blockId: 'ana' })
+  })
+
+  it('stays on a page that is only in the trash, whose block the index still holds', async () => {
+    const { nav, fire, existing } = mountWithTrash([HOME_BLOCK_ID, 'people', 'ana'])
+    act(() => { nav().navigateToBlock('ana', [HOME_BLOCK_ID, 'people'], 0, 'hoist') })
+    const shown = nav().view
+    act(() => { fire(['ana']) })
+    await flush()
+    expect(existing).toHaveBeenCalledTimes(1)
+    expect(nav().view).toBe(shown)
+  })
+})
+
 describe('the tabs kept across launches (backlog #141)', () => {
   const WS = '/workspaces/kept'
   const flush = () => act(async () => {

@@ -96,13 +96,22 @@ export function useRevealGate(opening: boolean, waiting = false): { ready: boole
   return { ready, gate: gate ?? parent }
 }
 
-/** Holds the opening body around this component while `loading`. */
-export function useHoldReveal(loading: boolean): void {
+/**
+ * Holds the opening body around this component, or the view switch, while
+ * `loading`, and for `atMost` ms at most where a read may run long.
+ */
+export function useHoldReveal(loading: boolean, atMost?: number): void {
   const gate = useContext(RevealGateContext)
   useLayoutEffect(() => {
     if (!loading || gate === null) return
-    return gate.hold()
-  }, [loading, gate])
+    const release = gate.hold()
+    if (atMost === undefined) return release
+    const timer = window.setTimeout(release, atMost)
+    return () => {
+      window.clearTimeout(timer)
+      release()
+    }
+  }, [loading, gate, atMost])
 }
 
 /** The longest a view switch waits for the view it opens. */

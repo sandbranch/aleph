@@ -29,8 +29,16 @@
 //   it a third; the merge left it in two places and out of the Library.
 // - A row stands somewhere (O7): one device took a row away for good, as an
 //   undo takes a paste's rows, while the other made a row under it, and the
-//   merge left the new row in no list, which the files can't write. It goes
-//   in the Library, as a row that outlived its last place does (#1875).
+//   merge left the new row in no list, which the files can't write. The take
+//   puts it in the Trash before this (`stranded.ts`, the user's answer of
+//   2026-12-24, #1956); one it has no word of goes in the Library, as a row
+//   that outlived its last place does (#1875).
+// - A link names a node (O7): one device took a row away for good while the
+//   other linked it, and the merge left the link naming a block gone. A load
+//   of the files makes it again, a node named by the link's label, filed in
+//   the Library, as Delete for good makes it (`compactUnwritten`), and the
+//   computer that writes the files makes it so as it takes the merge
+//   (`stubLinksToGone`, #1939), named by the link a load reads first (#1971).
 // - A language and lines belong to a code block (C3), as a kind change
 //   keeps them: a row made code in python, on lines, on one device as the
 //   other made it a formula kept the formula with the language and the
@@ -50,6 +58,7 @@ import { TEMPLATE_KIND } from '@aleph/org'
 import { TAGS_BLOCK_ID } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import { ensureTagContainers } from '../org-sync/load.js'
+import { stubLinksToGone } from '../org-sync/links-to-gone.js'
 import { syncTagTemplate } from '../services/tag-blocks.js'
 import type { Ctx } from '../services/context.js'
 import { settleNotCode } from '../services/code-blocks.js'
@@ -57,7 +66,7 @@ import { relabelSince } from '../services/labels.js'
 import { blocksAtOrBelow, lineageOf } from '../services/tag-lineage.js'
 import { joinTag } from '../services/tag-join.js'
 import { reconcileTaskFieldsAtLoad } from '../services/tag-tasks.js'
-import { fileUnplacedRows, reconcileLibraryFilingOf, reconcileSubtree } from '../services/library-filing.js'
+import { fileUnplacedRows, reconcileBelow, reconcileLibraryFilingOf } from '../services/library-filing.js'
 import { cascadeTrashTemplateCopies } from '../services/trash.js'
 import { settleTrashHeld } from '../services/trash-held.js'
 
@@ -131,15 +140,18 @@ export function* settleMergeSteps(ctx: Ctx, now: number, touched: MergeTouched):
     extended: [],
     trashed: [],
   }
+  // The blocks it wrote that the index no longer holds: those it dropped.
+  const gone: string[] = []
   for (const key of Object.keys(kept) as Array<keyof typeof kept>) {
     for (const part of inParts([...new Set(touched[key])], READ_IDS)) {
       for (const id of part) if (exists.get(id) !== undefined) kept[key].push(id)
+      else if (key === 'blocks') gone.push(id)
       yield
     }
   }
   const { blocks, made, tagged, filled, placed, extended, trashed } = kept
   const bound = [...new Set(touched.bound)]
-  if (blocks.length + made.length + tagged.length + filled.length + placed.length + extended.length + trashed.length + bound.length === 0) return
+  if (gone.length + blocks.length + made.length + tagged.length + filled.length + placed.length + extended.length + trashed.length + bound.length === 0) return
 
   // A language and lines on a code block alone, first: the Templates below
   // copy a row with its text. The labels that follow a row's name follow the
@@ -274,10 +286,16 @@ export function* settleMergeSteps(ctx: Ctx, now: number, touched: MergeTouched):
     yield
   }
 
+  // A text linking a block the take dropped, or one it wrote linking a block
+  // gone: the block made again as a load makes it.
+  const stubs: string[] = []
+  yield* inSteps(gone, (part) => stubs.push(...stubLinksToGone(db, now, part, 'linked')))
+  yield* inSteps(blocks, (part) => stubs.push(...stubLinksToGone(db, now, part, 'linking')))
+
   // The Library's filing, over the rows whose tags or places the take
   // changed, and what stands under a row in or out of the trash; first a row
   // the take left standing nowhere.
-  const filing = [...new Set([...blocks, ...made, ...placed])]
+  const filing = [...new Set([...blocks, ...made, ...placed, ...stubs])]
   yield* inSteps(filing, (part) => {
     fileUnplacedRows(db, part)
   })
@@ -285,8 +303,18 @@ export function* settleMergeSteps(ctx: Ctx, now: number, touched: MergeTouched):
     reconcileLibraryFilingOf(ctx, part)
     yield
   }
-  for (const part of inParts(trashed, STEP_IDS / 4)) {
-    for (const id of part) reconcileSubtree(ctx, id)
+  // What stands under a row the take put in the trash, took out or moved
+  // (#2001): walked once from the rows none of the others holds, so a
+  // pasted tree is walked from its top alone.
+  const moved = new Set([...placed, ...trashed])
+  const tops: string[] = []
+  const parentsOf = statement(db, 'SELECT parent_id FROM placements WHERE block_id = ?', { pluck: true })
+  for (const part of inParts([...moved], READ_IDS)) {
+    for (const id of part) if (!(parentsOf.all(id) as Array<string | null>).some((p) => p !== null && moved.has(p))) tops.push(id)
+    yield
+  }
+  for (const part of inParts(tops, STEP_IDS / 4)) {
+    reconcileBelow(ctx, part)
     yield
   }
 }

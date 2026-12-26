@@ -93,7 +93,7 @@ export function usePropertyDefinitions() {
     bump()
   }, [refresh, bump])
 
-  return { definitions: definitions ?? NONE, create, update, setValuesMode, setSetBy, remove, refresh, setTagSetting }
+  return { definitions: definitions ?? NONE, loaded: definitions !== null, create, update, setValuesMode, setSetBy, remove, refresh, setTagSetting }
 }
 
 /** The patch that puts back what `patch` names, read off the definition as it stands. */

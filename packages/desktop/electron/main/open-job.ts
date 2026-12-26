@@ -13,6 +13,7 @@ import type { OpeningProgress } from '@aleph/shared'
 import { deviceIdentity } from './document/device.js'
 import { WorkspaceDocument, documentSeeded } from './document/document.js'
 import { DocumentFolder } from './document/folder.js'
+import type { Dropped } from './document/triggers.js'
 import { WriterRole, type RoleHooks } from './document/role.js'
 import { WorkspaceHistory, historyBundleDir } from './history/workspace-history.js'
 import { holdWorkspaceFiles, openWorkspaceIndex, writeWorkspaceFiles, type LaunchPath } from './open-workspace.js'
@@ -57,6 +58,8 @@ export interface OpenedByJob {
    * finds nothing left.
    */
   documentDone: boolean
+  /** What the rebuild built the index without, of what the old one left out of the files (#2016): the session names it for the record. */
+  dropped?: Dropped
 }
 
 /**
@@ -82,6 +85,7 @@ const NO_ROLE: RoleHooks = {
   lineage: () => null,
   baseLineage: () => null,
   base: () => null,
+  rejoined: () => ({}),
 }
 
 /**
@@ -176,9 +180,9 @@ export function runOpenJob(job: OpenJob, progress: (p: OpeningProgress) => void)
     // files as found.
     const last = new LastWritten(lastWrittenDir(job.dir))
     history?.catchUp(new Map([...readOrgFileRecords(opened.db)].map(([path, r]) => [path, r.blob])), path => last.fileOf(path))
-    const { path, ms, leftOut, heldBack } = opened
+    const { path, ms, leftOut, heldBack, dropped } = opened
     opened.db.close()
-    return { path, ms, leftOut, heldBack: heldBack === true, documentDone }
+    return { path, ms, leftOut, heldBack: heldBack === true, documentDone, ...(dropped === undefined ? {} : { dropped }) }
   } finally {
     history?.close()
   }

@@ -165,7 +165,7 @@ export async function appGpuLayout(g: Graph, size: string): Promise<void> {
   if (seconds > 0) {
     const layout = new GpuLayout(gl, layer, scene)
     // `--noread`: no read-backs while it runs, to see what they cost.
-    if (q.get('noread')) (layout as unknown as { lastRead: number }).lastRead = Infinity
+    if (q.get('noread')) Reflect.set(layout, 'read', () => undefined)
     let reads = 0
     layout.onPlaces = () => { reads++ }
     // The jobs each frame ran: a slow frame is named with the six frames of

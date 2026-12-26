@@ -5,6 +5,7 @@ import { useShownText } from '../hooks/useShownText.js'
 import { Icon } from './Icon.js'
 import { Button } from './buttons/Button.js'
 import { TabStrip } from './TabBar.js'
+import { childDropPage, type DropPage } from '../lib/drop-page.js'
 
 // A node laid out as tabs (docs/plans/page-layouts.md): its children as a
 // strip, each by its text, ending in + Add tab, and the chosen child's row
@@ -30,11 +31,18 @@ interface NodeTabsProps {
 interface NodeTab {
   id: string
   title: string
+  /** Where rows dragged onto the tab go. */
+  drop: DropPage | null
 }
 
 /** A tab's name: its node's text, "Untitled" for none. */
 function tabTitle(tab: NodeTab): string {
   return tab.title
+}
+
+/** A drop on a tab goes into its node, at its end (docs/plans/drag-to-a-tab.md). */
+function useTabDropPage(tab: NodeTab): DropPage | null {
+  return tab.drop
 }
 
 /** The node a tab shows: its own. */
@@ -47,6 +55,7 @@ export function NodeTabs({ nodeId, tabs, chosenId, onChoose, onAdd, children }: 
   const strip: NodeTab[] = tabs.map((t) => ({
     id: t.block.id,
     title: shown(t.block.id, contentToPlainText(t.block.content), t.block.content).trim() || 'Untitled',
+    drop: childDropPage(nodeId, t.block.id, t.block.kind),
   }))
   return (
     <div className="node-tabs" data-tabs-of={nodeId}>
@@ -54,6 +63,7 @@ export function NodeTabs({ nodeId, tabs, chosenId, onChoose, onAdd, children }: 
         tabs={strip}
         activeId={chosenId}
         useTitle={tabTitle}
+        useDropPage={useTabDropPage}
         nodeOf={tabNode}
         onSwitch={onChoose}
         onClose={null}

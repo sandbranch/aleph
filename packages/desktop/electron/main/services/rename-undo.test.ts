@@ -11,7 +11,7 @@ import { addTag, renameTag } from './tag-edits.js'
 import { updateBlock } from './block-edits.js'
 import type { Ctx } from './context.js'
 import { restoreLabels, settleLabels, takeRelabelReceipt, writtenLabel } from './labels.js'
-import { applyOutlineEdit } from './outline-edit.js'
+import { applyOutlineEdit, previewOutlineEdit } from './outline-edit.js'
 import { setBlockKind } from './search.js'
 import { withIndex } from '../../../test-support/with-index.js'
 
@@ -251,6 +251,93 @@ describe('a text edit made at the key and the labels that follow the name', () =
       expect(before).toEqual(state('Rate', 'Rate base', 'Rate base'))
       expect([after, undone, redone]).toEqual([before, before, before])
       expect(text(ctx, NODE)).toBe('Rate')
+    })
+  })
+})
+
+// A rename typed and then an edit at the key (Enter's split) before the
+// typing ended (backlog #1854): the edit takes the labels from the name before
+// the typing, and its undo puts them back there with the typing still on, so
+// they follow the name once it ends, as they would have with no edit.
+describe('an edit made at the key while a rename is still typed', () => {
+  const PRICE = 'ru000000-0000-4000-a000-000000000031'
+  const SEEN = 'ru000000-0000-4000-a000-000000000032'
+  const RATED = 'ru000000-0000-4000-a000-000000000033'
+  const PRICED = SOURCE.replace(
+    '** Properties\n',
+    `*** Price\n${drawer(PRICE)}*** See [[id:${PRICE}][Price]]\n${drawer(SEEN)}*** Own [[id:${PRICE}][Rate card]]\n${drawer(RATED)}** Properties\n`,
+  )
+  const labels = (ctx: Ctx) => [SEEN, RATED].map((id) => /\]\[(.*)\]\]/.exec(text(ctx, id))?.[1])
+  const type = (ctx: Ctx, content: string) => updateBlock(ctx, PRICE, content, null, { labels: 'later' })
+  const op = (content: string, before: string, keepLabels = false): TextOp => ({ kind: 'text', blockId: PRICE, content, before, at: Date.now(), ...(keepLabels ? { keepLabels: true as const } : {}) })
+  const split = (ctx: Ctx, head: string, whole: string) => textOpLabels(applyOutlineEdit(ctx, { ops: [op(head, whole)] }).receipts[0])
+  const unsplit = (ctx: Ctx, head: string, whole: string, receipts: ReturnType<typeof split>) => {
+    applyOutlineEdit(ctx, { ops: [op(whole, head, true)] })
+    for (const receipt of [...receipts].reverse()) restoreLabels(ctx, receipt)
+  }
+
+  it('its undo leaves the labels to follow the name at the typing’s end, and its redo moves them again', () => {
+    withIndex(PRICED, (ctx) => {
+      type(ctx, 'Rate card')
+      const receipts = split(ctx, 'Rate', 'Rate card')
+      expect(labels(ctx)).toEqual(['Rate', 'Rate card'])
+      unsplit(ctx, 'Rate', 'Rate card', receipts)
+      const again = split(ctx, 'Rate', 'Rate card')
+      expect(labels(ctx)).toEqual(['Rate', 'Rate card'])
+      unsplit(ctx, 'Rate', 'Rate card', again)
+      const settled = settleLabels(ctx, PRICE)
+      expect(labels(ctx)).toEqual(['Rate card', 'Rate card'])
+      // The typing undone after it puts back what its end changed, and leaves the label of your own.
+      updateBlock(ctx, PRICE, 'Price', null, { labels: 'keep' })
+      restoreLabels(ctx, present(settled))
+      expect(labels(ctx)).toEqual(['Price', 'Rate card'])
+    })
+  })
+
+  it('split back to the name before the typing, which moves no label: its undo leaves them to follow all the same', () => {
+    withIndex(PRICED, (ctx) => {
+      type(ctx, 'Price list')
+      const receipts = split(ctx, 'Price', 'Price list')
+      expect(labels(ctx)).toEqual(['Price', 'Rate card'])
+      unsplit(ctx, 'Price', 'Price list', receipts)
+      settleLabels(ctx, PRICE)
+      expect(labels(ctx)).toEqual(['Price list', 'Rate card'])
+    })
+  })
+
+  it('the typing undone too leaves every label as it was before it', () => {
+    withIndex(PRICED, (ctx) => {
+      type(ctx, 'Rate card')
+      unsplit(ctx, 'Rate', 'Rate card', split(ctx, 'Rate', 'Rate card'))
+      applyOutlineEdit(ctx, { ops: [op('Price', 'Rate card')] })
+      expect(labels(ctx)).toEqual(['Price', 'Rate card'])
+      expect(settleLabels(ctx, PRICE)).toBeNull()
+    })
+  })
+
+  it('a change of kind meanwhile: its undo leaves the labels to follow too', () => {
+    withIndex(PRICED, (ctx) => {
+      type(ctx, 'Rate =1+2')
+      setBlockKind(ctx, PRICE, FORMULA_KIND)
+      expect(labels(ctx)).toEqual(['Rate', 'Rate card'])
+      const receipt = present(takeRelabelReceipt(ctx.db, PRICE))
+      setBlockKind(ctx, PRICE, null, { labels: 'keep' })
+      restoreLabels(ctx, receipt)
+      settleLabels(ctx, PRICE)
+      expect(labels(ctx)).toEqual(['Rate =1+2', 'Rate card'])
+    })
+  })
+
+  it('an edit read ahead, or refused, leaves the labels waiting for the typing’s end', () => {
+    withIndex(PRICED, (ctx) => {
+      type(ctx, 'Rate card')
+      const home = '00000000-0000-0000-0000-000000000002'
+      expect(previewOutlineEdit(ctx, { ops: [op('Rate', 'Rate card')] }, [home])).not.toBeNull()
+      expect(labels(ctx)).toEqual(['Price', 'Rate card'])
+      expect(() => applyOutlineEdit(ctx, { ops: [op('Rate', 'Rate card'), { ...op('x', 'y'), blockId: 'no-such-row' }] })).toThrow(/no-such-row/)
+      expect(labels(ctx)).toEqual(['Price', 'Rate card'])
+      settleLabels(ctx, PRICE)
+      expect(labels(ctx)).toEqual(['Rate card', 'Rate card'])
     })
   })
 })

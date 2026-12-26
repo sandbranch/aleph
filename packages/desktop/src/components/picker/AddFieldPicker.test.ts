@@ -1,4 +1,4 @@
-// Add field…'s list (docs/plans/ad-hoc-keys.md): the properties by name, those
+// Add property…'s list (docs/plans/ad-hoc-keys.md): the properties by name, those
 // starting with what was typed first, less the node's own, then Create for a
 // name no property has.
 

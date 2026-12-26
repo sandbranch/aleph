@@ -33,6 +33,8 @@ export function snapshotView(id: string, view: BlockView | null, fields: { has(i
   if (view.hideDone) shown.hideDone = true
   if (view.showFields !== null) shown.show = view.showFields.filter(listed)
   if (view.showPath) shown.paths = true
+  // Tabs and Cards draw no number, and keep the setting for a return (docs/plans/numbered-rows.md).
+  if (view.numbered === true && view.layout !== 'tabs' && view.layout !== 'cards') shown.numbered = true
   if (Object.keys(shown).length > 0) out.view = shown
   return out
 }

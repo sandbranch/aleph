@@ -12,11 +12,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { blobId, type OrgFileRecord } from './org-file-state.js'
 import {
   LastWritten,
+  askAway,
   changedFiles,
   fetchKeptOnline,
+  holdsHome,
   listOrgFiles,
   landOrgFiles,
   listWholeFolder,
+  placeholderAt,
+  placeholderPaths,
   readOrgTexts,
   recordOf,
   stageTextsSync,
@@ -25,7 +29,7 @@ import {
   type FileMark,
 } from './workspace-folder.js'
 import { readEverything, refuseList, refuseReads, refuseStat } from '../../test-support/unreadable-files.js'
-import { evict } from '../../test-support/icloud-placeholders.js'
+import { download, evict, placeholderOf } from '../../test-support/icloud-placeholders.js'
 import { downloadReads, forgetDataless, isMadeDataless, makeDataless } from '../../test-support/dataless-files.js'
 import { askCloudForFile, downloadByReading, isOnlineOnly } from './platform.js'
 import { present } from '@aleph/shared'
@@ -413,6 +417,82 @@ describe('a file iCloud keeps online only (#1363)', () => {
       thrown = err
     }
     expect(thrown).toMatchObject({ code: 'CLOUD_ONLY' })
+  })
+})
+
+describe('a file Nextcloud or ownCloud keeps online only (#1942)', () => {
+  const MONTH = 'library/2026-10.org'
+  const services = [
+    ['Nextcloud', 'NEXTCLOUD_ONLY'],
+    ['ownCloud', 'OWNCLOUD_ONLY'],
+  ] as const
+  /** home.org and a Library month, written. */
+  function folder(): void {
+    mkdirSync(join(dir, 'library'))
+    writeFileSync(join(dir, 'home.org'), '* Home\n')
+    writeFileSync(join(dir, MONTH), '* A page of October\n')
+  }
+
+  it.each(services)('a month under a %s placeholder is listed unread with its service’s code', (service, code) => {
+    folder()
+    evict(join(dir, MONTH), service)
+    const listing = listOrgFiles(dir)
+    expect(listing.unread).toEqual(new Map([[MONTH, code]]))
+    expect(listing.files.has(MONTH)).toBe(false)
+    expect(listing.files.has('home.org')).toBe(true)
+  })
+
+  it('a placeholder stands for its file only while the file is absent', () => {
+    folder()
+    for (const service of ['iCloud', 'Nextcloud', 'ownCloud'] as const) writeFileSync(placeholderOf(join(dir, MONTH), service), ' ')
+    const listing = listOrgFiles(dir)
+    expect(listing.files.has(MONTH)).toBe(true)
+    expect(listing.unread).toEqual(new Map())
+  })
+
+  it('a folder whose home.org is under a Nextcloud placeholder still holds home', () => {
+    folder()
+    evict(join(dir, 'home.org'), 'Nextcloud')
+    expect(holdsHome(dir)).toBe(true)
+    rmSync(placeholderOf(join(dir, 'home.org'), 'Nextcloud'))
+    expect(holdsHome(dir)).toBe(false)
+  })
+
+  it('`placeholderAt` finds each service’s placeholder of a file and of a file in `library/`, and nothing for a file that is there', () => {
+    folder()
+    expect(placeholderAt(join(dir, 'home.org'))).toBeNull()
+    expect(placeholderAt(join(dir, MONTH))).toBeNull()
+    for (const [service, code] of [['iCloud', 'CLOUD_ONLY'], ...services] as const) {
+      for (const file of [join(dir, 'home.org'), join(dir, MONTH)]) {
+        evict(file, service)
+        expect(placeholderAt(file)).toBe(code)
+        expect(placeholderPaths(file)).toContain(placeholderOf(file, service))
+        download(file)
+        expect(placeholderAt(file)).toBeNull()
+      }
+    }
+  })
+
+  it('only iCloud is asked: `fetchKeptOnline` and `askAway` leave a Nextcloud file alone and log that it can’t be asked', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const [cloud, next, own] = ['/w/a.org', '/w/b.org', '/w/c.org']
+    fetchKeptOnline(
+      new Map([
+        [cloud, 'CLOUD_ONLY'],
+        [next, 'NEXTCLOUD_ONLY'],
+        [own, 'OWNCLOUD_ONLY'],
+      ]),
+    )
+    expect(askCloudForFile).toHaveBeenCalledExactlyOnceWith(cloud)
+    expect(downloadByReading).not.toHaveBeenCalled()
+    vi.mocked(askCloudForFile).mockReset()
+    askAway(join(dir, 'next.org'), 'NEXTCLOUD_ONLY')
+    await Promise.resolve()
+    expect(askCloudForFile).not.toHaveBeenCalled()
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      `[workspace] ${join(dir, 'next.org')} is kept online only (NEXTCLOUD_ONLY): Aleph can’t ask Nextcloud for it, and writes nothing over it until it is back`,
+    ])
+    warn.mockRestore()
   })
 })
 

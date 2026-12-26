@@ -63,6 +63,11 @@ export function isReservedWord(upper: string): boolean {
   return FORMULA_SIGNATURE_OF.has(upper) || FORMULA_WORDS.has(upper as FormulaWord) || upper === 'TRUE' || upper === 'FALSE'
 }
 
+/** Whether LET may bind `name`. */
+export function isLetName(name: string): boolean {
+  return LET_NAME.test(name) && !isReservedWord(name.toUpperCase())
+}
+
 /** Where the formula starts in a row's text: its name and the offset after its `=`; null when the text holds none. */
 export function splitFormula(text: string): { readonly name: string | null; readonly bodyFrom: number } | null {
   const spans = linkSpans(text)
@@ -247,7 +252,7 @@ class Parser {
     const token = this.peek()
     if (token.t !== 'ident' || this.tokens[this.pos + 1]?.t !== 'sep') return null
     const upper = token.name.toUpperCase()
-    const free = LET_NAME.test(token.name) && !isReservedWord(upper) && !taken.some((name) => name.toUpperCase() === upper)
+    const free = isLetName(token.name) && !taken.some((name) => name.toUpperCase() === upper)
     if (!free) throw new FormulaSyntaxError(token.from)
     this.pos += 2
     return token.name

@@ -21,6 +21,11 @@
 // puts the caret in the row being left's editor mounted again
 // (`useFocusKeeper`). Typing there is held as it is in the first editor, so
 // letters typed from then on still reach the new row.
+//
+// A second Enter in that wait is held in its place among the letters, and
+// pressed in the new row after them; what follows it goes to the row that
+// Enter makes. Taken by the row being left, it made a third row and took the
+// caret there, and the text held for the first was lost (backlog #1991).
 
 import { getCursorOffsetWithin, setCursorAt } from './editor-dom.js'
 import { typesCharacter } from './keys.js'
@@ -30,6 +35,34 @@ export interface EnterHold {
   landIn(blockId: string): void
   /** No new row after all (refused, or a write failed): the text goes back into this row. */
   release(): void
+}
+
+/** An Enter held among the typed letters, which never hold a line break. */
+const ENTER = '\n'
+
+/** The hold open now, and how it takes text held by the one before it. */
+let taking: ((text: string) => void) | null = null
+
+/** Types held text where the caret is, in `into`, and presses the Enters held in it. */
+function replay(text: string, into: HTMLElement): void {
+  const at = text.indexOf(ENTER)
+  const line = at === -1 ? text : text.slice(0, at)
+  // `insertText` goes through the editor's own input path, so the text
+  // autosaves and undoes like any typing. A character at a time, as typed:
+  // `=` makes a formula only as an input of its own (backlog #1753).
+  for (const char of line) document.execCommand('insertText', false, char)
+  if (at === -1) return
+  into.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', bubbles: true, cancelable: true }))
+  const rest = text.slice(at + 1)
+  if (rest === '') return
+  // The Enter opened a hold of its own, unless it made no row (refused).
+  if (taking !== null) taking(rest)
+  else replay(rest, into)
+}
+
+/** Enter alone, which makes a row; with a modifier it does something else. */
+function isPlainEnter(e: KeyboardEvent): boolean {
+  return e.key === 'Enter' && !e.isComposing && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey
 }
 
 /** Past this, the hold gives up and puts the text back, so a row can't stay locked. */
@@ -77,6 +110,10 @@ export function holdEnterTyping(el: HTMLElement): EnterHold {
   let typed = ''
   let target: string | null = null
   let done = false
+  const take = (text: string) => {
+    typed += text
+  }
+  taking = take
 
   // On the document, ahead of the editor's own listeners: the input may come
   // from the editor mounted in `el`'s place, where the keeper put the caret.
@@ -87,8 +124,15 @@ export function holdEnterTyping(el: HTMLElement): EnterHold {
   }
 
   // Ahead of the keeper's own listener on the window, which skips a key
-  // already taken. Space too: on the page it would scroll.
-  const holdOnPage = (e: KeyboardEvent) => {
+  // already taken. Space too: on the page it would scroll. An Enter is held
+  // in the row being left as well, ahead of the row's own handler.
+  const holdKey = (e: KeyboardEvent) => {
+    if (isPlainEnter(e) && (focusOnPage() || inRowBeingLeft(el, e.target))) {
+      e.preventDefault()
+      e.stopPropagation()
+      typed += ENTER
+      return
+    }
     if (!focusOnPage() || !typesCharacter(e)) return
     e.preventDefault()
     e.stopPropagation()
@@ -117,14 +161,11 @@ export function holdEnterTyping(el: HTMLElement): EnterHold {
     if (done) return
     done = true
     document.removeEventListener('beforeinput', hold, true)
-    window.removeEventListener('keydown', holdOnPage, true)
+    window.removeEventListener('keydown', holdKey, true)
     document.removeEventListener('focusin', onFocusIn)
     window.clearTimeout(timer)
-    // `insertText` goes through the editor's own input path, so the text
-    // autosaves and undoes like any typing.
-    if (typed !== '' && into !== null && document.activeElement === into) {
-      document.execCommand('insertText', false, typed)
-    }
+    if (taking === take) taking = null
+    if (typed !== '' && into !== null && document.activeElement === into) replay(typed, into)
   }
 
   const isTarget = (node: EventTarget | Element | null): node is HTMLElement =>
@@ -140,7 +181,7 @@ export function holdEnterTyping(el: HTMLElement): EnterHold {
   }
 
   document.addEventListener('beforeinput', hold, true)
-  window.addEventListener('keydown', holdOnPage, true)
+  window.addEventListener('keydown', holdKey, true)
   document.addEventListener('focusin', onFocusIn)
   const timer = window.setTimeout(() => {
     finish(backInto())

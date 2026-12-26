@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { ASKED_LINK, formulaLinkTip } from '../lib/formula-link-tip.js'
 
 // How long the pointer rests on something before its tooltip shows, and how
 // soon after one closes the next one shows at once (moving along a toolbar,
@@ -42,6 +43,31 @@ function repeatsOwnText(el: HTMLElement, title: string): boolean {
 }
 
 /**
+ * Says what the elements under the pointer say (`chain`, innermost first)
+ * through `draw`: a titled element's title at once; a link to a node once its
+ * tip is answered, unless the pointer has moved on (`stale`), and the titled
+ * element around it where the link has none.
+ */
+function sayTip(chain: readonly HTMLElement[], stale: () => boolean, draw: (anchor: HTMLElement, text: string) => void): void {
+  const sayTitle = () => {
+    const anchor = chain.find((el) => el.dataset.tip !== undefined)
+    const text = anchor?.dataset.tip
+    if (!anchor || !text || text.trim() === '' || !anchor.isConnected) return
+    if (!repeatsOwnText(anchor, text)) draw(anchor, text)
+  }
+  const link = chain[0]
+  if (!link?.matches(ASKED_LINK) || link.dataset.tip !== undefined) {
+    sayTitle()
+    return
+  }
+  void formulaLinkTip(link).then((text) => {
+    if (stale() || !link.isConnected) return
+    if (text === null) sayTitle()
+    else draw(link, text)
+  })
+}
+
+/**
  * Every `title` in the app, drawn in the app's own tooltip (design-system
  * D26), mounted once.
  *
@@ -53,6 +79,10 @@ function repeatsOwnText(el: HTMLElement, title: string): boolean {
  * one. No call site changes: a component keeps writing `title=`. A title
  * that repeats text the element shows in full (a breadcrumb crumb that fits)
  * is not shown.
+ *
+ * A link to a node carries no title, and its tip is asked for when it would
+ * show (`formulaLinkTip`): a formula's value. A link to any other node has
+ * none, and the titled element around it says its own, as before.
  */
 export function TooltipLayer() {
   const [tip, setTip] = useState<Tip | null>(null)
@@ -64,6 +94,8 @@ export function TooltipLayer() {
     let timer: number | undefined
     let warmUntil = 0
     let showing = false
+    // One more at each close: an answer that arrives after it shows nothing.
+    let closed = 0
 
     const suppress = (el: HTMLElement) => {
       const title = el.getAttribute('title')
@@ -78,24 +110,25 @@ export function TooltipLayer() {
     }
     const close = () => {
       window.clearTimeout(timer)
+      closed++
       if (showing) warmUntil = performance.now() + WARM_MS
       showing = false
       setTip(null)
     }
-    const show = () => {
-      const anchor = chain[0]
-      const text = anchor?.dataset.tip
-      if (!anchor || !text || text.trim() === '' || !anchor.isConnected) return
-      if (repeatsOwnText(anchor, text)) return
+    const draw = (anchor: HTMLElement, text: string) => {
       showing = true
       setTip({ text, anchor: anchor.getBoundingClientRect() })
+    }
+    const show = () => {
+      const asked = closed
+      sayTip(chain, () => asked !== closed, draw)
     }
 
     const onOver = (e: PointerEvent) => {
       if (e.buttons !== 0) return
       const next: HTMLElement[] = []
       for (let el = e.target instanceof Element ? e.target : null; el; el = el.parentElement) {
-        if (el instanceof HTMLElement && (el.hasAttribute('title') || el.dataset.tip !== undefined)) next.push(el)
+        if (el instanceof HTMLElement && (el.hasAttribute('title') || el.dataset.tip !== undefined || el.matches(ASKED_LINK))) next.push(el)
       }
       const sameAnchor = next[0] !== undefined && next[0] === chain[0]
       for (const el of chain) if (!next.includes(el)) restore(el)

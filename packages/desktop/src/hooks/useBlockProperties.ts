@@ -73,8 +73,12 @@ export function useBlockProperties(blockId: string, enabled = true) {
     return p === null ? null : { blockId, properties: p }
   })
   const current = read?.blockId === blockId ? read.properties : null
+  // Asked for another block, it takes the primed read as its own, in the
+  // render that asks: the primed copy goes when another reader's read answers
+  // first (backlog #2077, as `useBlock`).
   const early = current === null ? primedFor(blockId, version) : null
-  // With the fields given by hand that wait for a value (Add field…).
+  if (enabled && early !== null) setRead({ blockId, properties: early })
+  // With the fields given by hand that wait for a value (Add property…).
   const added = useAddedFields(blockId)
   const properties = withAddedFields(current ?? early ?? NONE, added)
 
@@ -137,25 +141,20 @@ export function useBlockProperties(blockId: string, enabled = true) {
     return newVal
   }, [addressOf, setProperties])
 
+  // One undo step, the value as the main process held it, whatever this read
+  // holds of it: one set a moment ago may not be here yet (backlog #2000).
   const removeValue = useCallback(async (valueId: string, propertyId: string) => {
-    // Capture pre-state so undo can restore the value with its original
-    // text and ref. We have it in the hook's `properties` snapshot.
-    const prop = properties.find(p => p.id === propertyId)
-    const v = prop?.values.find(val => val.id === valueId)
-    if (v) {
-      await recordRemovePropertyValue(valueId, addressOf(propertyId), v.value, v.refBlockId ?? null)
-    } else {
-      await localDataService.removePropertyValue(valueId)
-    }
+    const removed = await recordRemovePropertyValue(valueId)
     setProperties(prev => prev.map(p =>
       p.id === propertyId
         ? { ...p, values: p.values.filter(v => v.id !== valueId) }
         : p
     ))
     // A field a tag maps the box onto, left empty, unticks it (T9): its
-    // change set lands the row's box.
-    bridgeBump()
-  }, [properties, blockId, addressOf, setProperties])
+    // change set lands the row's box. A value gone already changed nothing,
+    // so the fields are read again.
+    bridgeBump(removed ? undefined : [`properties:${blockId}`])
+  }, [blockId, setProperties])
 
   const reorderValues = useCallback(async (propertyId: string, valueIds: string[]) => {
     const prop = properties.find(p => p.id === propertyId)

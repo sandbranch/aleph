@@ -1,8 +1,12 @@
+import { renderHook } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
 import { QUICK_CAPTURE_ACTION, QUICK_CAPTURE_KEYS } from '@aleph/shared'
+import { ACTION_CATALOG } from './action-catalog.js'
+import { readActions, useProvideActions } from './action-registry.js'
 import { bindKeys, currentOverrides, effectiveKeys, eventMatches, globalHolder, keysOf, resetKeymap } from './keymap.js'
+import { setFeature } from './features.js'
 import { IS_MAC } from './keys.js'
-import { workspaceSettings } from './workspace-settings.js'
+import { changeWorkspaceSettings, workspaceSettings } from './workspace-settings.js'
 
 const MOD = IS_MAC ? { metaKey: true } : { ctrlKey: true }
 const press = (init: KeyboardEventInit) => new KeyboardEvent('keydown', init)
@@ -58,6 +62,64 @@ describe('recording keys (K2)', () => {
     expect(effectiveKeys('text.bold')).toBe('Mod+B')
     resetKeymap()
     expect(effectiveKeys('text.italic')).toBe('Mod+I')
+  })
+})
+
+describe('one action to a key (backlog #1735)', () => {
+  /** What the palette lists, with every action of the catalog on offer. */
+  const listed = () => {
+    const { unmount } = renderHook(() => {
+      useProvideActions('test', () => ACTION_CATALOG.map((a) => ({ ...a, run: () => {} })))
+    })
+    const keys = new Map(readActions().map((a) => [a.id, a.keys]))
+    unmount()
+    return keys
+  }
+
+  it('lists no key by an action whose default the person gave another', () => {
+    // As a workspace holds it whose Add tag had Cmd+T before New tab did.
+    void changeWorkspaceSettings({ shortcuts: { 'row.add-tag': 'Mod+T' } })
+    expect(listed().get('row.add-tag')).toBe('Mod+T')
+    expect(listed().get('app.new-tab')).toBeUndefined()
+    // The rebinding gone, New tab has its default again, and nothing was stored for it.
+    expect(workspaceSettings().shortcuts).toEqual({ 'row.add-tag': 'Mod+T' })
+    bindKeys('row.add-tag', undefined)
+    expect(listed().get('app.new-tab')).toBe('Mod+T')
+  })
+
+  it('leaves the keys to the first of two actions the settings give them to', () => {
+    void changeWorkspaceSettings({ shortcuts: { 'row.add-tag': 'Mod+J', 'row.duplicate': 'Mod+J' } })
+    expect(effectiveKeys('row.add-tag')).toBe('Mod+J')
+    expect(effectiveKeys('row.duplicate')).toBeUndefined()
+  })
+
+  it('takes a default given back from the action that has it since', () => {
+    bindKeys('text.italic', 'Mod+B')
+    expect(bindKeys('text.bold', undefined)).toBe('text.italic')
+    expect(effectiveKeys('text.bold')).toBe('Mod+B')
+    expect(effectiveKeys('text.italic')).toBeUndefined()
+  })
+
+  it('takes nothing for an action this version has no name for', () => {
+    void changeWorkspaceSettings({ shortcuts: { 'row.from-later': 'Mod+B' } })
+    expect(effectiveKeys('text.bold')).toBe('Mod+B')
+  })
+
+  it('lists no key a global action holds but by that action', () => {
+    bindKeys(QUICK_CAPTURE_ACTION, 'Mod+B')
+    expect(listed().get('text.bold')).toBeUndefined()
+    expect(listed().get(QUICK_CAPTURE_ACTION)).toBe('Mod+B')
+  })
+
+  it('reads a section’s key by its place among those shown', async () => {
+    await setFeature('map', false)
+    try {
+      expect(effectiveKeys('go.library')).toBe('Mod+4')
+      expect(bindKeys('row.duplicate', 'Mod+4')).toBe('go.library')
+      expect(effectiveKeys('go.tags')).toBe('Mod+5')
+    } finally {
+      await setFeature('map', true)
+    }
   })
 })
 

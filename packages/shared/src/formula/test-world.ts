@@ -34,7 +34,7 @@ import type {
 import { approxAdd } from './numbers.js'
 import { evaluateText, oneValue } from './evaluate.js'
 import { BUILT_IN_FIELDS, sourceOf, valuesKeyOf } from './sources.js'
-import { date, EMPTY, ERRORS, num, text } from './values.js'
+import { compareHeld, date, dayNumber, EMPTY, ERRORS, heldOperand, holds, num, text, type HeldItem } from './values.js'
 
 export interface TestNode {
   readonly value?: FormulaValue | number | string
@@ -82,7 +82,7 @@ export interface WorldCounts {
   rows: number
 }
 
-/** Items as a column: its numbers at once when every item is a number, text or empty. */
+/** Items as a column: its numbers at once when every item is a number, text or empty, and a comparison with one value read at once by the rule the keeper's columns follow (`compareHeld`). */
 function columnOf(items: readonly FormulaValue[]): FormulaColumn {
   return {
     length: items.length,
@@ -107,7 +107,26 @@ function columnOf(items: readonly FormulaValue[]): FormulaColumn {
       }
       return count === 0 ? { count, sum, min: 0, max: 0, texts } : { count, sum, min, max, texts }
     },
+    compare(op, value) {
+      const to = heldOperand(value)
+      if (to === null) return null
+      const out = new Uint8Array(items.length)
+      for (let i = 0; i < items.length; i++) {
+        const v = items[i] ?? EMPTY
+        const held = heldOf(v)
+        const c = held === null ? null : compareHeld(held, v.kind === 'date' ? dayNumber(v) : v.kind === 'number' ? v.value : 0, to)
+        if (c === null) return null
+        out[i] = holds(op, c) ? 1 : 0
+      }
+      return out
+    },
   }
+}
+
+/** What a column holds of an item, as the keeper's columns hold it by its kind; null for one read on its own. */
+function heldOf(v: FormulaValue): HeldItem | null {
+  if (v.kind === 'date') return Number.isFinite(dayNumber(v)) ? 'date' : null
+  return v.kind === 'number' || v.kind === 'empty' || v.kind === 'text' ? v.kind : null
 }
 
 type TestValue = FormulaValue | number | string

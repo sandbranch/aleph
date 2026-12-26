@@ -7,10 +7,22 @@
 // and the text rows counted by their kind, so SUM, AVERAGE, COUNT, COUNTA,
 // MIN and MAX make no value a row and read no text. A row that is a date, a
 // truth, a link or an error, a formula row whose result is one, or a row
-// still stale sends the evaluator a row at a time, through `at`.
+// still stale sends the evaluator a row at a time, through `at`. A
+// comparison of the rows with one value (`list > 5`) is read from the same
+// arrays by their kinds (`compare`, backlog #1713), as one loop.
 
-import { approxAdd, type FormulaColumn, type FormulaNumbers, type FormulaValue } from '@aleph/shared'
-import { CELL_EMPTY, CELL_FORMULA, CELL_NUMBER, CELL_TEXT } from './formula-cells.js'
+import {
+  approxAdd,
+  compareHeld,
+  comparisonHolds,
+  heldOperand,
+  type ComparisonOp,
+  type FormulaColumn,
+  type FormulaNumbers,
+  type FormulaValue,
+  type HeldItem,
+} from '@aleph/shared'
+import { CELL_DATE, CELL_DATE_TIME, CELL_EMPTY, CELL_FORMULA, CELL_NUMBER, CELL_TEXT } from './formula-cells.js'
 import { numbersOf, type FieldColumn, type KeptList } from './formula-columns.js'
 
 /** How a view's rows are read for the evaluator. */
@@ -58,6 +70,23 @@ function holdsFormulaRows(list: KeptList, upTo: number): boolean {
   return false
 }
 
+/** A column's byte as a comparison reads it with no row made (`compareHeld`); null for a row read on its own: a truth, a link, another value, a formula's, a stale row. */
+function heldOf(kind: number | undefined): HeldItem | null {
+  switch (kind) {
+    case CELL_NUMBER:
+      return 'number'
+    case CELL_EMPTY:
+      return 'empty'
+    case CELL_TEXT:
+      return 'text'
+    case CELL_DATE:
+    case CELL_DATE_TIME:
+      return 'date'
+    default:
+      return null
+  }
+}
+
 /** A kept list's rows `0` to `upTo` (ABOVE reads up to the formula's place) as the evaluator reads them one at a time, the formula's own left out. */
 abstract class ListView {
   readonly length: number
@@ -80,6 +109,31 @@ abstract class ListView {
     const i = this.rows === null ? j : (this.rows[j] ?? 0)
     const formula = this.list.kinds[i] === CELL_FORMULA ? this.list.formulaAt.get(i) : undefined
     return formula === undefined || this.reader.byId === undefined ? this.reader.row(i) : this.reader.byId(formula)
+  }
+
+  /** The kinds and numbers its rows are compared by, row for row with the list. */
+  protected abstract held(): { readonly kinds: Uint8Array; readonly nums: Float64Array }
+
+  /**
+   * Whether each row compares so with `value`, 1 or 0, read from the kinds
+   * and numbers held (backlog #1713); null against text, an empty value or an
+   * error, or at a row the kinds can't answer for, a formula row of the list
+   * among them: the evaluator then reads every row on its own.
+   */
+  compare(op: ComparisonOp, value: FormulaValue): Uint8Array | null {
+    const to = heldOperand(value)
+    if (to === null) return null
+    const { kinds, nums } = this.held()
+    const listKinds = this.list.kinds
+    const out = new Uint8Array(this.length)
+    for (let j = 0; j < this.length; j++) {
+      const i = this.rows === null ? j : (this.rows[j] ?? 0)
+      const item = listKinds[i] === CELL_FORMULA ? null : heldOf(kinds[i])
+      const c = item === null ? null : compareHeld(item, nums[i] ?? 0, to)
+      if (c === null) return null
+      out[j] = comparisonHolds(op, c) ? 1 : 0
+    }
+    return out
   }
 }
 
@@ -110,6 +164,10 @@ function addResult(acc: Adding, v: FormulaValue): boolean {
 
 /** A kept list's own rows. */
 export class RowsView extends ListView implements FormulaColumn {
+  protected held(): KeptList {
+    return this.list
+  }
+
   /** The numbers by the rows' kinds: a formula row by its result, which is read; null when a row or a result is anything but a number, text or empty. */
   numbers(): FormulaNumbers | null {
     const { kinds, nums } = this.list
@@ -141,5 +199,9 @@ export class ColumnView extends ListView implements FormulaColumn {
   numbers(): FormulaNumbers | null {
     if (this.formulaRows) return null
     return this.column.numbersUpTo(this.upTo)
+  }
+
+  protected held(): FieldColumn {
+    return this.column
   }
 }

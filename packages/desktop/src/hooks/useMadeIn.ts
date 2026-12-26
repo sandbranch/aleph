@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react'
-import { useTopicVersion } from '../contexts/DataVersion.js'
+import { useTopicVersions } from '../contexts/DataVersion.js'
 import { getMadeIn } from '../lib/ipc.js'
 
 /**
  * The places a node was made in (docs/plans/where-made.md), finest first,
- * read again when the node changes; none for a node that recorded none.
+ * read again when the node or the Trash changes; none for a node that recorded none.
  */
 export function useMadeIn(blockId: string): Array<{ id: string; name: string }> {
-  const version = useTopicVersion(`block:${blockId}`)
+  // The trash too: a place removed is passed over (`placeChain`), and comes back with an undo.
+  const version = useTopicVersions([`block:${blockId}`, 'trash'])
   const [places, setPlaces] = useState<Array<{ id: string; name: string }>>([])
   useEffect(() => {
     let live = true

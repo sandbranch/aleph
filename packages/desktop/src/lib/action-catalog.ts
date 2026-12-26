@@ -80,6 +80,7 @@ export const ACTION_CATALOG: readonly CatalogAction[] = [
   { id: 'go.properties', name: 'Properties', group: 'Go to', keys: 'Mod+7' },
   { id: 'go.trash', name: 'Trash', group: 'Go to', keys: 'Mod+8' },
   { id: 'go.random', name: 'Random node', group: 'Go to', keys: 'Mod+Shift+L' },
+  { id: 'go.review', name: 'Weekly review', group: 'Go to' },
   { id: 'go.back', name: 'Back', group: 'Go to', keys: 'Mod+[' },
   { id: 'go.forward', name: 'Forward', group: 'Go to', keys: 'Mod+]' },
   { id: 'go.search', name: 'Search', group: 'Go to', keys: 'Mod+F' },

@@ -7,7 +7,7 @@ import { localDataService } from '../services/local-data-service.js'
 import { historyStore } from '../services/history/index.js'
 
 /**
- * A tag's `+ Add field` and `+ Add template content`, at the end of each
+ * A tag's `+ Add property` and `+ Add template content`, at the end of each
  * list (docs/plans/tag-page-config-only.md): an empty row at the end of the
  * container, and the container itself the first time, so a tag's Template
  * is in the org file only once you ask for it. One undo step. `openKey` is

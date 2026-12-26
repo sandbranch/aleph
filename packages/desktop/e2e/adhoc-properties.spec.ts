@@ -67,13 +67,13 @@ test.describe('an ad-hoc key in a block’s properties', () => {
     }
   })
 
-  test('Add to #task fields makes it a property and binds it, in one step', async () => {
+  test('Add to #task properties makes it a property and binds it, in one step', async () => {
     const ws = await launchWith(WITH_MOOD)
     const { page } = ws
     try {
       await openProperties(page)
       await page.locator('.property-table-key-adhoc', { hasText: 'Mood' }).click({ button: 'right' })
-      await menuItem(page, 'Add to task fields').click()
+      await menuItem(page, 'Add to task properties').click()
       await expect.poll(() => bindingNames(ws)).toEqual(['status', 'Mood'])
     } finally {
       await ws.close()
@@ -82,7 +82,7 @@ test.describe('an ad-hoc key in a block’s properties', () => {
 })
 
 test.describe('a property on a tagged block', () => {
-  test('offers Add to #tag fields for a tag that does not bind it', async () => {
+  test('offers Add to #tag properties for a tag that does not bind it', async () => {
     // `notes` is a definition `task` does not bind. Give the block a value
     // for it through the fixture, then add it to the tag from the pane.
     const ws = await launchWith(
@@ -93,14 +93,14 @@ test.describe('a property on a tagged block', () => {
       await openProperties(page)
       const key = page.locator('.property-table-key').filter({ hasText: 'notes' }).first()
       await key.locator('.outline-item-row').first().click({ button: 'right' })
-      await expect(menuItem(page, 'Add to task fields')).toBeVisible()
-      await menuItem(page, 'Add to task fields').click()
+      await expect(menuItem(page, 'Add to task properties')).toBeVisible()
+      await menuItem(page, 'Add to task properties').click()
       await expect.poll(() => bindingNames(ws)).toEqual(['status', 'notes'])
 
       // Bound now, so the entry is gone.
       await key.locator('.outline-item-row').first().click({ button: 'right' })
       await expect(page.locator('.block-context-menu')).toBeVisible()
-      await expect(menuItem(page, 'Add to task fields')).toHaveCount(0)
+      await expect(menuItem(page, 'Add to task properties')).toHaveCount(0)
     } finally {
       await ws.close()
     }
@@ -138,10 +138,10 @@ test.describe('an ad-hoc key in the Fields picker', () => {
       await gotoSection(page, 'Tags')
       await rowWithText(page, 'task').locator('.outline-item-bullet').first().dblclick()
       await page.waitForTimeout(700)
-      // `+ Add field` ends Fields, which holds `status` and opens to show it.
+      // `+ Add property` ends Fields, which holds `status` and opens to show it.
       const fields = page.locator('.outline-item-row', { has: page.locator('.block-editor-input', { hasText: /^Fields$/ }) }).first()
-      if (await page.locator('.outline-item-add-row', { hasText: 'Add field' }).count() === 0) await fields.locator('.outline-item-bullet').click()
-      await page.locator('.outline-item-add-row', { hasText: 'Add field' }).click()
+      if (await page.locator('.outline-item-add-row', { hasText: 'Add property' }).count() === 0) await fields.locator('.outline-item-bullet').click()
+      await page.locator('.outline-item-add-row', { hasText: 'Add property' }).click()
       await page.waitForTimeout(700)
       const entry = page.locator('.field-candidate', { hasText: 'Create property from “Mood”' })
       await expect(entry).toContainText('on 1 task node')

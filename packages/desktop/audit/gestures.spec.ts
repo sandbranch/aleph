@@ -594,6 +594,7 @@ test('the gestures', async () => {
       const { invoice, sum, price, qty, note, total } = made
       for (const propertyId of [price, qty, note, total]) await call('remove_tag_property', { tag: t.tag.name, propertyId })
       await call('trash_blocks', { blockIds: [invoice, sum] })
+      await call('delete_for_good', { ids: [invoice, sum] })
       for (const id of [price, qty, note, total]) await call('delete_property_definition', { id })
       await s.quiet()
       console.log("FX4's properties taken off the tag, its rows in the trash")
@@ -696,7 +697,10 @@ test('the gestures', async () => {
     })
     if (sentences !== null) {
       await s.page.keyboard.press('Escape')
+      // Out of the trash too, with the 400 rows under it: a trash left large makes the
+      // next launch's first save render it whole, a later step's cost (backlog #1973).
       await call('trash_blocks', { blockIds: [sentences.page] })
+      await call('delete_for_good', { ids: [sentences.page] })
       await s.quiet()
       console.log(`FX5's sentences ${s.text().includes('Audit line 1 ') ? 'still in the files' : 'in the trash'}`)
     }

@@ -97,7 +97,7 @@ export function AdhocKeyCell({
               onMouseDown={(e) => { e.preventDefault() }}
               onClick={() => { setMenu(null); void recordAddToTagFields(tag, { adhocKey: keyName }) }}
             >
-              <span className="block-context-menu-label">Add to <TagName tag={tag} /> fields</span>
+              <span className="block-context-menu-label">Add to <TagName tag={tag} /> properties</span>
             </button>
           ))}
         </ContextMenu>

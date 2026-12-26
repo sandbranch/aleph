@@ -1,27 +1,23 @@
-version: '3.9'
+# The instance server (packages/api/SELF-HOSTING.md). Copy .env.example to .env, set the
+# variables, then run `docker compose up -d --build`. TLS comes from a proxy in front.
 
 services:
-  api:
+  instance:
+    image: aleph-instance
     build:
-      context: ./packages/api
-      dockerfile: Dockerfile
-    ports:
-      - '${PORT:-3001}:3001'
+      context: .
+      dockerfile: packages/api/Dockerfile
+    env_file: .env
+    # These three describe the inside of the container, so they win over .env.
     environment:
-      - PORT=3001
-    depends_on:
-      - postgres
-
-  postgres:
-    image: postgres:16-alpine
+      HOST: 0.0.0.0
+      PORT: '3001'
+      ALEPH_DATA_DIR: /data
     ports:
-      - '127.0.0.1:5432:5432'
-    environment:
-      POSTGRES_DB: aleph
-      POSTGRES_USER: aleph
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env (see .env.example)}
+      - '127.0.0.1:3001:3001'
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - instance_data:/data
+    restart: unless-stopped
 
 volumes:
-  postgres_data:
+  instance_data:

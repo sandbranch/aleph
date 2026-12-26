@@ -11,7 +11,8 @@
 // `services/days-kept.ts`), and a long list's rows for a formula (FX2,
 // `services/formula-kept.ts`), a tag's carriers and a property across a long
 // list's rows (FX4), and a long list read from the graph (FX6,
-// `services/formula-graph-lists.ts`).
+// `services/formula-graph-lists.ts`), and the Graph's lines whole
+// (`services/graph-lines.ts`).
 
 // The app's clock, set before any module below reads the time (./clock-start.ts).
 import './clock-start.js'
@@ -25,6 +26,7 @@ import { readCalendarYears } from './services/calendar-blocks.js'
 import { readListColumns } from './services/formula-world.js'
 import { readFieldRows } from './services/formula-field-columns.js'
 import { readGraphColumns } from './services/formula-graph-lists.js'
+import { readLinesWhole } from './services/graph-lines.js'
 import { readTagColumns } from './services/formula-tag-lists.js'
 import { unlinkedColumns } from './services/unlinked-kept.js'
 import type { UnlinkedRule } from './services/unlinked-mentions.js'
@@ -69,6 +71,9 @@ port.on('message', (message: SearchRunsRequest) => {
       break
     case 'formula-field':
       answer(message.id, () => ({ formulaField: readFieldRows(db, message.req) }))
+      break
+    case 'graph-lines':
+      answer(message.id, () => ({ graphLines: readLinesWhole(db, message.filter) }))
       break
     case 'reopen':
       db.close()

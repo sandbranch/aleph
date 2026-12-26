@@ -189,6 +189,12 @@ export interface Budget {
    * reason leaves it timed.
    */
   waits?: Partial<Record<Timed, string>>
+  /**
+   * Scopes held to a time of their own on the main process, ms: what the
+   * scope's code ran over the gesture, its waits left out (`syncMs`, backlog
+   * #173). Held where the file names it, a gesture that `waits` included.
+   */
+  holds?: Record<string, number>
 }
 
 export interface Budgets {
@@ -259,6 +265,24 @@ function apart(count: Count, small: number, grown: number): { apart: boolean; gr
 
 const ms = (n: number | null) => (n === null ? '–' : `${Math.round(n)} ms`)
 
+/** The scopes `holds` names, each held at both sizes to its ceiling. */
+function checkHolds(gesture: string, holds: Record<string, number>, at: Record<Size, MeasuredRun | undefined>, { failures, notes }: Checked): void {
+  for (const [scope, ceiling] of Object.entries(holds)) {
+    let ran = false
+    for (const size of SIZES) {
+      const tally = at[size]?.main.scopes[scope]
+      if (tally === undefined) continue
+      ran = true
+      if (tally.syncMs === undefined) {
+        failures.push({ rule: 'time', gesture, message: `the ${size} run read no synchronous time of ${scope}: run the budgets again` })
+      } else if (tally.syncMs > ceiling) {
+        failures.push({ rule: 'time', gesture, message: `${scope} held the main process ${ms(tally.syncMs)} at the ${size} size, past ${ceiling} ms` })
+      }
+    }
+    if (!ran) notes.push(`${gesture}: no run ran ${scope}; its entry under holds can go`)
+  }
+}
+
 /** The two runs held to the budgets (decisions 7 to 13). */
 export function check(budgets: Budgets, small: RunOf, grown: RunOf): Checked {
   const failures: Failure[] = []
@@ -324,6 +348,8 @@ export function check(budgets: Budgets, small: RunOf, grown: RunOf): Checked {
     }
     for (const key of Object.keys(reads)) if (!readsRun.has(key)) notes.push(`${g}: no run read whole by "${key}"; its entry under reads can go`)
 
+    checkHolds(g, b.holds ?? {}, at, { failures, notes })
+
     // The answer and the hold, each timed unless `waits` gives it a reason.
     for (const time of TIMED) {
       const waits = (b.waits?.[time]?.trim() ?? '') !== ''
@@ -362,8 +388,8 @@ export function check(budgets: Budgets, small: RunOf, grown: RunOf): Checked {
 /**
  * The file `--set` writes from two runs (decision 12): every ceiling as
  * measured, a count apart between the sizes under `grown`, an empty reason
- * for one that grows, and every reason, read and wait a person wrote kept,
- * with the memory ceiling.
+ * for one that grows, and every reason, read, wait and hold a person wrote
+ * kept, with the memory ceiling.
  */
 export function budgetsFrom(small: RunOf, grown: RunOf, before?: Budgets): Budgets {
   const gestures: Record<string, Budget> = {}
@@ -386,6 +412,7 @@ export function budgetsFrom(small: RunOf, grown: RunOf, before?: Budgets): Budge
     if (Object.keys(grows).length > 0) b.grows = grows
     if (old?.reads !== undefined) b.reads = old.reads
     if (old?.waits !== undefined) b.waits = old.waits
+    if (old?.holds !== undefined) b.holds = old.holds
     gestures[g] = b
   }
   return {

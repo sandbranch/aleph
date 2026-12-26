@@ -130,7 +130,7 @@ export function useRowStructure(props: OutlineItemProps, fromShape: ReturnType<t
         // A new property's first question is its type: open its settings once.
         if (done?.defWasCreated && replaced) ensureExpanded(`propdef:${replaced.createdPlacementId}`)
         bump()
-        // The caret rests on + Add field, which takes typing: a letter starts
+        // The caret rests on + Add property, which takes typing: a letter starts
         // the next field, Enter an empty one; no empty row is left behind
         // (your answer of 2026-11-13; a pick opened an empty row below).
         if (done !== null) ctx.requestFocus(addFieldKey(parentBlockId))
@@ -306,7 +306,7 @@ export function useRowStructure(props: OutlineItemProps, fromShape: ReturnType<t
   // The fields its list's read brought (EA6), or read here, for a row built
   // elsewhere: its open table reads its own.
   const { properties } = useBlockProperties(item.block.id, item.facts === undefined)
-  // A field given by hand (Add field…) shows before its first value, on a row with none.
+  // A field given by hand (Add property…) shows before its first value, on a row with none.
   const addedFields = useAddedFields(item.block.id)
   const read = item.facts?.fields ?? (properties.some((p) => p.values.length > 0) ? 'held' : properties.some((p) => p.source === 'tag') ? 'shown' : 'none')
   const fields = read === 'none' && addedFields.length > 0 ? 'shown' : read

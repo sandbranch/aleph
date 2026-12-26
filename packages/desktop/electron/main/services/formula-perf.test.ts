@@ -62,6 +62,7 @@ import type { Database } from 'better-sqlite3'
 import { FORMULA_KIND, inlineCellKey, type FormulaSlotShape } from '@aleph/shared'
 import { HOME, PROJECT, SOURCE, storedFormula } from '../../../test-support/writer-workspace.js'
 import { counted, countedAsync } from '../../../test-support/counted.js'
+import { dataHeap } from '../../../test-support/data-heap.js'
 import { letGo } from '../../../test-support/let-go.js'
 import { ChangeSets } from '../change-sets.js'
 import { openDatabase } from '../db/index.js'
@@ -114,13 +115,6 @@ function grow(parent: string, prefix: string, n: number, content: string = NUMBE
 
 const rowId = (prefix: string, i: number) => `${prefix}000000-0000-4000-a000-${String(i).padStart(12, '0')}`
 
-/** The heap and the buffers outside it, collected first. */
-async function memory(): Promise<number> {
-  await letGo()
-  const { heapUsed, arrayBuffers } = process.memoryUsage()
-  return heapUsed + arrayBuffers
-}
-
 interface Measured {
   quiet: { runs: number; ms: number }
   short: { runs: number; ms: number }
@@ -145,7 +139,7 @@ async function measure(blocks: number): Promise<Measured> {
   }
   const changes = new ChangeSets(db)
   changes.install()
-  const before = await memory()
+  const before = await dataHeap(1)
   // The long list read whole on a thread: read here before the open, so the main side's work is the keeper's alone.
   let read: ListColumns | null = null
   const keeper = new FormulaKeeper({
@@ -165,7 +159,7 @@ async function measure(blocks: number): Promise<Measured> {
   })
   await keeper.settled()
   delay.disable()
-  const heap = (await memory()) - before
+  const heap = (await dataHeap(1)) - before
   const take = (write: () => void) => {
     write()
     const body = changes.drain() ?? { blocks: [], places: [], lists: [] }
@@ -340,12 +334,12 @@ async function pick(blocks: number): Promise<Picked> {
   await keeper.settled()
   const first = links[0] ?? ''
   const sizes = JSON.stringify(keeper.sizes())
-  const heap = await memory()
+  const heap = await dataHeap(1)
   for (let n = 0; n < 1_000; n++) {
     await keeper.preview(kept, self, n % 2 === 0 ? `SUM([[id:${groceries}][Groceries]])` : `[[id:${before}][Step]]*2`)
     if (n % 100 === 99) await letGo()
   }
-  const heapKb = ((await memory()) - heap) / 1024
+  const heapKb = ((await dataHeap(1)) - heap) / 1024
   return {
     anyWord: timed(() => formulaCandidates(kept, self, 'order', ANY)),
     numberWord: timed(() => formulaCandidates(kept, self, 'order', NUMBER)),
@@ -502,7 +496,7 @@ async function sentenced(blocks: number): Promise<Sentenced> {
   })()
   // Collected twice at each end: one collection leaves garbage of the reads just made (`formula-perf-fields.test.ts`).
   await letGo()
-  const before = await memory()
+  const before = await dataHeap(1)
   // Each batch read for the first time, the fastest of ten taken.
   const firsts: Array<{ runs: number; ms: number }> = []
   for (let n = 0; n < CELLS / BATCH; n++) {
@@ -514,7 +508,7 @@ async function sentenced(blocks: number): Promise<Sentenced> {
     })
   }
   await letGo()
-  const heap = (await memory()) - before
+  const heap = (await dataHeap(1)) - before
   const again = bestOf([0, 1, 2, 3, 4].map(() => facts(batch(3))))
   const take = (write: () => void) => {
     write()

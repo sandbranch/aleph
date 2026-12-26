@@ -4,14 +4,15 @@
 // commit names them in its message. The scan's cost is the files' size
 // (182 ms at 56,000 blocks for the version after a rename's catch-up), so a
 // large version's runs in the jobs process, which reads both texts from the
-// repo itself; a small one's runs where the commit does. The job reads the
-// texts in calls of git of 64 MB at most, a larger one alone, as bytes,
+// repo itself; a small one's runs where the commit does. A commit that holds
+// its process (the open's job, a quit, a switch) runs the large scan in place
+// (macedotavares/aleph-backlog#1322). The large scan reads the texts in calls of git of 64 MB at most, a larger one alone, as bytes,
 // each text made on its own (EA15b part 12, E87): 16 files a call, read as
 // one text, passed git's 512 MB at a million blocks, where one Library
 // month holds 116 million characters.
 
 import { LIBRARY_BLOCK_ID, LIBRARY_DIR, changedSections, scanFile } from '@aleph/org'
-import { createGit } from './git.js'
+import { createGit, maxOutput } from './git.js'
 import { present } from '@aleph/shared'
 
 /** A file a version changed: its blob before and after, null where the version has none. */
@@ -37,8 +38,35 @@ export interface Scanned {
   pages: string[]
 }
 
-/** The bytes of texts a job reads in one call of git, at most: a larger text is read alone. */
+/** The bytes of texts a large scan reads in one call of git, at most: a larger text is read alone. */
 const SCAN_CALL_BYTES = 64 * 1024 * 1024
+
+/** A version whose changed files' new texts pass this many characters has them scanned as a large one. */
+const SCAN_JOB_CHARS = 1024 * 1024
+
+/** A large version's scan, asked of whoever runs the commit's plan: answered as `Scanned[]` in JSON. */
+export interface ScanCall {
+  scan: ScanFile[]
+}
+
+/** What a scan asks as the commit's plan runs: the texts before, of git, or the whole of a large one. */
+type ScanStep = ScanCall | { args: string[]; input: string }
+
+/**
+ * A version's changed files scanned, as a part of the commit's plan. `texts`
+ * holds the new texts the commit wrote, by path. A file with none counts as
+ * large, since its size isn't known here: one removed, whose old text may be
+ * a whole month, and one the jobs process stored, which was large enough to
+ * be read there. The large scan reads the sizes itself.
+ */
+export function* scanVersion(files: ScanFile[], texts: ReadonlyMap<string, string>): Generator<ScanStep, Scanned[], string> {
+  const chars = files.reduce((n, { path }) => n + (texts.get(path)?.length ?? SCAN_JOB_CHARS), 0)
+  if (chars >= SCAN_JOB_CHARS) return JSON.parse(yield { scan: files }) as Scanned[]
+  const ids = files.flatMap(f => (f.before === null ? [] : [f.before]))
+  const read = ids.length === 0 ? new Map<string, string>() : parseBatch(yield { args: ['cat-file', '--batch'], input: `${ids.join('\n')}\n` })
+  for (const { path, after } of files) if (after !== null) read.set(after, present(texts.get(path)))
+  return scanChanged(files, read)
+}
 
 /** `cat-file --batch`'s answer as each blob's text, by its id: each header names its size in bytes. */
 export function parseBatch(out: string | Buffer): Map<string, string> {
@@ -59,7 +87,7 @@ export function parseBatch(out: string | Buffer): Map<string, string> {
 }
 
 /** Each of `files` scanned, its texts read from `texts` by blob. */
-export function scanChanged(files: readonly ScanFile[], texts: ReadonlyMap<string, string>): Scanned[] {
+function scanChanged(files: readonly ScanFile[], texts: ReadonlyMap<string, string>): Scanned[] {
   return files.map(file => {
     const parent = file.path.startsWith(`${LIBRARY_DIR}/`) ? LIBRARY_BLOCK_ID : ''
     const a = scanFile(file.before === null ? '' : (texts.get(file.before) ?? ''), parent)
@@ -80,11 +108,12 @@ function parseSizes(out: string): Map<string, number> {
 }
 
 /**
- * The job: the texts' sizes read first, then the files scanned a group at a
+ * The large scan, in the jobs process or in place: the texts' sizes read first, then the files scanned a group at a
  * time, their texts read in calls of `callBytes` at most, a larger text
- * alone, so the job holds one group's texts at a time.
+ * alone, so it holds one group's texts at a time. No call asks for more than
+ * half of what git may answer.
  */
-export function runVersionScan(job: ScanJob, callBytes = SCAN_CALL_BYTES): Scanned[] {
+export function runVersionScan(job: ScanJob, callBytes = Math.min(SCAN_CALL_BYTES, maxOutput() / 2)): Scanned[] {
   const git = createGit(job.gitPath, job.repo)
   const blobsOf = (f: ScanFile) => [f.before, f.after].filter((id): id is string => id !== null)
   const all = [...new Set(job.files.flatMap(blobsOf))]

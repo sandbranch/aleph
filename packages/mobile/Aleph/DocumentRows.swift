@@ -44,6 +44,9 @@ struct DocumentRowView: View {
                 ResultPathLine(crumbs: crumbs)
             }
             HStack(alignment: .top, spacing: 8) {
+                if let number = row.number, let depth = row.heading {
+                    RowNumberView(number: number, face: Self.headingFace(depth), besideCode: node.kind == "code")
+                }
                 if let task = node.task {
                     // Its state is the row's value.
                     TaskBox(done: task == "done").frame(height: line).accessibilityHidden(true)
@@ -78,7 +81,7 @@ struct DocumentRowView: View {
 
     /// What VoiceOver says for the row (`Spoken`): its text, tags, task count, the values its search shows and its note.
     private func spoken(details: String?) -> String {
-        Spoken.label(
+        (row.number.map { "\($0.text), " } ?? "") + Spoken.label(
             text: Spoken.text(of: node, isTag: graph.derived.tagOf[row.node] != nil, calendarName: graph.derived.calendar[row.node]?.name),
             tags: node.tags, count: row.drawn ? nil : graph.derived.taskCounts[row.node], details: details, note: node.note
         )

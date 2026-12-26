@@ -590,7 +590,14 @@ export function installSave(s: SessionOpen): void {
         // Another computer writes the files (EA13b): those this one's render
         // reads otherwise are held back for when it takes the role, and its
         // log takes the edit, which the writer writes into them.
-        recordAhead(s.db, changes.keys(), unwritten, clean)
+        // With what each was rendered to: the writer's file that arrives with it holds the edit (`takeNamed`, #1454),
+        // after a relaunch as well (#2007).
+        const renders = new Map<string, string | null>()
+        for (const [path, text] of changes) {
+          const blob = text === null ? null : blobs.get(path)
+          if (blob !== undefined) renders.set(path, blob)
+        }
+        recordAhead(s.db, changes.keys(), unwritten, clean, renders)
         // Their copies are what the folder holds, and no render of the index (EA15b).
         s.last.unmark(changes.keys())
         if (clean) s.cutAtSave = false

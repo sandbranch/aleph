@@ -13,7 +13,7 @@
 // `load-version.test.ts` loads a fixed set of files and fails when what they
 // build changes with the version unraised.
 
-export const LOAD_VERSION = 61
+export const LOAD_VERSION = 65
 
 /** The version as the index's record keeps it. */
 export const LOAD_STAMP = `load:${LOAD_VERSION}`

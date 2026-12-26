@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import type { Database } from 'better-sqlite3'
+import type { Database, Statement } from 'better-sqlite3'
 import { present } from '@aleph/shared'
 import { seeded } from '../../../test-support/writer-workspace.js'
 import { openDatabase } from '../db/index.js'
@@ -41,11 +41,14 @@ const id = (n: number) => `01b2f700-0000-7a00-a000-${n.toString(16).padStart(12,
 let dir: string
 let db: Database
 let ctx: Ctx
+/** Each statement compiled once for a case: the walk asks the same ones after every write, and compiling them anew took most of its time (backlog #2003). */
+let statements: Map<string, Statement>
 
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'aleph-tag-lineage-kept-'))
   db = openDatabase(dir)
   ctx = { db, requestOrgSync: () => {} }
+  statements = new Map()
   // The two views as the baseline made them, under other names.
   const view = (name: string) => present(new RegExp(`CREATE VIEW ${name} AS[\\s\\S]*?;\\n`).exec(BASELINE_SCHEMA))[0]
   db.exec(view('tag_lineage').replace('VIEW tag_lineage', 'TEMP VIEW tag_lineage_then'))
@@ -64,6 +67,11 @@ afterEach(() => {
 const LINEAGE = 'SELECT tag, ancestor, depth FROM tag_lineage ORDER BY 1, 2, 3'
 const EFFECTIVE = 'SELECT tag, property_id, required, depth FROM effective_tag_properties ORDER BY 1, 2'
 const all = (sql: string): string[] => (db.prepare(sql).raw().all() as unknown[][]).map((r) => r.join(' '))
+const stmt = (sql: string): Statement => {
+  let made = statements.get(sql)
+  if (made === undefined) statements.set(sql, (made = db.prepare(sql)))
+  return made
+}
 
 /** The snapshot's read of the tags binding a property with none above them binding it, as it stood over the views, each live tag found by a walk of the Tags' rows. */
 const BINDERS_THEN =
@@ -73,15 +81,30 @@ const BINDERS_THEN =
   'SELECT b.id FROM binds b WHERE NOT EXISTS (SELECT 1 FROM tag_lineage_then tl JOIN binds o ON o.name = tl.ancestor ' +
   'WHERE tl.tag = b.name AND tl.depth > 0) ORDER BY b.id'
 
-/** The kept tables against the views' rows, the kept ids against the walk's, and the snapshot's binders against the read it replaced; `after` names the write for a failure. */
-function holds(after: string): void {
-  for (const def of db.prepare('SELECT DISTINCT property_id FROM tag_properties').pluck().all() as string[]) {
-    expect(db.prepare(BINDERS).pluck().all({ def }), `the tags binding ${def} after ${after}`).toEqual(db.prepare(BINDERS_THEN).pluck().all({ def }))
+const IDS = 'SELECT tag_id, ancestor_id, tag, ancestor, depth FROM tag_lineage ORDER BY 1, 2'
+/** Each kept read beside the read it has to answer as. */
+const READS = [
+  ['tag_lineage', LINEAGE, LINEAGE.replace('tag_lineage', 'tag_lineage_then')],
+  ['effective_tag_properties', EFFECTIVE, EFFECTIVE.replace('effective_tag_properties', 'effective_tag_properties_then')],
+  ['the kept ids', IDS, IDS.replace('FROM tag_lineage', 'FROM tag_lineage_walk')],
+] as const
+
+/** Where the kept tables differ from the views' rows, the kept ids from the walk's, or the snapshot's binders from the read it replaced; `after` names the write. */
+function apart(after: string): string[] {
+  const out: string[] = []
+  const compare = (what: string, kept: unknown[], then: unknown[]): void => {
+    const [got, want] = [JSON.stringify(kept), JSON.stringify(then)]
+    if (got !== want) out.push(`${what} after ${after}: ${got}, where it was ${want}`)
   }
-  expect(all(LINEAGE), `tag_lineage after ${after}`).toEqual(all(LINEAGE.replace('tag_lineage', 'tag_lineage_then')))
-  expect(all(EFFECTIVE), `effective_tag_properties after ${after}`).toEqual(all(EFFECTIVE.replace('effective_tag_properties', 'effective_tag_properties_then')))
-  const ids = 'SELECT tag_id, ancestor_id, tag, ancestor, depth FROM tag_lineage ORDER BY 1, 2'
-  expect(all(ids), `the kept ids after ${after}`).toEqual(all(ids.replace('FROM tag_lineage', 'FROM tag_lineage_walk')))
+  for (const def of stmt('SELECT DISTINCT property_id FROM tag_properties').pluck().all() as string[]) {
+    compare(`the tags binding ${def}`, stmt(BINDERS).pluck().all({ def }), stmt(BINDERS_THEN).pluck().all({ def }))
+  }
+  for (const [what, kept, then] of READS) compare(what, stmt(kept).raw().all(), stmt(then).raw().all())
+  return out
+}
+
+function holds(after: string): void {
+  expect(apart(after)).toEqual([])
 }
 
 const STAMP = '[2026-11-24 Tue 10:00]'
@@ -215,78 +238,81 @@ describe('the kept lineage holds the rows the views gave', () => {
     expect(all("SELECT tag FROM tag_lineage WHERE ancestor = 'base' ORDER BY 1")).toEqual(['base', 'both', 'left', 'right'])
   })
 
-  it('after each write of a seeded walk made straight to the tables', () => {
+  // A case for each seed, so that neither carries the other's time.
+  it.each([0x1526, 0x52])('after each write of a seeded walk made straight to the tables, seed %i', (seed) => {
     const blocks = ['t0', 't1', 't2', 't3', 't4', 't5', 't6']
     const defs = ['d0', 'd1', 'd2']
     // Two tags can hold one name, and a tag can hold none.
     const names = ['alpha', 'beta', 'gamma', 'delta', 'epsilon', 'alpha', 'beta', '']
     const parents = [TAGS, TAGS, TAGS, HOME, null]
-    for (const seed of [0x1526, 0x52]) {
-      loadWorkspace(db, BARE)
-      const random = seeded(seed)
-      const pick = <T>(of: readonly T[]): T => present(of[Math.floor(random() * of.length)])
-      const run = (sql: string, ...args: unknown[]) => db.prepare(sql).run(...args)
-      for (const d of defs) {
-        run('INSERT INTO blocks (id, content, created_at, updated_at) VALUES (?, ?, 0, 0)', d, d)
-        run('INSERT INTO property_definitions (id, created_at, updated_at) VALUES (?, 0, 0)', d)
-      }
-      const place = (parent: string | null) =>
-        run("INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, 'a', 0)", `p-${String(random())}`, pick(blocks), parent)
-      const bind = (how: string, required: number) =>
-        run(`${how} INTO tag_properties (tag, property_id, position, created_at, required) VALUES (?, ?, 0, 0, ?)`, pick(names), pick(defs), required)
-      const link = (how: string) => run(`${how} INTO tag_extends (tag_id, parent_id, position) VALUES (?, ?, 0)`, pick(blocks), pick(blocks))
-      // Each write with its weight: the ones that build a lineage come more often than the ones that take it down.
-      const writes: Array<[number, () => unknown]> = [
-        [5, () => run('INSERT INTO blocks (id, content, created_at, updated_at) VALUES (?, ?, 0, 0)', pick(blocks), pick(names))],
-        [1, () => run('INSERT OR REPLACE INTO blocks (id, content, created_at, updated_at) VALUES (?, ?, 0, 0)', pick(blocks), pick(names))],
-        [1, () => run('DELETE FROM blocks WHERE id = ?', pick(blocks))],
-        [5, () => run('UPDATE blocks SET content = ? WHERE id = ?', pick(names), pick(blocks))],
-        [6, () => place(TAGS)],
-        [1, () => place(pick(parents))],
-        [1, () => run('DELETE FROM placements WHERE block_id = ? AND parent_id IS ?', pick(blocks), pick(parents))],
-        [1, () => run('UPDATE placements SET parent_id = ? WHERE block_id = ? AND parent_id IS ?', pick(parents), pick(blocks), pick(parents))],
-        [1, () => run('UPDATE placements SET block_id = ? WHERE block_id = ? AND parent_id IS ?', pick(blocks), pick(blocks), pick(parents))],
-        [2, () => run('INSERT INTO trash (block_id, trashed_at) VALUES (?, 0)', pick(blocks))],
-        [3, () => run('DELETE FROM trash WHERE block_id = ?', pick(blocks))],
-        [9, () => link('INSERT')],
-        [1, () => link('INSERT OR IGNORE')],
-        [1, () => link('INSERT OR REPLACE')],
-        [2, () => run('DELETE FROM tag_extends WHERE tag_id = ? AND parent_id = ?', pick(blocks), pick(blocks))],
-        [1, () => run('DELETE FROM tag_extends WHERE tag_id = ?', pick(blocks))],
-        [1, () => run('UPDATE tag_extends SET parent_id = ? WHERE tag_id = ? AND parent_id = ?', pick(blocks), pick(blocks), pick(blocks))],
-        [1, () => run('UPDATE tag_extends SET tag_id = ? WHERE tag_id = ? AND parent_id = ?', pick(blocks), pick(blocks), pick(blocks))],
-        [6, () => bind('INSERT', random() < 0.3 ? 1 : 0)],
-        [1, () => bind('INSERT OR REPLACE', random() < 0.5 ? 1 : 0)],
-        [2, () => run('DELETE FROM tag_properties WHERE tag = ? AND property_id = ?', pick(names), pick(defs))],
-        [2, () => run('UPDATE tag_properties SET required = 1 - required WHERE tag = ? AND property_id = ?', pick(names), pick(defs))],
-        [1, () => run('UPDATE tag_properties SET tag = ? WHERE tag = ?', pick(names), pick(names))],
-        [1, () => run('UPDATE tag_properties SET property_id = ? WHERE tag = ? AND property_id = ?', pick(defs), pick(names), pick(defs))],
-        [1, () => db.pragma(`foreign_keys = ${random() < 0.5 ? 'ON' : 'OFF'}`)],
-      ]
-      const weighed = writes.flatMap(([weight, write], at) => Array.from({ length: weight }, () => ({ at, write })))
-      let landed = 0
-      const seen = { rows: 0, deep: 0, bound: 0 }
-      for (let step = 0; step < 1500; step++) {
-        const { at, write } = pick(weighed)
-        try {
-          write()
-          landed++
-        } catch {
-          // why: a write the tables refuse (a key held already, a foreign key) changes nothing, and the walk goes on.
-        }
-        holds(`write ${String(at)} at step ${String(step)} of seed ${seed.toString(16)}`)
-        const rows = db.prepare('SELECT COUNT(*), COALESCE(MAX(depth), 0) FROM tag_lineage').raw().get() as [number, number]
-        seen.rows = Math.max(seen.rows, rows[0])
-        seen.deep = Math.max(seen.deep, rows[1])
-        seen.bound = Math.max(seen.bound, db.prepare('SELECT COUNT(*) FROM effective_tag_properties WHERE depth > 0').pluck().get() as number)
-      }
-      db.pragma('foreign_keys = ON')
-      // The walk reached lineages worth holding: tags several links deep, and properties had through a link.
-      expect(landed).toBeGreaterThan(800)
-      expect(seen.rows).toBeGreaterThan(8)
-      expect(seen.deep).toBeGreaterThan(2)
-      expect(seen.bound).toBeGreaterThan(1)
+    loadWorkspace(db, BARE)
+    const random = seeded(seed)
+    const pick = <T>(of: readonly T[]): T => present(of[Math.floor(random() * of.length)])
+    const run = (sql: string, ...args: unknown[]) => stmt(sql).run(...args)
+    for (const d of defs) {
+      run('INSERT INTO blocks (id, content, created_at, updated_at) VALUES (?, ?, 0, 0)', d, d)
+      run('INSERT INTO property_definitions (id, created_at, updated_at) VALUES (?, 0, 0)', d)
     }
+    const place = (parent: string | null) =>
+      run("INSERT INTO placements (id, block_id, parent_id, position, created_at) VALUES (?, ?, ?, 'a', 0)", `p-${String(random())}`, pick(blocks), parent)
+    const bind = (how: string, required: number) =>
+      run(`${how} INTO tag_properties (tag, property_id, position, created_at, required) VALUES (?, ?, 0, 0, ?)`, pick(names), pick(defs), required)
+    const link = (how: string) => run(`${how} INTO tag_extends (tag_id, parent_id, position) VALUES (?, ?, 0)`, pick(blocks), pick(blocks))
+    // Each write with its weight: the ones that build a lineage come more often than the ones that take it down.
+    const writes: Array<[number, () => unknown]> = [
+      [5, () => run('INSERT INTO blocks (id, content, created_at, updated_at) VALUES (?, ?, 0, 0)', pick(blocks), pick(names))],
+      [1, () => run('INSERT OR REPLACE INTO blocks (id, content, created_at, updated_at) VALUES (?, ?, 0, 0)', pick(blocks), pick(names))],
+      [1, () => run('DELETE FROM blocks WHERE id = ?', pick(blocks))],
+      [5, () => run('UPDATE blocks SET content = ? WHERE id = ?', pick(names), pick(blocks))],
+      [6, () => place(TAGS)],
+      [1, () => place(pick(parents))],
+      [1, () => run('DELETE FROM placements WHERE block_id = ? AND parent_id IS ?', pick(blocks), pick(parents))],
+      [1, () => run('UPDATE placements SET parent_id = ? WHERE block_id = ? AND parent_id IS ?', pick(parents), pick(blocks), pick(parents))],
+      [1, () => run('UPDATE placements SET block_id = ? WHERE block_id = ? AND parent_id IS ?', pick(blocks), pick(blocks), pick(parents))],
+      [2, () => run('INSERT INTO trash (block_id, trashed_at) VALUES (?, 0)', pick(blocks))],
+      [3, () => run('DELETE FROM trash WHERE block_id = ?', pick(blocks))],
+      [9, () => link('INSERT')],
+      [1, () => link('INSERT OR IGNORE')],
+      [1, () => link('INSERT OR REPLACE')],
+      [2, () => run('DELETE FROM tag_extends WHERE tag_id = ? AND parent_id = ?', pick(blocks), pick(blocks))],
+      [1, () => run('DELETE FROM tag_extends WHERE tag_id = ?', pick(blocks))],
+      [1, () => run('UPDATE tag_extends SET parent_id = ? WHERE tag_id = ? AND parent_id = ?', pick(blocks), pick(blocks), pick(blocks))],
+      [1, () => run('UPDATE tag_extends SET tag_id = ? WHERE tag_id = ? AND parent_id = ?', pick(blocks), pick(blocks), pick(blocks))],
+      [6, () => bind('INSERT', random() < 0.3 ? 1 : 0)],
+      [1, () => bind('INSERT OR REPLACE', random() < 0.5 ? 1 : 0)],
+      [2, () => run('DELETE FROM tag_properties WHERE tag = ? AND property_id = ?', pick(names), pick(defs))],
+      [2, () => run('UPDATE tag_properties SET required = 1 - required WHERE tag = ? AND property_id = ?', pick(names), pick(defs))],
+      [1, () => run('UPDATE tag_properties SET tag = ? WHERE tag = ?', pick(names), pick(names))],
+      [1, () => run('UPDATE tag_properties SET property_id = ? WHERE tag = ? AND property_id = ?', pick(defs), pick(names), pick(defs))],
+      [1, () => db.pragma(`foreign_keys = ${random() < 0.5 ? 'ON' : 'OFF'}`)],
+    ]
+    const weighed = writes.flatMap(([weight, write], at) => Array.from({ length: weight }, () => ({ at, write })))
+    let landed = 0
+    const seen = { rows: 0, deep: 0, bound: 0 }
+    const wrong: string[] = []
+    for (let step = 0; step < 1500; step++) {
+      const { at, write } = pick(weighed)
+      try {
+        write()
+        landed++
+      } catch {
+        // why: a write the tables refuse (a key held already, a foreign key) changes nothing, and the walk goes on.
+      }
+      wrong.push(...apart(`write ${String(at)} at step ${String(step)} of seed ${seed.toString(16)}`))
+      // The first write that leaves them apart is the one to read.
+      if (wrong.length > 0) break
+      const rows = stmt('SELECT COUNT(*), COALESCE(MAX(depth), 0) FROM tag_lineage').raw().get() as [number, number]
+      seen.rows = Math.max(seen.rows, rows[0])
+      seen.deep = Math.max(seen.deep, rows[1])
+      seen.bound = Math.max(seen.bound, stmt('SELECT COUNT(*) FROM effective_tag_properties WHERE depth > 0').pluck().get() as number)
+    }
+    db.pragma('foreign_keys = ON')
+    expect(wrong).toEqual([])
+    // The walk reached lineages worth holding: tags several links deep, and properties had through a link.
+    expect(landed).toBeGreaterThan(800)
+    expect(seen.rows).toBeGreaterThan(8)
+    expect(seen.deep).toBeGreaterThan(2)
+    expect(seen.bound).toBeGreaterThan(1)
   })
 })
 

@@ -234,7 +234,7 @@ nonisolated extension SnapshotCards {
 }
 
 nonisolated extension SnapshotView {
-    enum CodingKeys: String, CodingKey, CaseIterable { case sort, group, hideDone, show, paths }
+    enum CodingKeys: String, CodingKey, CaseIterable { case sort, group, hideDone, show, paths, numbered }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -243,6 +243,7 @@ nonisolated extension SnapshotView {
         hideDone = c.lenient(Bool.self, .hideDone)
         show = c.lenient([String].self, .show)
         paths = c.lenient(Bool.self, .paths)
+        numbered = c.lenient(Bool.self, .numbered)
     }
 }
 

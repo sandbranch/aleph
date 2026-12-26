@@ -320,9 +320,11 @@ test('a sentence’s open formula and a formula’s page title draw the same pil
 
     await row(page, DOUBLE).locator('.outline-item-bullet').first().dblclick()
     const title = page.locator('.app-main:not(.app-main--side) .hoist-title')
+    // The pill shows once the caret is in the title; at rest the title is the name and value.
+    await page.locator('.app-main:not(.app-main--side) .hoist-title-wrapper .formula-rest').click()
     const titlePill = title.locator('.inline-link')
     await expect(titlePill).toHaveCount(1)
-    await expect(titlePill).not.toHaveAttribute('data-formula-value')
+    await expect(titlePill).toHaveAttribute('data-formula-value', '20')
     expect((await lookOf(titlePill)).ground).toBe(wash)
   })
 })

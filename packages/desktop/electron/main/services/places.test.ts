@@ -12,20 +12,30 @@ import type { Database } from 'better-sqlite3'
 import { HOME, SOURCE } from '../../../test-support/writer-workspace.js'
 import { openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
-import { serializeWorkspace } from '../org-sync/sync.js'
-import { present, TAGS_BLOCK_ID } from '@aleph/shared'
+import { renderWorkspace, serializeWorkspace } from '../org-sync/sync.js'
+import { renderTrash } from '../org-sync/trash-render.js'
+import { present, TAGS_BLOCK_ID, type NamedHere, type SearchQuery } from '@aleph/shared'
 import { createBlock, updateBlock } from './block-edits.js'
 import { getBlockTags } from './tag-blocks.js'
 import { createPropertyDefinition, updatePropertyDefinition } from './property-definitions.js'
 import type { Ctx } from './context.js'
 import { restoreLabels, takeRelabelReceipt } from './labels.js'
 import { replaceTag } from './tag-replace.js'
-import { madeIn, metersBetween, namedPlaces, namePlaceHere, placeChains, placeFor, rowsMadeSince, setPlaceQuiet, stampMadeAt, type Lookup } from './places.js'
+import { renameTag } from './tag-edits.js'
+import { addWorldPlace, madeIn, metersBetween, namedPlaces, namePlaceHere, nameWhereYouStand, placeChains, placeFor, placeRemoval, rowsMadeSince, setPlaceQuiet, stampMadeAt, type Lookup, type Reading } from './places.js'
 import { positionAfterLast } from './positions.js'
 import { deleteDecision, fileIfUnplaced, libraryOrphans, libraryOrphansAmong } from './library-filing.js'
 import { createPlacement } from './placement-edits.js'
-import { trashBlock } from './trash.js'
-import { executeSearchQuery } from './search.js'
+import { restoreBlock, trashBlock } from './trash.js'
+import { deleteForGood } from './trash-view.js'
+import { dissolveLibraryNode, undissolveLibraryNode } from './library-dissolve.js'
+import { addPropertyValue, removePropertyValue } from './block-properties.js'
+import { removeValue } from './value-removal.js'
+import { executeSearchQuery, setBlockKind } from './search.js'
+import { setSearchQuery } from './search-queries.js'
+import { SearchKeeper } from './search-kept.js'
+import { TrashHeldWatch } from './trash-held.js'
+import { ChangeSets } from '../change-sets.js'
 
 let dir: string
 let db: Database
@@ -95,7 +105,7 @@ describe('where a node was made', () => {
 
   it('takes a named place ahead of the neighbourhood, and records nothing in a quiet one', async () => {
     const alvalade = present(await placeFor(ctx(), ALVALADE, 'neighbourhood', lookup))
-    const home = namePlaceHere(ctx(), 'Home', HOME_SPOT, 150, alvalade)
+    const home = made(namePlaceHere(ctx(), { name: 'Home' }, HOME_SPOT, 150, alvalade))
     expect(metersBetween(HOME_SPOT, ALVALADE)).toBeLessThan(1000)
     expect(await placeFor(ctx(), { ...HOME_SPOT, lat: HOME_SPOT.lat + 0.0005 }, 'neighbourhood', lookup)).toBe(home)
     expect(madeIn(ctx(), stampAndMade(home)).map((p) => p.name)).toEqual(['Home', 'Alvalade', 'Lisboa', 'Portugal'])
@@ -105,7 +115,7 @@ describe('where a node was made', () => {
 
   it('is found by "made at", following part-of up the chain', async () => {
     const alvalade = present(await placeFor(ctx(), ALVALADE, 'neighbourhood', lookup))
-    const home = namePlaceHere(ctx(), 'Home', HOME_SPOT, 150, alvalade)
+    const home = made(namePlaceHere(ctx(), { name: 'Home' }, HOME_SPOT, 150, alvalade))
     const atHome = stampAndMade(home)
     const inAlvalade = stampAndMade(alvalade)
     const elsewhere = createBlock(ctx(), 'Made nowhere', null, HOME, positionAfterLast(db, HOME)).block.id
@@ -120,7 +130,7 @@ describe('where a node was made', () => {
   it("lists the places you named, under a neighbourhood's radius, with whether each is quiet", async () => {
     const alvalade = present(await placeFor(ctx(), ALVALADE, 'neighbourhood', lookup))
     expect(namedPlaces(ctx())).toEqual([])
-    const home = namePlaceHere(ctx(), 'Home', HOME_SPOT, 150, alvalade)
+    const home = made(namePlaceHere(ctx(), { name: 'Home' }, HOME_SPOT, 150, alvalade))
     expect(namedPlaces(ctx())).toEqual([{ id: home, name: 'Home', radius: 150, quiet: false }])
     setPlaceQuiet(ctx(), home, true)
     expect(namedPlaces(ctx())).toEqual([{ id: home, name: 'Home', radius: 150, quiet: true }])
@@ -130,16 +140,16 @@ describe('where a node was made', () => {
 
   it('names a place and the places above it, finest first, for each place asked once', async () => {
     const alvalade = present(await placeFor(ctx(), ALVALADE, 'neighbourhood', lookup))
-    const home = namePlaceHere(ctx(), 'Home', HOME_SPOT, 150, alvalade)
+    const home = made(namePlaceHere(ctx(), { name: 'Home' }, HOME_SPOT, 150, alvalade))
     const lisboa = db.prepare("SELECT id FROM blocks WHERE content = 'Lisboa'").pluck().get() as string
     const chains = placeChains(ctx(), [home, home, lisboa, 'no-such-place'])
     expect(Object.keys(chains)).toEqual([home, lisboa, 'no-such-place'])
     expect(chains[home]?.map((p) => p.name)).toEqual(['Home', 'Alvalade', 'Lisboa', 'Portugal'])
     expect(chains[lisboa]?.map((p) => p.name)).toEqual(['Lisboa', 'Portugal'])
     expect(chains['no-such-place']).toEqual([])
-    // A place in the Trash ends the chain.
+    // A place in the Trash is passed over, and the chain goes on up.
     trashBlock(ctx(), lisboa)
-    expect(placeChains(ctx(), [home])[home]?.map((p) => p.name)).toEqual(['Home', 'Alvalade'])
+    expect(placeChains(ctx(), [home])[home]?.map((p) => p.name)).toEqual(['Home', 'Alvalade', 'Portugal'])
   })
 
   it('stamps the rows a gesture made, none of the workspace’s own, and writes them back', async () => {
@@ -192,6 +202,242 @@ describe('a place named by where rows were made', () => {
     expect(deleteDecision(db, onHome.id).outcome).toBe('detach')
     db.prepare('INSERT INTO trash (block_id, trashed_at) VALUES (?, ?)').run(row, Date.now())
     expect(deleteDecision(db, onHome.id).outcome).toBe('trash')
+  })
+})
+
+// Each place listed once, and removable (docs/plans/your-places-once.md).
+// Every case runs again with the places' tag and field renamed (CLAUDE.md,
+// rule 12).
+const NORTH = (meters: number): Reading => ({ lat: HOME_SPOT.lat + meters / 111_320, lon: HOME_SPOT.lon, accuracy: 10 })
+
+describe.each([
+  ['', false],
+  [', the tag and field renamed', true],
+])('naming where you stand%s', (_label, renamed) => {
+  let alvalade = ''
+  let home = ''
+
+  beforeEach(async () => {
+    lookups = 0
+    alvalade = present(await placeFor(ctx(), ALVALADE, 'neighbourhood', lookup))
+    home = made(namePlaceHere(ctx(), { name: 'Home' }, HOME_SPOT, 150, alvalade))
+    if (renamed) renamePlaceRoles()
+  })
+
+  const spots = () => db.prepare('SELECT COUNT(*) FROM blocks WHERE geo IS NOT NULL').pluck().get() as number
+
+  it('takes a place you have when the name is one of its names, without case or accents, and makes nothing', () => {
+    const before = spots()
+    updateBlock(ctx(), home, 'Home', null)
+    db.prepare('UPDATE blocks SET aliases = ? WHERE id = ?').run(JSON.stringify(['São Bento']), home)
+    for (const name of ['Home', 'home', ' HOME ', 'sao bento']) {
+      expect(namePlaceHere(ctx(), { name }, NORTH(20), 150, null)).toEqual({ kind: 'had', id: home, name: 'Home', quiet: false })
+    }
+    expect(spots()).toBe(before)
+  })
+
+  it('asks about the nearest place around you when the name is none of its names, and writes nothing', () => {
+    const before = spots()
+    expect(namePlaceHere(ctx(), { name: 'The café' }, NORTH(100), 150, null)).toEqual({ kind: 'ask', covers: { id: home, name: 'Home' } })
+    expect(spots()).toBe(before)
+    // Outside its reach there is nothing to ask about.
+    expect(namePlaceHere(ctx(), { name: 'The café' }, NORTH(160), 150, alvalade).kind).toBe('made')
+  })
+
+  it('adds the name to the place’s other names', () => {
+    const answer = namePlaceHere(ctx(), { name: ' The café ', choice: { as: 'other-name', id: home } }, NORTH(100), 150, null)
+    expect(answer).toEqual({ kind: 'had', id: home, name: 'Home', quiet: false, added: { name: 'The café', before: [], after: ['The café'] } })
+    expect(namePlaceHere(ctx(), { name: 'the cafe' }, NORTH(100), 150, null)).toMatchObject({ kind: 'had', id: home })
+    expect(reloaded((again) => again.prepare('SELECT aliases FROM blocks WHERE id = ?').pluck().get(home))).toBe('["The café"]')
+  })
+
+  it('makes a separate place part of what the covering one is part of', () => {
+    const cafe = made(namePlaceHere(ctx(), { name: 'The café', choice: { as: 'separate', id: home } }, NORTH(100), 150, home))
+    expect(madeIn(ctx(), stampAndMade(cafe)).map((p) => p.name)).toEqual(['The café', 'Alvalade', 'Lisboa', 'Portugal'])
+    expect(reloaded((again) => placeChains({ db: again, requestOrgSync: () => {} }, [cafe])[cafe]?.map((p) => p.name))).toEqual(['The café', 'Alvalade', 'Lisboa', 'Portugal'])
+  })
+
+  it('takes whichever of the places around you answers to the name, else asks about the nearest', () => {
+    const cafe = made(namePlaceHere(ctx(), { name: 'The café', choice: { as: 'separate', id: home } }, NORTH(100), 150, null))
+    expect(namePlaceHere(ctx(), { name: 'Home' }, NORTH(90), 150, null)).toMatchObject({ kind: 'had', id: home })
+    expect(namePlaceHere(ctx(), { name: 'the café' }, NORTH(10), 150, null)).toMatchObject({ kind: 'had', id: cafe })
+    expect(namePlaceHere(ctx(), { name: 'Office' }, NORTH(90), 150, null)).toEqual({ kind: 'ask', covers: { id: cafe, name: 'The café' } })
+  })
+
+  it('takes a place that is off as it is, and says so', () => {
+    setPlaceQuiet(ctx(), home, true)
+    expect(namePlaceHere(ctx(), { name: 'home' }, HOME_SPOT, 150, null)).toEqual({ kind: 'had', id: home, name: 'Home', quiet: true })
+  })
+
+  it('never asks about a place the lookup made', () => {
+    // Inside Alvalade's circle and outside Home's reach.
+    expect(namePlaceHere(ctx(), { name: 'Office' }, { lat: 38.7505, lon: -9.1440, accuracy: 10 }, 150, alvalade).kind).toBe('made')
+  })
+
+  it('takes the nearer of two places of one reach', async () => {
+    const cafe = made(namePlaceHere(ctx(), { name: 'The café', choice: { as: 'separate', id: home } }, NORTH(100), 150, null))
+    expect(await placeFor(ctx(), NORTH(10), 'neighbourhood', lookup)).toBe(home)
+    expect(await placeFor(ctx(), NORTH(90), 'neighbourhood', lookup)).toBe(cafe)
+  })
+
+  it('records nothing inside the reach of a place that is off, however near another’s centre', async () => {
+    const cafe = made(namePlaceHere(ctx(), { name: 'The café', choice: { as: 'separate', id: home } }, NORTH(100), 150, null))
+    setPlaceQuiet(ctx(), cafe, true)
+    expect(await placeFor(ctx(), NORTH(10), 'neighbourhood', lookup)).toBeNull()
+    setPlaceQuiet(ctx(), cafe, false)
+    setPlaceQuiet(ctx(), home, true)
+    expect(await placeFor(ctx(), NORTH(90), 'neighbourhood', lookup)).toBeNull()
+  })
+
+  it('lists none of the lookup’s streets', async () => {
+    const street = present(await placeFor(ctx(), { lat: 38.76, lon: -9.1, accuracy: 10 }, 'address', lookup))
+    expect(nameOf(street)).toBe('Avenida de Roma 12')
+    expect(namedPlaces(ctx()).map((p) => p.name)).toEqual(['Home'])
+  })
+
+  it('asks the lookup only for a place it will make where none of yours stands', async () => {
+    const look = { lookup, centre: async () => null }
+    expect(await nameWhereYouStand(ctx(), { name: 'Home' }, HOME_SPOT, look)).toMatchObject({ kind: 'had' })
+    expect(await nameWhereYouStand(ctx(), { name: 'Café' }, HOME_SPOT, look)).toMatchObject({ kind: 'ask' })
+    expect(await nameWhereYouStand(ctx(), { name: 'Café', choice: { as: 'separate', id: home } }, NORTH(100), look)).toMatchObject({ kind: 'made', made: [expect.any(String)] })
+    expect(lookups).toBe(1)
+    // Across town, where none of yours stands: the neighbourhood and city the lookup makes are part of the step.
+    const elsewhere: Lookup = async () => ({ neighbourhood: 'Olivais', city: 'Lisboa', country: 'Portugal' })
+    const answer = await nameWhereYouStand(ctx(), { name: 'Office' }, { lat: 38.772, lon: -9.107, accuracy: 10 }, { ...look, lookup: elsewhere })
+    const gym = made(answer)
+    expect((answer as { made: string[] }).made.map(nameOf)).toEqual(['Olivais', 'Office'])
+    expect(madeIn(ctx(), stampAndMade(gym)).map((p) => p.name)).toEqual(['Office', 'Olivais', 'Lisboa', 'Portugal'])
+  })
+
+  it('takes a place of the world you have by its name without case or accents', async () => {
+    db.prepare('UPDATE blocks SET aliases = ? WHERE id = ?').run(JSON.stringify(['São Bento']), home)
+    const pick = { name: 'sao bento', lat: HOME_SPOT.lat, lon: HOME_SPOT.lon, grain: 'other' as const, kind: 'Station', where: 'Porto' }
+    expect(await addWorldPlace(ctx(), pick, lookup)).toEqual({ id: home, made: [] })
+  })
+})
+
+describe.each([
+  ['', false],
+  [', the tag and field renamed', true],
+])('removing a place%s', (_label, renamed) => {
+  let alvalade = ''
+  let home = ''
+  /** A place filed inside Home, outside its reach. */
+  let shed = ''
+
+  beforeEach(async () => {
+    alvalade = present(await placeFor(ctx(), ALVALADE, 'neighbourhood', lookup))
+    home = made(namePlaceHere(ctx(), { name: 'Home' }, HOME_SPOT, 150, alvalade))
+    shed = made(namePlaceHere(ctx(), { name: 'Shed' }, NORTH(900), 20, home))
+    if (renamed) renamePlaceRoles()
+  })
+
+  const chain = (id: string, of: Database = db) => placeChains({ db: of, requestOrgSync: () => {} }, [id])[id]?.map((p) => p.name)
+  const within = (id: string) => chain(id)?.slice(1)
+
+  it('says what it would touch: the places inside it, what is above, the notes made there', () => {
+    const note = stampAndMade(home)
+    const plan = placeRemoval(ctx(), home)
+    expect(plan).toMatchObject({ id: home, filed: true, above: { id: alvalade, name: 'Alvalade' }, shows: 'Alvalade', notes: 1 })
+    expect(plan.inside.map((v) => v.field.blockId)).toEqual([shed])
+    // The place inside it is none of what the confirm counts.
+    expect(plan.usage).toEqual({ places: 0, mentions: 0, values: 0 })
+    expect(madeIn(ctx(), note).map((p) => p.name)[0]).toBe('Home')
+  })
+
+  it('shows the places above for what was made there, and keeps them above the places inside it', () => {
+    const note = stampAndMade(home)
+    const removed = remove(home)
+    const shown = ['Alvalade', 'Lisboa', 'Portugal']
+    expect(madeIn(ctx(), note).map((p) => p.name)).toEqual(shown)
+    expect(chain(shed)).toEqual(['Shed', ...shown])
+    expect(namedPlaces(ctx()).map((p) => p.name)).toEqual(['Shed'])
+    // The note's line in the file keeps its link to it.
+    expect(serializeWorkspace(db)).toContain(`:MADE_AT: [[id:${home}]]`)
+    reloaded((again) => {
+      expect(chain(shed, again)).toEqual(['Shed', ...shown])
+      expect(madeIn({ db: again, requestOrgSync: () => {} }, note).map((p) => p.name)).toEqual(shown)
+    })
+    removed.undo()
+    expect(chain(shed)).toEqual(['Shed', 'Home', ...shown])
+    expect(madeIn(ctx(), note).map((p) => p.name)).toEqual(['Home', ...shown])
+    expect(namedPlaces(ctx()).map((p) => p.name).sort()).toEqual(['Home', 'Shed'])
+  })
+
+  it('comes back with the Trash’s Restore, the places once inside it staying above it', () => {
+    const note = stampAndMade(home)
+    remove(home)
+    restoreBlock(ctx(), home)
+    expect(madeIn(ctx(), note).map((p) => p.name)[0]).toBe('Home')
+    expect(within(shed)).toEqual(['Alvalade', 'Lisboa', 'Portugal'])
+  })
+
+  it('takes a place inside it that is in the Trash too', () => {
+    trashBlock(ctx(), shed)
+    remove(home)
+    restoreBlock(ctx(), shed)
+    expect(chain(shed)).toEqual(['Shed', 'Alvalade', 'Lisboa', 'Portugal'])
+  })
+
+  it('gone for good, takes no note and is no longer listed', async () => {
+    const note = stampAndMade(home)
+    remove(home)
+    deleteForGood(ctx(), [home])
+    expect(namedPlaces(ctx()).map((p) => p.name)).toEqual(['Shed'])
+    expect(await placeFor(ctx(), HOME_SPOT, 'neighbourhood', lookup)).toBe(alvalade)
+    expect(madeIn(ctx(), note)).toEqual([])
+    expect(serializeWorkspace(db)).toContain(`:MADE_AT: [[id:${home}]]`)
+    expect(reloaded((again) => namedPlaces({ db: again, requestOrgSync: () => {} }).map((p) => p.name))).toEqual(['Shed'])
+  })
+
+  it('removes two one after the other, the places above passing over both', () => {
+    const lisboa = db.prepare("SELECT id FROM blocks WHERE content = 'Lisboa'").pluck().get() as string
+    const note = stampAndMade(home)
+    remove(home)
+    remove(alvalade)
+    expect(madeIn(ctx(), note).map((p) => p.name)).toEqual(['Lisboa', 'Portugal'])
+    expect(chain(shed)).toEqual(['Shed', 'Lisboa', 'Portugal'])
+    trashBlock(ctx(), lisboa)
+    expect(madeIn(ctx(), note).map((p) => p.name)).toEqual(['Portugal'])
+  })
+
+  it('is found by "made at" the place above, run whole and as a kept search’s step', async () => {
+    const note = stampAndMade(home)
+    const trash = new TrashHeldWatch(db)
+    trash.install()
+    const changes = new ChangeSets(db)
+    changes.install()
+    const searches = new SearchKeeper({ margin: 2, movedRows: 3 })
+    const whole: Ctx = { db, requestOrgSync: () => { trash.settle() } }
+    const kept: Ctx = { ...whole, searches }
+    const node = createBlock(kept, 'Made at Alvalade', null, HOME, positionAfterLast(db, HOME)).block.id
+    const query: SearchQuery = { filter: { kind: 'relation', relation: 'made-at', target: alvalade } }
+    setBlockKind(kept, node, 'search')
+    setSearchQuery(kept, node, query)
+    const found = async (of: Ctx) => (await executeSearchQuery(of, node, query)).map((r) => r.block.id)
+    const step = async () => {
+      const body = changes.drain()
+      if (body !== null) searches.take(kept, body)
+      expect(await found(kept)).toEqual(await found(whole))
+      return found(whole)
+    }
+    expect(await step()).toContain(note)
+    // The removal by the window's calls, through the keeper's context.
+    remove(home, kept)
+    expect(await step()).toContain(note)
+    restoreBlock(kept, home)
+    expect(await step()).toContain(note)
+    // Trashed from its page, with the places inside it still naming it: found through it too.
+    const inShed = stampAndMade(shed)
+    trashBlock(kept, home)
+    expect(await step()).toEqual(expect.arrayContaining([note, inShed]))
+  })
+
+  it('counts a mention to ask about, and turns it to its words', () => {
+    const row = createBlock(ctx(), `Back at [[id:${home}][Home]]`, null, HOME, positionAfterLast(db, HOME)).block.id
+    expect(placeRemoval(ctx(), home).usage).toEqual({ places: 0, mentions: 1, values: 0 })
+    remove(home)
+    expect(nameOf(row)).toBe('Back at Home')
   })
 })
 
@@ -270,6 +516,55 @@ describe('the places renamed', () => {
     }
   })
 })
+
+/** The places' tag and field, renamed as you would. */
+function renamePlaceRoles(): void {
+  const named = (role: string) => db.prepare('SELECT id FROM blocks WHERE role = ?').pluck().get(role) as string
+  updateBlock(ctx(), named('place-within'), 'Pertence a', null)
+  renameTag(ctx(), nameOf(named('places')), 'lugar')
+}
+
+/** What a load of the saved files reads back, the trash's among them. */
+function reloaded<T>(read: (again: Database) => T): T {
+  const org = renderWorkspace(db)
+  const trash = renderTrash(db, org.written).text
+  const againDir = mkdtempSync(join(tmpdir(), 'aleph-places-reload-'))
+  const again = openDatabase(againDir)
+  try {
+    loadWorkspace(again, org.text, { trash })
+    return read(again)
+  } finally {
+    again.close()
+    rmSync(againDir, { recursive: true, force: true })
+  }
+}
+
+/** A removal as the window makes it (`services/places.ts` in src), with its undo. */
+function remove(id: string, on: Ctx = ctx()): { undo: () => void } {
+  const plan = placeRemoval(on, id)
+  const taken: Array<{ field: Parameters<typeof addPropertyValue>[1]; added: string | null }> = []
+  for (const { valueId, field } of plan.inside) {
+    removeValue(on, valueId, true)
+    const added = plan.above === null || plan.above.id === field.blockId ? null : addPropertyValue(on, field, plan.above.name, plan.above.id).id
+    taken.push({ field, added })
+  }
+  const receipt = dissolveLibraryNode(on, id)
+  return {
+    undo: () => {
+      undissolveLibraryNode(on, receipt)
+      for (const { field, added } of taken.reverse()) {
+        if (added !== null) removePropertyValue(on, added)
+        addPropertyValue(on, field, 'Home', id)
+      }
+    },
+  }
+}
+
+/** The id of the place a naming made. */
+function made(answer: NamedHere): string {
+  expect(answer.kind).toBe('made')
+  return (answer as Extract<NamedHere, { kind: 'made' }>).id
+}
 
 /** A row made and stamped at `place`, its id. */
 function stampAndMade(place: string): string {

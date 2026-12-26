@@ -28,10 +28,10 @@ export function listKey(parentId: string | null): string {
  * in your order. A list a view sorts, groups or filters places its rows by
  * values a row's read doesn't bring, and a block of another kind (a search
  * node, a tag's Fields or Template, a code block) keeps rows of its own
- * kinds: the main process places them.
+ * kinds: the main process places them. Numbers alone place nothing.
  */
 export function editableList(row: BlockWithPlacement): boolean {
-  return (row.block.kind ?? null) === null && isNoView(row.block.view)
+  return (row.block.kind ?? null) === null && isNoView(row.block.view && { ...row.block.view, numbered: false })
 }
 
 /**

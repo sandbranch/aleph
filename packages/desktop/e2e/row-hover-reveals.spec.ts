@@ -124,7 +124,7 @@ for (const scheme of ['light', 'dark'] as const) {
         const { page } = ws
         await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'no-preference' })
         await openTaskTag(page)
-        const addRow = page.locator('.outline-item-add-row', { hasText: 'Add field' })
+        const addRow = page.locator('.outline-item-add-row', { hasText: 'Add property' })
         await expect(addRow).toBeVisible()
         await checkReveal(page, addRow, addRow.locator('.outline-item-add-label'), 'color', 'color 120')
       } finally {

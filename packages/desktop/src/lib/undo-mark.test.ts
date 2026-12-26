@@ -27,4 +27,13 @@ describe('markTouched', () => {
     expect(options?.duration).toBe(600)
     expect(row.hasAttribute('data-undo-mark')).toBe(true)
   })
+
+  it('washes a formula’s title at rest, its editor out of sight (#1493)', () => {
+    document.body.innerHTML = '<div class="hoist-title-run"><div class="hoist-title" data-block-id="b1"></div><span class="formula-rest">43.55</span></div>'
+    const marked = [...document.querySelectorAll<HTMLElement>('.hoist-title, .formula-rest')]
+    const animate = vi.fn((_frames: Keyframe[], _options: KeyframeAnimationOptions) => ({ finished: new Promise(() => {}), id: '' }))
+    for (const el of marked) Object.assign(el, { animate, getAnimations: () => [] })
+    markTouched({ blocks: ['b1'], placements: [] })
+    expect(marked.map((el) => el.hasAttribute('data-undo-mark'))).toEqual([true, true])
+  })
 })

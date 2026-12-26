@@ -17,7 +17,7 @@ interface AddBlockRowProps {
   onAdd: () => void | Promise<void>
   /**
    * Words beside the +, when a list has more than one place a row can go —
-   * a tag page's "Add field" and "Add template content". Without one the
+   * a tag page's "Add property" and "Add template content". Without one the
    * row is the bare + every other list ends with.
    */
   label?: string | undefined

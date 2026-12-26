@@ -33,6 +33,8 @@ export interface List {
   readonly items: readonly FormulaValue[]
   readonly column?: FormulaColumn
   readonly from?: ListFrom
+  /** A comparison's truths read at once from a column (backlog #1713), 1 or 0 an item: FILTER reads them with no item made. */
+  readonly mask?: Uint8Array
 }
 
 export type Arg = Scalar | List

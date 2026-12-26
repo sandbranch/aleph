@@ -295,3 +295,67 @@ describe('a write at the first place of a day, and a read of a day’s copy, as 
     expect(await read(tomorrow.id)).toEqual([{ id: again.id, text: 'Pinned', drawn: true }])
   })
 })
+
+describe('a write refused after it made a day leaves the workspace as it was (#1859)', () => {
+  // The next morning: nothing made the day, nor a month or a year after the last days of one.
+  const morning = (y: number, m: number, d: number) => vi.setSystemTime(new Date(y, m - 1, d, 9, 0))
+  const trash = () => db.prepare('SELECT block_id, trashed_at, root_id FROM trash ORDER BY block_id').all()
+  const blocks = () => db.prepare('SELECT id FROM blocks ORDER BY id').pluck().all()
+  const stands = () => ({ files: serializeWorkspace(db), trash: trash(), blocks: blocks() })
+  /** The workspace before a call that is refused, and after it with the words it was refused with. */
+  const around = async (refused: () => Promise<unknown>) => {
+    const before = stands()
+    const error = await refused().then(
+      () => 'not refused',
+      (e: unknown) => (e as Error).message,
+    )
+    return { before, after: stands(), error }
+  }
+
+  it('makes no day for a search put first that can’t run, and draws the same nodes under the same ids after', async () => {
+    morning(2026, 9, 26)
+    const ids = (await today()).map((r) => r.id)
+    const refused = await around(() =>
+      call('add_search_node', { parent: 'today', at: 'first', title: 'Late', query: { kind: 'property', key: 'Status', op: 'near', values: ['Late'] } }),
+    )
+    expect(refused.error).toMatch(/op/)
+    expect(refused.after).toEqual(refused.before)
+    expect((await today()).map((r) => r.id)).toEqual(ids)
+    // The same call put right makes the day, and its undo leaves the day made.
+    const step = await call('add_search_node', { parent: 'today', at: 'first', title: 'Journal days', query: { kind: 'tag', tags: ['journal'] } })
+    const day = dayBlockId(2026, 9, 26)
+    expect(own(day)).toEqual(['Journal days', 'Searches'])
+    undo(step)
+    expect(own(day)).toEqual([])
+    expect(blocks()).toContain(day)
+    loadsAlike()
+  })
+
+  it('makes no day, month or year for a refused write that names a node the new day draws', async () => {
+    morning(2027, 1, 1)
+    const searches = present((await today()).find((r) => r.text === 'Searches')).id
+    const refused = await around(() => call('set_property', { id: searches, property: 'Nothing like it', value: { list: true } }))
+    expect(refused.error).toMatch(/value or node is needed/)
+    expect(refused.after).toEqual(refused.before)
+  })
+
+  it('makes no day for a node that can’t be moved there, first or last', async () => {
+    morning(2026, 9, 26)
+    const loose = present(madeIds(await call('add_nodes', { parent: HOME, nodes: [{ text: 'pick up the parcel' }] }))[0])
+    for (const at of ['first', 'last']) {
+      const refused = await around(() => call('move_node', { id: loose, to: 'today', at, from: DAY }))
+      expect(refused.error).toMatch(/has 0 places under/)
+      expect(refused.after).toEqual(refused.before)
+    }
+  })
+
+  it('leaves a day in the Trash as it stood there, with what was under it', async () => {
+    morning(2026, 9, 26)
+    const day = dayBlockId(2026, 9, 26)
+    await call('add_nodes', { parent: 'today', nodes: [{ text: 'water the plants' }] })
+    await call('delete_node', { id: day })
+    const refused = await around(() => call('add_nodes', { parent: 'today', at: 'first', nodes: [{ text: 'call the bakery', task: 'maybe' }] }))
+    expect(refused.error).toMatch(/task takes one of/)
+    expect(refused.after).toEqual(refused.before)
+  })
+})

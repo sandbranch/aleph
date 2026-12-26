@@ -4,7 +4,7 @@
 // applies it in one transaction. A refusal reads the lists again, so the
 // rows go back where the main process keeps them, and the step goes.
 
-import { contentKind, isLongWriteCancelled, restoredOwnLists, textOpLabels, withFillTokens, type BlockWithPlacement, type OutlineEdit, type OutlineEditAnswer, type OutlineOp } from '@aleph/shared'
+import { contentKind, FORMULA_KIND, isLongWriteCancelled, restoredOwnLists, textOpLabels, withFillTokens, type BlockWithPlacement, type OutlineEdit, type OutlineEditAnswer, type OutlineOp } from '@aleph/shared'
 import type { EditLanding } from '../contexts/DataVersion.js'
 import { bridgeEditRows, bridgeLandEdit, bridgeSettleEdit } from './data-version-bridge.js'
 import { historyStore } from './history/history-store.js'
@@ -12,6 +12,7 @@ import type { Command, ReplayExtras } from './history/types.js'
 import { rawLocalDataService } from './local-data-service.js'
 import { ringRowBell } from '../lib/row-bell.js'
 import { drawnAhead, drawnCommand } from './drawn-edits.js'
+import { keptFormula } from '../lib/formula-text.js'
 
 export interface AtKey extends EditLanding {
   /** The undo step's label. */
@@ -37,11 +38,22 @@ export interface AtKey extends EditLanding {
   caretBefore?: number
   /**
    * The text each row the gesture takes away holds in its editor, by block,
-   * where its list may lag the typing just saved: what an undo brings back.
+   * the rows `under` it among them, where its list may lag the typing just
+   * saved: what an undo brings back, in the form each row's save stores
+   * (`storedText`).
    */
   texts?: ReadonlyMap<string, string>
   /** The lists under a row the gesture takes away, by key, as the window shows them: what an undo shows again with it. */
   under?: ReadonlyMap<string, readonly BlockWithPlacement[]>
+}
+
+/**
+ * A row's editor text as its save stores it: a formula's editor shows it at
+ * the workspace's marks, so it goes back in its kept form (#1987). Every
+ * text a step takes from an editor passes here, once.
+ */
+function storedText(row: BlockWithPlacement, typed: string): string {
+  return row.block.kind === FORMULA_KIND ? keptFormula(typed) : typed
 }
 
 /**
@@ -64,14 +76,16 @@ export function editAtKey(made: AtKey): boolean {
     const taken = bridgeEditRows(seq)
     const trashed = new Set(edit.ops.flatMap((op) => (op.kind === 'trash' ? [op.placementId] : [])))
     const asTyped = (row: BlockWithPlacement): BlockWithPlacement => {
-      const content = made.texts?.get(row.block.id)
+      const typed = made.texts?.get(row.block.id)
+      const content = typed === undefined ? undefined : storedText(row, typed)
       return content === undefined || content === row.block.content
         ? row
         : { ...row, block: { ...row.block, content, type: contentKind(content, row.block.kind ?? null) } }
     }
     step.rows = new Map([...(made.rows ?? []), ...[...(taken ?? [])].filter(([id]) => trashed.has(id)).map(([id, row]) => [id, asTyped(row)] as const)])
-    // And the rows under a row it took away, which come back with it (#1958).
-    if (made.under !== undefined) step.under = made.under
+    // And the rows under a row it took away, which come back with it
+    // (#1958), each with the text its editor held (#1967).
+    if (made.under !== undefined) step.under = new Map([...made.under].map(([key, list]) => [key, list.map(asTyped)] as const))
   }
   // A text written is the baseline the typing after it is measured from.
   for (const op of edit.ops) if (op.kind === 'text') historyStore.rebaseText(op.blockId, op.content)

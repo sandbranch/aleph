@@ -7,7 +7,7 @@ import { useOwnRowsArrive } from '../../lib/definition-rows.js'
 import { useCallback, useMemo, type ComponentType } from 'react'
 import { ShowMoreRows } from '../ShowMoreRows.js'
 import { FormulaListRows } from '../FormulaListRows.js'
-import { LIST_FIRST_WINDOW, FIELDS_KIND, type Block, type BlockWithPlacement, type TagContainerKind } from '@aleph/shared'
+import { LIST_FIRST_WINDOW, FIELDS_KIND, type Block, type BlockWithPlacement, numberRule, type TagContainerKind } from '@aleph/shared'
 import { isDrawnTemplate } from '../../lib/tag-slots.js'
 import { AddBlockRow } from '../AddBlockRow.js'
 import { typeHeldKeysInto } from '../../lib/held-keys.js'
@@ -19,6 +19,7 @@ import { documentRowClasses, rowDocument } from '../../contexts/DocumentLayoutCo
 import { useNodeTabs } from '../../hooks/useNodeTabs.js'
 import type { ListDress } from '../../contexts/ListLayoutContext.js'
 import { listEnd } from '../../hooks/useChildren.js'
+import { listNumbers } from '../../lib/row-number.js'
 
 /** `Row`: the row primitive itself, for the rows a formula's list draws under this one; imported here, it would close a cycle of imports. */
 export function useRowChildren(
@@ -90,9 +91,18 @@ export function useRowChildren(
     ) : null
   // The document's dress (docs/plans/document-view.md), and a card's or the open tab's (docs/plans/page-layouts.md).
   const { itemClass, inDocument, childDocument } = rowDress(item.block, isSearchKind, decoration.dayHeading === true, fromShape, fromStructure.hasChildren)
+  // The numbers of the rows under it (docs/plans/numbered-rows.md): carried on from its own, or its view's.
+  const childNumbers = listNumbers(
+    numberRule(item.block, childDocument),
+    item.placement?.id ?? null,
+    entries,
+    moreChildren > 0 ? childrenHeld : null,
+    fromStructure.drawnHere,
+  )
   return {
     childDocument,
     childListLayout,
+    childNumbers,
     childKeys,
     entries,
     fillChildren,
@@ -205,7 +215,7 @@ function TagSlotAddRow({ slotKind, parentBlockId, collapseKey, blockId, addTagSl
   // arrows passing by: a tag keeps its two, its row and its Fields.
   return (
     <AddBlockRow
-      label="Add field"
+      label="Add property"
       onAdd={add}
       onType={(char) => {
         void typeHeldKeysInto((editor) => editor.dataset.blockId !== undefined && editor.dataset.titleRow === undefined, add, char)

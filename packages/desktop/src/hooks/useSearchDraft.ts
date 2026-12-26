@@ -1,23 +1,28 @@
 import { useEffect, useRef, useState, type Dispatch, type MutableRefObject, type SetStateAction } from 'react'
-import { withBareKeys, type PropertyDefinition } from '@aleph/shared'
+import type { PropertyDefinition } from '@aleph/shared'
 import { useDataVersion } from '../contexts/DataVersion.js'
 import { useHoldReveal } from '../contexts/RevealGate.js'
 import { localDataService } from '../services/local-data-service.js'
 import { draftToQuery, queryToDraft, type ClauseDraft, type PanelDraft, type QuerySource } from '../lib/search-draft.js'
+import { dropSearchPanel, readSearchInputs, type SearchInputs } from './search-panel-read.js'
 
 const SAVE_DEBOUNCE_MS = 250
 
 /**
  * The search panel's draft: hydrated from the stored query once, saved after
  * each edit (debounced, and at once on unmount), and edited clause by clause.
+ * With the panel's inputs read ahead (`readAhead`), it is hydrated from the
+ * first render.
  */
-export function useSearchDraft(blockId: string, source: QuerySource | undefined, definitions: PropertyDefinition[]) {
+export function useSearchDraft(blockId: string, source: QuerySource | undefined, definitions: PropertyDefinition[], readAhead: SearchInputs | null = null) {
   const sourceRef = useRef(source)
   sourceRef.current = source
   const { bump } = useDataVersion()
 
-  const [draft, setDraft] = useState<PanelDraft>({ combinator: 'all', clauses: [] })
-  const { hydrated, hydratedDraft, keyById } = useHydratedDraft(blockId, sourceRef, setDraft)
+  // What was read ahead, as this panel mounts with it.
+  const [initial] = useState(() => (readAhead === null ? null : { blockId, ...draftFrom(readAhead) }))
+  const [draft, setDraft] = useState<PanelDraft>(() => initial?.draft ?? { combinator: 'all', clauses: [] })
+  const { hydrated, hydratedDraft, keyById } = useHydratedDraft(blockId, sourceRef, setDraft, initial)
 
   // Debounced persist on every draft change after hydration.
   const saveTimer = useRef<number | null>(null)
@@ -79,9 +84,23 @@ export function useSearchDraft(blockId: string, source: QuerySource | undefined,
   return { draft, setDraft, ...clauseEdits(setDraft) }
 }
 
+/** A stored query as the panel edits it, with each property's key by its id. */
+function draftFrom({ query, fields }: SearchInputs): { draft: PanelDraft; keys: Map<string, string> } {
+  const idByKey = new Map(fields.map((d) => [d.name, d.id]))
+  return { draft: queryToDraft(query, (key) => idByKey.get(key)), keys: new Map(fields.map((d) => [d.id, d.name])) }
+}
+
+/** A panel's draft as it was read ahead, for the node it was read for. */
+type ReadAheadDraft = { blockId: string; draft: PanelDraft; keys: Map<string, string> } | null
+
 /** Reads the stored query into the draft once, and holds what saving needs from that read. */
-function useHydratedDraft(blockId: string, sourceRef: MutableRefObject<QuerySource | undefined>, setDraft: Dispatch<SetStateAction<PanelDraft>>) {
-  const [hydrated, setHydrated] = useState(false)
+function useHydratedDraft(
+  blockId: string,
+  sourceRef: MutableRefObject<QuerySource | undefined>,
+  setDraft: Dispatch<SetStateAction<PanelDraft>>,
+  initial: ReadAheadDraft,
+) {
+  const [hydrated, setHydrated] = useState(initial !== null)
   // A row opening around the panel grows once its query is here, as it does
   // once the row's children and fields are: it measured the panel with no
   // clauses, and the rest landed when its tween ended, the rows below moving
@@ -90,13 +109,13 @@ function useHydratedDraft(blockId: string, sourceRef: MutableRefObject<QuerySour
   // The exact draft object hydration produced. Compared by identity, so any
   // user edit — which always builds a new object — is distinguishable from
   // the state change that merely loaded the query. See the save effect.
-  const hydratedDraft = useRef<PanelDraft | null>(null)
+  const hydratedDraft = useRef<PanelDraft | null>(initial?.draft ?? null)
   // id → key for the save path. Saving resolves against this rather than
   // `propertyById`, for the same reason hydration fetches its own
   // definitions: the hook's list starts empty and fills asynchronously, and
   // a save that loses the race would drop every property clause. Seeded by
   // the hydrate fetch and kept current by the effect below.
-  const keyById = useRef(new Map<string, string>())
+  const keyById = useRef(initial?.keys ?? new Map<string, string>())
 
   // Hydrate from persisted query once on mount (and refetch if blockId
   // changes). Definitions are fetched here rather than read from
@@ -106,21 +125,22 @@ function useHydratedDraft(blockId: string, sourceRef: MutableRefObject<QuerySour
   // once the hook settled would instead clobber edits made in between, so
   // hydration owns its own fetch and stays order-independent.
   useEffect(() => {
+    // Read ahead or not, nothing is held for a later mount to read over an edit.
+    dropSearchPanel(blockId)
+    if (initial?.blockId === blockId) return
     let cancelled = false
-    const fields = Promise.all([localDataService.getPropertyDefinitions(), localDataService.getBareKeys()]).then(([d, keys]) => withBareKeys(d, keys))
-    void Promise.all([sourceRef.current?.load() ?? localDataService.getSearchQuery(blockId), fields]).then(([q, defs]) => {
+    void readSearchInputs(sourceRef.current?.load() ?? localDataService.getSearchQuery(blockId)).then((inputs) => {
       if (cancelled) return
-      const idByKey = new Map(defs.map((d) => [d.name, d.id]))
-      keyById.current = new Map(defs.map((d) => [d.id, d.name]))
-      const next = queryToDraft(q, (key) => idByKey.get(key))
-      hydratedDraft.current = next
-      setDraft(next)
+      const next = draftFrom(inputs)
+      keyById.current = next.keys
+      hydratedDraft.current = next.draft
+      setDraft(next.draft)
       setHydrated(true)
     })
     return () => {
       cancelled = true
     }
-  }, [blockId, sourceRef, setDraft])
+  }, [blockId, sourceRef, setDraft, initial])
   return { hydrated, hydratedDraft, keyById }
 }
 

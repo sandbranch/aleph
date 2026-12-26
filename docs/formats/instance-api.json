@@ -1,0 +1,2629 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Aleph instance API",
+    "version": "1"
+  },
+  "paths": {
+    "/health": {
+      "get": {
+        "operationId": "health",
+        "summary": "Answers that the instance is running.",
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HealthAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/instance": {
+      "get": {
+        "operationId": "instance",
+        "summary": "Tells the instance's protocol, domain, registration, limits and source.",
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/openapi.json": {
+      "get": {
+        "operationId": "apiDocument",
+        "summary": "Serves this document.",
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDocument"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/.well-known/aleph.json": {
+      "get": {
+        "operationId": "wellKnown",
+        "summary": "Answers the key of one name, or no name when none is asked or the name is unknown.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WellKnownAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/handles/{name}": {
+      "get": {
+        "operationId": "resolveHandle",
+        "summary": "Resolves a current or former name to its key, with the claim that holds it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HandleAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, with one of these codes: `released`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "claimHandle",
+        "summary": "Claims a name, or renames an author to it.",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignedHandleClaim"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClaimAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`, `unknown-version`, `address-mismatch`, `wrong-domain`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, with one of these codes: `bad-statement`, `wrong-device`, `bad-signature`, `removed`, `no-grant`, `bad-grant`, `over-quota`, `registration-closed`, `name-reserved`, `too-many-names`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, with one of these codes: `name-taken`, `stale`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused, with one of these codes: `ahead-of-clock`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/authors/{author}": {
+      "get": {
+        "operationId": "readAuthor",
+        "summary": "Tells what the instance holds about one author.",
+        "parameters": [
+          {
+            "name": "author",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthorAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/authors/{author}/blocks": {
+      "get": {
+        "operationId": "listBlocks",
+        "summary": "Lists an author's published blocks by id, a page at a time.",
+        "parameters": [
+          {
+            "name": "author",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,3}$"
+            }
+          },
+          {
+            "name": "device",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockListAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, with one of these codes: `released`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/authors/{author}/release": {
+      "post": {
+        "operationId": "leave",
+        "summary": "Removes an author's blocks and releases their names.",
+        "parameters": [
+          {
+            "name": "author",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignedHandleRelease"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReleaseAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`, `unknown-version`, `address-mismatch`, `wrong-domain`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, with one of these codes: `bad-statement`, `wrong-device`, `bad-signature`, `removed`, `wrong-author`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, with one of these codes: `stale`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused, with one of these codes: `ahead-of-clock`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks": {
+      "post": {
+        "operationId": "writeBlocks",
+        "summary": "Publishes blocks, unpublishes them and stores the author's card, all of it or none.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/WriteBlocksBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WriteBlocksAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`, `unknown-version`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, with one of these codes: `bad-statement`, `wrong-device`, `bad-signature`, `removed`, `no-grant`, `bad-grant`, `not-registered`, `over-quota`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, with one of these codes: `stale`, `conflict`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused, with one of these codes: `ahead-of-clock`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks/{author}/{id}": {
+      "get": {
+        "operationId": "readBlock",
+        "summary": "Serves one published block as it was signed.",
+        "parameters": [
+          {
+            "name": "author",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignedBlock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, with one of these codes: `withheld`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, with one of these codes: `unpublished`, `released`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/blocks/{author}/{id}/tree": {
+      "get": {
+        "operationId": "readTree",
+        "summary": "Serves a block and the published blocks under it.",
+        "parameters": [
+          {
+            "name": "author",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "pattern": "^[1-9][0-9]{0,3}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TreeAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused, with one of these codes: `withheld`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "Refused, with one of these codes: `unpublished`, `released`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/{person}/devices": {
+      "get": {
+        "operationId": "readDevices",
+        "summary": "Lists the device statements and removals the instance holds for a person.",
+        "parameters": [
+          {
+            "name": "person",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DevicesAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/people/{person}/removals/{device}": {
+      "get": {
+        "operationId": "readRemoval",
+        "summary": "Serves the removal the instance holds for one device of a person.",
+        "parameters": [
+          {
+            "name": "person",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "device",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceRemoval"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "removeDevice",
+        "summary": "Stores a person's removal of one of their devices.",
+        "parameters": [
+          {
+            "name": "person",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "device",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeviceRemoval"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Done.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RemovalAnswer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Refused, with one of these codes: `malformed`, `address-mismatch`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refused, with one of these codes: `bad-statement`, `not-registered`, `over-quota`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Refused, with one of these codes: `not-found`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "405": {
+            "description": "Refused, with one of these codes: `method-not-allowed`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Refused, with one of these codes: `too-large`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Refused, with one of these codes: `unsupported-media-type`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Refused, with one of these codes: `ahead-of-clock`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "Refused, with one of these codes: `internal`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Refused, with one of these codes: `unavailable`.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorAnswer"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Statement": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "purpose": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "issued_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          }
+        },
+        "required": ["v", "purpose", "issuer", "subject", "issued_at", "sig"],
+        "additionalProperties": {},
+        "description": "A claim by a person's key about another key, signed by the person's key."
+      },
+      "DeviceStatement": {
+        "description": "The person approves a device.",
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "purpose": {
+            "type": "string",
+            "const": "device"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "issued_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          }
+        },
+        "required": ["v", "purpose", "issuer", "subject", "issued_at", "sig"],
+        "additionalProperties": {}
+      },
+      "DeviceRemoval": {
+        "description": "The person removes a device. It is permanent for that device key.",
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "purpose": {
+            "type": "string",
+            "const": "device-removal"
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "issued_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          }
+        },
+        "required": ["v", "purpose", "issuer", "subject", "issued_at", "sig"],
+        "additionalProperties": {}
+      },
+      "PublishGrant": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "purpose": {
+            "type": "string",
+            "description": "Must be `publish-grant`. It is judged where the grant is read, which answers `bad-grant` for any other."
+          },
+          "issuer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "subject": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "issued_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          }
+        },
+        "required": ["v", "purpose", "issuer", "subject", "issued_at", "sig"],
+        "additionalProperties": {},
+        "description": "The statement by which the key a block is published under lets a person publish under it."
+      },
+      "SignerProof": {
+        "type": "object",
+        "properties": {
+          "device": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "statement": {
+            "$ref": "#/components/schemas/DeviceStatement"
+          }
+        },
+        "required": ["device", "statement"],
+        "additionalProperties": {},
+        "description": "What a signer attaches to what it signed: its key and the person's statement about that key."
+      },
+      "PublishedValue": {
+        "type": "object",
+        "properties": {
+          "type": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "raw": {
+            "type": "string"
+          },
+          "refBlockId": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+          }
+        },
+        "required": ["type", "raw"],
+        "additionalProperties": {},
+        "description": "One value of a published field."
+      },
+      "PublishedProperty": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1
+          },
+          "values": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedValue"
+            }
+          }
+        },
+        "required": ["name", "values"],
+        "additionalProperties": {},
+        "description": "One field of a published block that holds values, by the name its author sees."
+      },
+      "PublishedBlock": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "content": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9-]{0,31}$"
+          },
+          "children": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+            }
+          },
+          "properties": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PublishedProperty"
+            }
+          },
+          "created_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "updated_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "published_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          }
+        },
+        "required": ["v", "id", "author", "content", "created_at", "updated_at", "published_at"],
+        "additionalProperties": {},
+        "description": "The body a block's signature and fingerprint cover, every field of it, unknown ones included. Beyond this schema, every number in it is an integer from 0 to 2^53 - 1, every string is well-formed text and every time names a date that exists. No child is listed twice."
+      },
+      "SignedBlock": {
+        "description": "A block as it travels: the body, a device signature, the proof of that device and, for another key, the grant. See docs/formats/signed-block.md.",
+        "type": "object",
+        "properties": {
+          "block": {
+            "$ref": "#/components/schemas/PublishedBlock"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          },
+          "signer": {
+            "$ref": "#/components/schemas/SignerProof"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/PublishGrant"
+          }
+        },
+        "required": ["block", "sig", "signer"],
+        "additionalProperties": {}
+      },
+      "ProfileBody": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "issued_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          }
+        },
+        "required": ["v", "author", "issued_at"],
+        "additionalProperties": {},
+        "description": "The body of a profile card: the name people read beside the author's handle. The name's rules are in docs/formats/signed-block.md, The name's rules."
+      },
+      "SignedProfile": {
+        "description": "A profile card as it travels, with the same proof a block carries. Beyond this schema, every number in it is an integer from 0 to 2^53 - 1, every string is well-formed text and every time names a date that exists.",
+        "type": "object",
+        "properties": {
+          "profile": {
+            "$ref": "#/components/schemas/ProfileBody"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          },
+          "signer": {
+            "$ref": "#/components/schemas/SignerProof"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/PublishGrant"
+          }
+        },
+        "required": ["profile", "sig", "signer"],
+        "additionalProperties": {}
+      },
+      "TombstoneBody": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "id": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "unpublished_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          }
+        },
+        "required": ["v", "id", "author", "unpublished_at"],
+        "additionalProperties": {},
+        "description": "The body of a request to unpublish: from unpublished_at on, this address holds nothing."
+      },
+      "SignedTombstone": {
+        "description": "A request to unpublish as it travels, with the same proof a block carries. Beyond this schema, every number in it is an integer from 0 to 2^53 - 1, every string is well-formed text and every time names a date that exists.",
+        "type": "object",
+        "properties": {
+          "tombstone": {
+            "$ref": "#/components/schemas/TombstoneBody"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          },
+          "signer": {
+            "$ref": "#/components/schemas/SignerProof"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/PublishGrant"
+          }
+        },
+        "required": ["tombstone", "sig", "signer"],
+        "additionalProperties": {}
+      },
+      "HandleClaimBody": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+          },
+          "domain": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "claimed_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          }
+        },
+        "required": ["v", "name", "domain", "author", "claimed_at"],
+        "additionalProperties": {},
+        "description": "The body of a claim of a name: author goes by name on the instance at domain."
+      },
+      "SignedHandleClaim": {
+        "description": "A claim of a name as it travels, with the same proof a block carries. Beyond this schema, every number in it is an integer from 0 to 2^53 - 1, every string is well-formed text and every time names a date that exists.",
+        "type": "object",
+        "properties": {
+          "claim": {
+            "$ref": "#/components/schemas/HandleClaimBody"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          },
+          "signer": {
+            "$ref": "#/components/schemas/SignerProof"
+          },
+          "grant": {
+            "$ref": "#/components/schemas/PublishGrant"
+          }
+        },
+        "required": ["claim", "sig", "signer"],
+        "additionalProperties": {}
+      },
+      "HandleReleaseBody": {
+        "type": "object",
+        "properties": {
+          "v": {
+            "type": "number",
+            "const": 1
+          },
+          "domain": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "released_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "moved_to": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$"
+          }
+        },
+        "required": ["v", "domain", "author", "released_at"],
+        "additionalProperties": {},
+        "description": "The body of a request to leave: author has left the instance at domain, and moved_to says where it went."
+      },
+      "SignedHandleRelease": {
+        "description": "A request to leave as it travels. Only a device of the author's own key may sign it. Beyond this schema, every number in it is an integer from 0 to 2^53 - 1, every string is well-formed text and every time names a date that exists.",
+        "type": "object",
+        "properties": {
+          "release": {
+            "$ref": "#/components/schemas/HandleReleaseBody"
+          },
+          "sig": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{128}$"
+          },
+          "signer": {
+            "$ref": "#/components/schemas/SignerProof"
+          }
+        },
+        "required": ["release", "sig", "signer"],
+        "additionalProperties": {}
+      },
+      "InstanceError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "malformed",
+              "unknown-version",
+              "address-mismatch",
+              "wrong-domain",
+              "bad-statement",
+              "wrong-device",
+              "bad-signature",
+              "removed",
+              "no-grant",
+              "bad-grant",
+              "wrong-author",
+              "not-registered",
+              "registration-closed",
+              "over-quota",
+              "name-reserved",
+              "too-many-names",
+              "not-found",
+              "method-not-allowed",
+              "stale",
+              "conflict",
+              "name-taken",
+              "withheld",
+              "unpublished",
+              "released",
+              "too-large",
+              "unsupported-media-type",
+              "ahead-of-clock",
+              "internal",
+              "unavailable"
+            ]
+          },
+          "message": {
+            "type": "string"
+          },
+          "item": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "list": {
+                    "type": "string",
+                    "enum": ["publish", "unpublish"]
+                  },
+                  "index": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": ["list", "index"],
+                "additionalProperties": {}
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "list": {
+                    "type": "string",
+                    "const": "profile"
+                  }
+                },
+                "required": ["list"],
+                "additionalProperties": {}
+              }
+            ]
+          },
+          "removal": {
+            "$ref": "#/components/schemas/DeviceRemoval"
+          },
+          "tombstone": {
+            "$ref": "#/components/schemas/SignedTombstone"
+          },
+          "release": {
+            "$ref": "#/components/schemas/SignedHandleRelease"
+          }
+        },
+        "required": ["code", "message"],
+        "additionalProperties": {},
+        "description": "What an instance says when it refuses, with the document that lets a reader verify why."
+      },
+      "ErrorAnswer": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/InstanceError"
+          }
+        },
+        "required": ["error"],
+        "additionalProperties": {},
+        "description": "The body of every answer that isn't a success."
+      },
+      "HealthAnswer": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": ["ok"],
+        "additionalProperties": {},
+        "description": "The instance is running."
+      },
+      "ApiDocument": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": {},
+        "description": "This document."
+      },
+      "InstanceLimits": {
+        "type": "object",
+        "properties": {
+          "block_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "request_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "blocks_per_author": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "bytes_per_author": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "names_per_author": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "items_per_write": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "removals_per_person": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["block_bytes", "request_bytes", "blocks_per_author", "bytes_per_author", "names_per_author", "items_per_write", "removals_per_person"],
+        "additionalProperties": {},
+        "description": "The limits an instance holds its callers to, which its operator sets."
+      },
+      "InstanceInfo": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "number",
+            "const": 1
+          },
+          "domain": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$"
+          },
+          "registration": {
+            "type": "string",
+            "enum": ["open", "listed"]
+          },
+          "limits": {
+            "$ref": "#/components/schemas/InstanceLimits"
+          },
+          "source": {
+            "type": "string"
+          }
+        },
+        "required": ["protocol", "domain", "registration", "limits", "source"],
+        "additionalProperties": {},
+        "description": "The instance's protocol, its domain, who may take a name, its limits and where its source is."
+      },
+      "WriteBlocksBody": {
+        "type": "object",
+        "properties": {
+          "publish": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignedBlock"
+            }
+          },
+          "unpublish": {
+            "maxItems": 1000,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignedTombstone"
+            }
+          },
+          "profile": {
+            "$ref": "#/components/schemas/SignedProfile"
+          }
+        },
+        "additionalProperties": {},
+        "description": "A write: blocks to publish, requests to unpublish and the author's card, stored together or not at all. It holds 1 to 1,000 items."
+      },
+      "WriteBlocksAnswer": {
+        "type": "object",
+        "properties": {
+          "published": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["stored", "resigned", "unchanged"]
+            }
+          },
+          "unpublished": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": ["unpublished", "unchanged"]
+            }
+          },
+          "profile": {
+            "type": "string",
+            "enum": ["stored", "resigned", "unchanged"]
+          }
+        },
+        "required": ["published", "unpublished"],
+        "additionalProperties": {},
+        "description": "One result for each item of a write, in the request's order."
+      },
+      "BlockSummary": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+          },
+          "fingerprint": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "published_at": {
+            "type": "string",
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}Z$"
+          },
+          "signer": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "device": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "withheld": {
+            "type": "boolean",
+            "const": true
+          }
+        },
+        "required": ["id", "fingerprint", "published_at", "signer", "device"],
+        "additionalProperties": {},
+        "description": "One published block in an author's list, without its body."
+      },
+      "BlockListAnswer": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockSummary"
+            }
+          },
+          "more": {
+            "type": "string",
+            "pattern": "^(?!\\.{1,2}$)[0-9A-Za-z._:-]{1,128}$"
+          }
+        },
+        "required": ["blocks"],
+        "additionalProperties": {},
+        "description": "A page of an author's blocks, in the order of their ids. more is the last id when there are more."
+      },
+      "TreeAnswer": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignedBlock"
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": ["blocks", "truncated"],
+        "additionalProperties": {},
+        "description": "A block and the published blocks under it. truncated says that the limit cut the answer short."
+      },
+      "ClaimAnswer": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": ["claimed", "renamed", "unchanged"]
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": ["result", "name", "author"],
+        "additionalProperties": {},
+        "description": "The answer of a claim of a name."
+      },
+      "HandleAnswer": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+          },
+          "domain": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[0-9]{1,5})?$"
+          },
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "current": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+          },
+          "claim": {
+            "$ref": "#/components/schemas/SignedHandleClaim"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/SignedProfile"
+          }
+        },
+        "required": ["name", "domain", "author", "current", "claim"],
+        "additionalProperties": {},
+        "description": "Who a name resolves to. current is the author's name today, which differs from name when name is a former one."
+      },
+      "AuthorAnswer": {
+        "type": "object",
+        "properties": {
+          "author": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "blocks": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+          },
+          "former_names": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+            }
+          },
+          "claim": {
+            "$ref": "#/components/schemas/SignedHandleClaim"
+          },
+          "release": {
+            "$ref": "#/components/schemas/SignedHandleRelease"
+          },
+          "profile": {
+            "$ref": "#/components/schemas/SignedProfile"
+          }
+        },
+        "required": ["author", "blocks"],
+        "additionalProperties": {},
+        "description": "What an instance holds about one author."
+      },
+      "ReleaseAnswer": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": ["released", "unchanged"]
+          },
+          "blocks_removed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": ["result", "blocks_removed"],
+        "additionalProperties": {},
+        "description": "The answer of a request to leave."
+      },
+      "DevicesAnswer": {
+        "type": "object",
+        "properties": {
+          "person": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "statements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceStatement"
+            }
+          },
+          "removals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceRemoval"
+            }
+          }
+        },
+        "required": ["person", "statements", "removals"],
+        "additionalProperties": {},
+        "description": "The device statements an instance has seen for a person, and the removals it holds."
+      },
+      "RemovalAnswer": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": ["stored", "unchanged"]
+          }
+        },
+        "required": ["result"],
+        "additionalProperties": {},
+        "description": "The answer of an uploaded removal."
+      },
+      "WellKnownAnswer": {
+        "type": "object",
+        "properties": {
+          "names": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "pattern": "^[a-z0-9](?:[a-z0-9]|-(?=[a-z0-9])){1,30}[a-z0-9]$"
+            },
+            "additionalProperties": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          }
+        },
+        "required": ["names"],
+        "additionalProperties": {},
+        "description": "The key of the name asked for, or no name."
+      }
+    }
+  }
+}

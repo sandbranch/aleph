@@ -139,6 +139,15 @@ describe('what a press points at', () => {
     expect(pointedAt($(root, '.hoist-title'), editor)).toMatchObject({ id: 'page-1' })
   })
 
+  it('names a formula’s page by its title at rest, its name and value standing where the text would (#1493)', () => {
+    const run = document.createElement('div')
+    run.className = 'hoist-title-run'
+    run.innerHTML =
+      '<div class="hoist-title" data-block-id="page-2">Total =SUM(ABOVE)</div><span class="formula-rest"><span class="formula-value">43.55</span></span>'
+    root.appendChild(run)
+    expect(pointedAt($(run, '.formula-value'), editor)).toMatchObject({ id: 'page-2', el: $(run, '.formula-rest') })
+  })
+
   it('leaves the formula’s own row, the controls, the chips and the badge ordinary, and tells a bullet apart', () => {
     expect(pointedAt(editor, editor)).toBeNull()
     expect(pointedAt($(root, '.block-tag'), editor)).toBeNull()

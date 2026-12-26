@@ -4,7 +4,9 @@ import { useOutlinerContext } from '../contexts/OutlinerContext.js'
 import { useOwnRows } from './useOwnRows.js'
 import { isWhole } from '../lib/held-list.js'
 import { usePageDrawnRows } from './useDrawnTemplate.js'
-import { useBlock } from './useBlock.js'
+import { useHoldReveal } from '../contexts/RevealGate.js'
+import { useBlock, usePageBlock } from './useBlock.js'
+import { RESULTS_WAIT_MS } from './usePrefetchPage.js'
 import { useChildren } from './useChildren.js'
 import { useSearchQuery } from './useSearchQuery.js'
 import { useSearchResults } from './useSearchResults.js'
@@ -27,7 +29,7 @@ interface PageRowsArgs {
  * its rows take from the page (the tag they're under, the fields it inherits).
  */
 export function usePageRows({ hoistedBlockId, hoistStack, listsCalendar, orphansOnly }: PageRowsArgs) {
-  const { block: hoistedBlock } = useBlock(hoistedBlockId)
+  const { block: hoistedBlock } = usePageBlock(hoistedBlockId)
   const isSearchKind = hoistedBlock?.kind === 'search'
   // The Library root (O7) can list only its orphans: its read leaves the
   // rest out, as a long list reads by window (EA10).
@@ -47,12 +49,14 @@ export function usePageRows({ hoistedBlockId, hoistStack, listsCalendar, orphans
   // search results. The hooks always run (stable hook order); we just pick
   // which list to render. `useSearchQuery` is fed the empty string for
   // non-search nodes so it short-circuits.
-  const { query: searchQuery } = useSearchQuery(isSearchKind ? hoistedBlockId : '')
+  const { query: searchQuery, loading: queryLoading } = useSearchQuery(isSearchKind ? hoistedBlockId : '')
   const safeQuery: SearchQuery | null = isSearchKind ? searchQuery : null
   const ctx = useOutlinerContext()
   // A hoisted search node is the whole page: its results hold while the
   // user works anywhere on it.
-  const { items: searchItems, loading: searchLoading } = useSearchResults(hoistedBlockId, safeQuery, { holdWithin: ctx.containerRef })
+  const { items: searchItems, loading: searchLoading, pending: searchPending } = useSearchResults(hoistedBlockId, safeQuery, { holdWithin: ctx.containerRef })
+  // A switch of view waits for them too, as long as a page read ahead does.
+  useHoldReveal(isSearchKind && (queryLoading || searchPending), RESULTS_WAIT_MS)
   useNewResultsLook(isSearchKind ? hoistedBlockId : null, searchItems, searchLoading)
   const onTagPage = hoistStack[hoistStack.length - 1] === TAGS_BLOCK_ID
   // A long list held in part (EA10): the page's rows go through the window

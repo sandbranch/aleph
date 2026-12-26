@@ -2,7 +2,7 @@
 // from this computer, and the forces each layout takes from them.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cosmosForces, DEFAULT_TUNING, loadTuning, settleForces, TUNING_KEY, TUNING_SLIDERS } from './graph-tuning'
+import { cosmosForces, DEFAULT_TUNING, loadTuning, REPULSION_MOST, repulsionBySize, settleForces, TUNING_KEY, TUNING_SLIDERS } from './graph-tuning'
 
 describe('loadTuning', () => {
   beforeEach(() => {
@@ -60,14 +60,29 @@ describe('TUNING_SLIDERS', () => {
 })
 
 describe('the forces', () => {
-  it("give cosmos.gl's tuned values at the default sliders", () => {
-    const f = cosmosForces(DEFAULT_TUNING, 300)
+  it("give cosmos.gl's tuned values at the default sliders, from the size part 1d tuned them at", () => {
+    const f = cosmosForces(DEFAULT_TUNING, 300, 2_370)
     expect(f.linkDistance).toBe(70)
     expect(f.linkSpring).toBeCloseTo(1)
     expect(f.repulsion).toBeCloseTo(32)
     expect(f.gravity).toBeCloseTo(0.1)
     expect(f.decay).toBe(300)
     expect(f.linkVariation).toEqual([1, 1])
+  })
+
+  // #2066: a smaller graph's run held it narrower than the finish, which then
+  // spread it out again; its repulsion grows as it shrinks, up to d3's charge.
+  it("push a smaller graph's nodes apart harder, up to d3-force's own charge, and a larger one's as tuned", () => {
+    const at = (count: number) => cosmosForces(DEFAULT_TUNING, 200, count).repulsion / 32
+    expect(at(2_370)).toBeCloseTo(1)
+    expect(at(100_000)).toBeCloseTo(1)
+    expect(at(1_200)).toBeCloseTo(repulsionBySize(1_200))
+    expect(at(480)).toBeCloseTo(3.31, 2)
+    expect(at(26)).toBeCloseTo(REPULSION_MOST)
+    expect(at(0)).toBeCloseTo(REPULSION_MOST)
+    // d3's charge in cosmos.gl's units: the same ratio at every slider.
+    expect(REPULSION_MOST).toBeCloseTo(-settleForces(DEFAULT_TUNING).charge / 32)
+    for (let count = 10; count < 5_000; count += 10) expect(repulsionBySize(count)).toBeGreaterThanOrEqual(repulsionBySize(count + 10))
   })
 
   it("give d3-force's values for a neighbourhood's settle", () => {

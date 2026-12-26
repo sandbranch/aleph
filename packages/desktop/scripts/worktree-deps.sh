@@ -22,6 +22,10 @@ if [ "$W" = "$M" ]; then
   exit 0
 fi
 
+# The loop over packages/* below reads from the worktree's root, wherever the
+# script was run from (backlog #2015).
+cd "$W"
+
 # The names a package.json declares, in dependencies and devDependencies.
 declared() {
   node -e 'const p = require(process.argv[1]);
@@ -44,11 +48,15 @@ link_aleph() {
   [ -L "$1/$2" ] || ln -s "$W/packages/$folder" "$1/$2"
 }
 
-# link_found <node_modules> <name>: for a package new on main, links the name
-# from the first node_modules of the main checkout that has it, root first,
-# with the commands it brings; fails when none has it. pnpm's commands are
-# shell scripts that find their package beside their own .bin folder, so a
-# link to one runs the package linked here.
+# link_found <node_modules> <name> <package.json>: for a package new on main,
+# links the name from the first node_modules of the main checkout that has it,
+# root first, with the commands it brings. pnpm's commands are shell scripts
+# that find their package beside their own .bin folder, so a link to one runs
+# the package linked here. A package that only another's dependencies bring is
+# in pnpm's store alone, so it is linked from there, at the version the
+# package.json declares or else the newest (2026-12-26: `ws`, which the relay
+# declares and the main checkout held only for the desktop's test tools).
+# Fails when neither has it.
 link_found() {
   for from in "$M/node_modules" "$M"/packages/*/node_modules; do
     [ -e "$from/$2" ] || continue
@@ -60,7 +68,19 @@ link_found() {
     done
     return 0
   done
-  return 1
+  store="$M/node_modules/.pnpm/${2//\//+}"
+  want=$(node -p 'const p = require(process.argv[1]); ({ ...p.dependencies, ...p.devDependencies })[process.argv[2]] ?? ""' "$3" "$2")
+  found=""
+  for dir in "$store@$want" "$store@${want}_"*; do
+    [ -e "$dir/node_modules/$2" ] && found="$dir/node_modules/$2" && break
+  done
+  if [ -z "$found" ]; then
+    newest=$(ls -d "$store@"* 2>/dev/null | sort -V -r | head -1)
+    [ -n "$newest" ] && [ -e "$newest/node_modules/$2" ] && found="$newest/node_modules/$2"
+  fi
+  [ -n "$found" ] || return 1
+  mkdir -p "$(dirname "$1/$2")"
+  ln -s "$found" "$1/$2"
 }
 
 for d in . packages/*; do
@@ -90,7 +110,7 @@ for d in . packages/*; do
     for name in $names; do
       case $name in
         @aleph/*) link_aleph "$dst" "$name" || missing="$missing $name" ;;
-        *) link_found "$dst" "$name" || missing="$missing $name" ;;
+        *) link_found "$dst" "$name" "$W/$d/package.json" || missing="$missing $name" ;;
       esac
     done
     echo "$d has no node_modules in the main checkout: made from its package.json.${missing:+ Not found anywhere:$missing}"

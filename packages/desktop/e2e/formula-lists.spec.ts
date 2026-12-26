@@ -19,7 +19,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from 'playwright'
 import { join } from 'node:path'
-import { gotoSection, launchWith, workspaceText, type Workspace } from './workspace.js'
+import { gotoSection, launchWith, tapInvokes, workspaceText, type Workspace } from './workspace.js'
 import { colourDistance, elementInk, mainColour, pixelsIn, textInk, type Ink, type Rgb } from './ink.js'
 import { drawer } from '../test-support/org-headings.js'
 import { present } from '@aleph/shared'
@@ -47,6 +47,11 @@ const STOCK = id(17)
 const ALL_STOCK = id(18)
 const LAST = id(19)
 const SPLIT = id(20)
+const SORTED = id(21)
+const S3 = id(22)
+const S9 = id(23)
+const S5 = id(24)
+const BELOW = id(25)
 /** The stock's rows: 60 lengths, 11 to 70. */
 const stockId = (n: number) => id(100 + n)
 const STOCK_ROWS = Array.from({ length: 60 }, (_, i) => `**** ${i + 11}\n${drawer(stockId(i + 11))}`).join('')
@@ -74,6 +79,14 @@ ${drawer(STOCK)}${STOCK_ROWS}**** All stock =SIBLINGS
 ${drawer(ALL_STOCK, FORMULA)}*** after everything
 ${drawer(LAST)}**** Colours =TEXTSPLIT("red, green, blue"; ", ")
 ${drawer(SPLIT, FORMULA)}`
+
+/** A formula that lists its own typed rows, and a row after it. */
+const OWN_ROWS = `*** Sorted =SORT(CHILDREN; 1; -1)
+${drawer(SORTED, FORMULA)}**** 3
+${drawer(S3)}**** 9
+${drawer(S9)}**** 5
+${drawer(S5)}*** below the sorted rows
+${drawer(BELOW)}`
 
 /** The workspace's headings, in order. */
 const headings = (dir: string) =>
@@ -114,8 +127,8 @@ async function open(page: Page, ...blocks: string[]) {
   }
 }
 
-async function withLists(fn: (page: Page, ws: Workspace) => Promise<void>) {
-  const ws = await launchWith(ORG)
+async function withLists(fn: (page: Page, ws: Workspace) => Promise<void>, more = '') {
+  const ws = await launchWith(ORG + more)
   try {
     await gotoSection(ws.page, 'Notebook')
     await expect(row(ws.page, WORKSHOP)).toBeVisible()
@@ -394,6 +407,20 @@ async function closeEditor(page: Page) {
   }
 }
 
+// With what the page gives a new row not read yet, Enter's row comes a round
+// trip after the key, and what is typed meanwhile is held (backlog #1753).
+test('= typed at once after an Enter whose row is still on its way makes a formula', async () => {
+  await withLists(async (page, ws) => {
+    await tapInvokes(ws.app, 'late', { delay: { channels: ['made_under', 'create_block'], ms: 400 } })
+    await caretAtEnd(page, row(page, LAST).locator('.block-editor-input'))
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('=siblings')
+    // The construction held: the caret was still in the row being left.
+    expect((await caretAt(page))?.block).toBe(LAST)
+    await expect.poll(() => headings(ws.dir)).toContain('*** =SIBLINGS')
+  })
+})
+
 test('a row whose value becomes a list as its editor closes opens once; folded by hand, it stays folded', async () => {
   await withLists(async (page, ws) => {
     await caretAtEnd(page, row(page, LAST).locator('.block-editor-input'))
@@ -484,6 +511,37 @@ test('the arrows cross from the typed rows into the node items, and out past the
     expect(await caretAt(page)).toEqual({ block: J30, inList: true })
     expect(await threadTo(LONG)).toBe('1px')
   })
+})
+
+test('a formula listing its own typed rows: the arrows stop at each row and at its copy, and Shift+↓ goes past the list', async () => {
+  await withLists(async (page) => {
+    await open(page, SORTED)
+    await expect.poll(() => itemTexts(page, SORTED)).toEqual(['9', '5', '3'])
+    await row(page, S3).locator('.block-editor-input').click()
+    expect(await caretAt(page)).toEqual({ block: S3, inList: false })
+    const stops = [
+      { block: S9, inList: false },
+      { block: S5, inList: false },
+      { block: S9, inList: true },
+      { block: S5, inList: true },
+      { block: S3, inList: true },
+      { block: BELOW, inList: false },
+    ]
+    for (const stop of stops) {
+      await page.keyboard.press('ArrowDown')
+      expect(await caretAt(page)).toEqual(stop)
+    }
+    for (const stop of [...stops.slice(0, -1).reverse(), { block: S3, inList: false }]) {
+      await page.keyboard.press('ArrowUp')
+      expect(await caretAt(page)).toEqual(stop)
+    }
+    // A copy is its row for a selection, which goes from the last typed row to the row after the list.
+    await row(page, S5).locator('.block-editor-input').click()
+    await page.keyboard.press('Shift+ArrowDown')
+    await expect(row(page, S5)).toHaveClass(/is-selected/)
+    await page.keyboard.press('Shift+ArrowDown')
+    await expect(row(page, BELOW)).toHaveClass(/is-selected/)
+  }, OWN_ROWS)
 })
 
 test('an empty list reads None and an error its token: nothing under either, and no fold mark', async () => {

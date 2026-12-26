@@ -28,7 +28,7 @@ async function watchFocusAtShow(page: Page, popup: string): Promise<void> {
 }
 
 for (const [entry, popup, input] of [
-  ['Add field…', '.picker-popover', '.picker-search'],
+  ['Add property…', '.picker-popover', '.picker-search'],
   ['Move to…', '.picker-popover', '.picker-search'],
 ] as const) {
   test(`${entry} opens with its search box focused, and takes a key typed at once`, async () => {

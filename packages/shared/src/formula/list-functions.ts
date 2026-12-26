@@ -97,6 +97,24 @@ function sortedBy(list: List, keys: readonly SortKey[]): List {
   )
 }
 
+/** The indexes of the tests that hold, as IF reads a test, an item at a time; the first error among them, if any. */
+function passing(tests: List, length: number): number[] | ErrorValue {
+  const kept: number[] = []
+  for (let i = 0; i < length; i++) {
+    const passes = toBoolean(itemAt(tests, i))
+    if (typeof passes !== 'boolean') return passes
+    if (passes) kept.push(i)
+  }
+  return kept
+}
+
+/** The indexes a comparison's mask holds 1 at (backlog #1713): its truths read with no item made. */
+function maskedIndexes(mask: Uint8Array): number[] {
+  const kept: number[] = []
+  for (let i = 0; i < mask.length; i++) if (mask[i] === 1) kept.push(i)
+  return kept
+}
+
 /** `FILTER(list; test; [fallback])`: the items whose test holds, as IF reads a test. Nothing passing is an empty list (D6), or the fallback when one is given. */
 function filter(call: FormulaCall): Arg {
   const list = listArg(call, 0)
@@ -105,12 +123,8 @@ function filter(call: FormulaCall): Arg {
   if (isError(tests)) return scalar(tests)
   const length = lengthOf(list)
   if (lengthOf(tests) !== length) return scalar(ERRORS.listsDiffer)
-  const kept: number[] = []
-  for (let i = 0; i < length; i++) {
-    const passes = toBoolean(itemAt(tests, i))
-    if (typeof passes !== 'boolean') return scalar(passes)
-    if (passes) kept.push(i)
-  }
+  const kept = tests.mask === undefined ? passing(tests, length) : maskedIndexes(tests.mask)
+  if (isError(kept)) return scalar(kept)
   if (kept.length === 0 && call.count > 2 && !call.missing(2)) return call.value(2)
   return pick(list, kept)
 }

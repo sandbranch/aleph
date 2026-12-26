@@ -159,6 +159,7 @@ const NULL_IN_PLAIN = [
   'viewWhere',
   'viewShow',
   'viewLayout',
+  'viewNumbered',
   'templateTag',
   'templateSourceId',
   'planning',

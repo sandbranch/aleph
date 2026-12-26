@@ -470,6 +470,15 @@ nonisolated enum Face {
         }
     }
 
+    /// How far under its line's top the middle of a capital stands, for Geist or `code`'s Geist Mono in
+    /// `style` at `typeSize`: what centres a number on a code block's first line (backlog #145).
+    static func capMiddle(code: Bool, _ style: Font.TextStyle, at typeSize: DynamicTypeSize) -> CGFloat {
+        guard let base = UIFont(name: name(code ? "GeistMono" : "Geist", .regular), size: size(of: style)) else { return 0 }
+        let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(typeSize))
+        let font = UIFontMetrics(forTextStyle: uiStyle(style)).scaledFont(for: base, compatibleWith: traits)
+        return font.ascender - font.capHeight / 2
+    }
+
     /// UIKit's text style for a SwiftUI one.
     static func uiStyle(_ style: Font.TextStyle) -> UIFont.TextStyle {
         switch style {

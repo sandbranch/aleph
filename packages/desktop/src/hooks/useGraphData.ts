@@ -1,10 +1,13 @@
 import { useContext, useEffect, useRef, useState } from 'react'
 import type { GraphDelta } from '@aleph/shared'
-import { GRAPH_CHUNK, GRAPH_NODE_WORDS, present } from '@aleph/shared'
+import { GRAPH_CHUNK, GRAPH_EDGE_WORDS, GRAPH_NODE_WORDS, present } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { GRAPH_SETTLED_MS, onGraphDelta } from '../services/graph-changes.js'
+import { graphLineService } from '../services/graph-line-service.js'
+import { PROPERTY_DEFINITIONS_TOPIC } from '../services/data-version-bridge.js'
 import { DataVersionContext, useTopicVersion } from '../contexts/DataVersion.js'
 import { shownText, subscribeShownText } from '../lib/shown-text.js'
+import { GraphLines } from '../lib/graph-lines.js'
 import { GraphNames } from '../lib/graph-names.js'
 import { HeldGraph, heldRecords, shapeOf, type GraphShape } from '../lib/held-graph.js'
 import { useShownCheck } from '../lib/shown-check.js'
@@ -21,7 +24,8 @@ import { useShownCheck } from '../lib/shown-check.js'
  * drag; Reset layout bumps `graph`, and the graph opens again.
  *
  * The shape holds no id or label (EA14d, part 3): the Graph reads them by
- * slot as it needs them (`names`), and a part forgets the ones it changed.
+ * slot as it needs them (`names`), and what each line is (`lines`,
+ * docs/plans/graph-line-names.md), and a part forgets the ones it changed.
  */
 export function useGraphData(shown = true) {
   const version = useTopicVersion('graph')
@@ -31,6 +35,10 @@ export function useGraphData(shown = true) {
   const { subscribe } = useContext(DataVersionContext)
   // A label holding a formula in its node's sentence shows its value (#1641).
   const [names] = useState(() => new GraphNames(slots => localDataService.graphNames(slots), undefined, (id, label) => shownText(id, label, subscribe)))
+  const [lines] = useState(() => new GraphLines(slots => graphLineService.lines(slots)))
+  // A field renamed, or its name at the other end: every line's names are read again.
+  const definitions = useTopicVersion(PROPERTY_DEFINITIONS_TOPIC)
+  useEffect(() => { lines.forgetAll() }, [lines, definitions])
   useEffect(() => subscribeShownText(() => { names.relabel() }), [names])
   const copyRef = useRef<GraphCopy | null>(null)
   const shownRef = useRef(shown)
@@ -39,6 +47,7 @@ export function useGraphData(shown = true) {
   useEffect(() => {
     const copy = new GraphCopy(
       names,
+      lines,
       next => {
         setData(next)
         setLoading(false)
@@ -57,7 +66,7 @@ export function useGraphData(shown = true) {
       copy.close()
       copyRef.current = null
     }
-  }, [names])
+  }, [names, lines])
 
   // Opened at mount and again at each `graph` bump: a Reset layout.
   useEffect(() => {
@@ -78,7 +87,7 @@ export function useGraphData(shown = true) {
     { toJSON: () => copyRef.current?.records() ?? null },
   )
 
-  return { data, names, loading, error }
+  return { data, names, lines, loading, error }
 }
 
 /** The window's copy. */
@@ -96,6 +105,7 @@ class GraphCopy {
 
   constructor(
     private readonly names: GraphNames,
+    private readonly lines: GraphLines,
     private readonly emit: (shape: GraphShape) => void,
     private readonly fail: (err: unknown) => void,
     private readonly shown: () => boolean,
@@ -125,7 +135,10 @@ class GraphCopy {
       .then(open => {
         if (this.closed || this.waiting !== waiting) return
         // Opened whole, a slot may hold another node than it did.
-        if (this.held !== null) this.names.forgetAll()
+        if (this.held !== null) {
+          this.names.forgetAll()
+          this.lines.forgetAll()
+        }
         this.held = new HeldGraph(open)
         this.waiting = null
         this.stale = true
@@ -180,8 +193,24 @@ class GraphCopy {
       return
     }
     if (renamed.length > 0) this.names.forget(renamed)
+    this.forgetLines(held, delta, renamed)
     if (shape) this.stale = true
     this.flush()
+  }
+
+  /** The lines a part may have changed: those it names, and those leaving a node it names. */
+  private forgetLines(held: HeldGraph, delta: GraphDelta, named: readonly number[]): void {
+    const slots: number[] = []
+    for (let i = 0; i < delta.edges.length; i += 4) slots.push(present(delta.edges[i]))
+    if (slots.length > 0) this.lines.forget(slots)
+    const ends = new Set(named)
+    if (ends.size > 0) this.lines.forgetFrom(ends, slot => held.edges[slot * GRAPH_EDGE_WORDS] ?? -1)
+    if (!this.lines.watched) return
+    // The card hides lines the window hasn't read: each leaving a node named.
+    if (ends.size > 0) {
+      for (let at = 0; at < held.edges.length; at += GRAPH_EDGE_WORDS) if (ends.has(present(held.edges[at]))) slots.push(at / GRAPH_EDGE_WORDS)
+    }
+    this.lines.changed(slots)
   }
 
   show(): void {

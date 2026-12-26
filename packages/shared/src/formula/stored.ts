@@ -14,40 +14,58 @@
 // nothing inside a string, and a name drops it: an escape changes no value.
 
 import { linkSpans } from '../link-spans.js'
-import { orgSpanAt, ZWSP } from '../org-code.js'
+import { isPost, isPre, isSpace, ZWSP } from '../org-code.js'
 import type { FormulaOptions } from '../types/formula.js'
 import { canonicalFormula, displayFormula } from './canonical.js'
 
 /** Org's markers, code's and emphasis's, each of which opens a span by the one rule. */
 const MARKERS = new Set(['=', '~', '*', '/', '+', '_'])
 
-/** Where in `text` a span opens first, a marker outside every link; -1 when none does. */
-function firstOpening(text: string): number {
-  // A span that would open inside a link's label stays inside it: Org
-  // reads the link first. One opening before a link can swallow it.
-  let at = 0
-  for (const [start, end] of [...linkSpans(text), [text.length, text.length] as const]) {
-    for (let i = at; i < start; i++) {
-      if (MARKERS.has(text.charAt(i)) && orgSpanAt(text, i, text.length) !== null) return i
-    }
-    at = end
+/** The last place each of Org's markers closes a span at, by what stands around it. */
+function lastCloses(text: string): Map<string, number> {
+  const closes = new Map<string, number>()
+  for (let j = 1; j < text.length; j++) {
+    const c = text.charAt(j)
+    if (MARKERS.has(c) && !isSpace(text[j - 1]) && isPost(text[j + 1])) closes.set(c, j)
   }
-  return -1
+  return closes
 }
 
 /**
  * `text` with a zero-width space after each marker where Org would open a
- * span, until it opens none. A space can let the marker after it open, so
- * the search runs again after each one.
+ * span, left to right, until it opens none.
+ *
+ * One walk is enough (#2029). A space can let the marker after it open, which
+ * the walk then reaches, and never one before it: a marker takes a space only
+ * with a closer further on, which an earlier marker of its kind saw too. What
+ * stands ahead of the walk is the text as given, so where each marker last
+ * closes is read once.
  */
 export function escapeFormulaMarkup(text: string): string {
-  let out = text
-  for (let guard = text.length; guard >= 0; guard--) {
-    const at = firstOpening(out)
-    if (at < 0) return out
-    out = out.slice(0, at + 1) + ZWSP + out.slice(at + 1)
+  const closes = lastCloses(text)
+  // A span that would open inside a link's label stays inside it: Org reads
+  // the link first. One opening before a link can swallow it. A space never
+  // goes into a link or makes one, so the links are read once.
+  const links = linkSpans(text)
+  let link = 0
+  let out = ''
+  let copied = 0
+  let spaced = false
+  for (let i = 0; i < text.length; i++) {
+    while ((links[link]?.[1] ?? Infinity) <= i) link++
+    spaced = (links[link]?.[0] ?? Infinity) > i && opensAt(text, i, spaced, closes)
+    if (!spaced) continue
+    out += text.slice(copied, i + 1) + ZWSP
+    copied = i + 1
   }
-  return out
+  return out + text.slice(copied)
+}
+
+/** Whether Org's rule opens a span at `text[i]`; `spaced` when a space has just gone in before it. */
+function opensAt(text: string, i: number, spaced: boolean, closes: ReadonlyMap<string, number>): boolean {
+  const c = text.charAt(i)
+  if (!MARKERS.has(c) || !(spaced || isPre(text[i - 1])) || i + 1 >= text.length || isSpace(text[i + 1])) return false
+  return (closes.get(c) ?? -1) >= i + 2
 }
 
 /** `text` without the zero-width spaces outside its links; a link's label keeps the ones its escape needs. */

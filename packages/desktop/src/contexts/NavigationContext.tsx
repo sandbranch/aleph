@@ -8,11 +8,12 @@ import { HOME_BLOCK_ID,
   TAGS_BLOCK_ID,
   type ActivityReport,
   type ActivityVia, dateOfId, present,
-  now } from '@aleph/shared'
+  now, nowDate, weekStartOf } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { readCalendarContinuous } from '../hooks/useCalendarView.js'
 import { closeWindow } from '../lib/ipc.js'
 import { historyScope } from '../lib/history-scope.js'
+import { isoOf } from '../lib/day-stream.js'
 import { reportActivity } from '../services/activity.js'
 import { splitRowSpan } from '../hooks/useRowFocusLog.js'
 import { MOTION } from '../lib/motion.js'
@@ -23,6 +24,12 @@ export type Section = 'home' | 'calendar' | 'library' | 'tags' | 'properties' | 
 
 export type AppView =
   | { type: 'section'; section: Section; focusBlockId?: string }
+  /**
+   * The weekly review (docs/plans/weekly-review.md): the week that starts on
+   * `week`, a Monday's date, or this week for null, which moves on with the
+   * days.
+   */
+  | { type: 'review'; week: string | null }
   | {
       type: 'block'
       rootId: string
@@ -59,6 +66,8 @@ interface NavigationContextValue {
   activeSection: Section | null
   navigateToSection: (section: Section, opts?: { resetToRoot?: boolean }) => void
   navigateToGraphFocused: (blockId: string) => void
+  /** Opens the weekly review on the week of `week`, this week for null. */
+  navigateToReview: (week: string | null) => void
   /** Opens the answer to "connect X to Y" as a page (TQ1). */
   navigateToTag: (tag: string) => void
   /**
@@ -76,6 +85,8 @@ interface NavigationContextValue {
    * pane's Map tab does when a pin replaces its location (side-pane-tabs).
    */
   jumpToBlock: (blockId: string, via: JumpVia, opts?: { fresh?: boolean }) => Promise<boolean>
+  /** The jump's first half: where it goes, read now, and pushed when the caller says (History's switch). */
+  readJump: (blockId: string) => Promise<((via: JumpVia, opts?: { fresh?: boolean }) => void) | null>
   navigateBack: () => void
   navigateForward: () => void
   canGoBack: boolean
@@ -147,6 +158,7 @@ function sectionForRoot(rootId: string): Section {
  * (docs/plans/library-out-of-paths.md, §1).
  */
 function sectionOf(view: AppView): Section | null {
+  if (view.type === 'review') return null
   if (view.type === 'section') return view.section
   if ((view.rootId === LIBRARY_BLOCK_ID || view.rootId === FAVORITES_BLOCK_ID) && view.pathFrom > 0) return null
   return sectionForRoot(view.rootId)
@@ -155,6 +167,8 @@ function sectionOf(view: AppView): Section | null {
 /** The page's node, for the activity log: the hoisted block, a section's anchor, the graph's focus. */
 function viewReport(view: AppView, via: ActivityVia): ActivityReport {
   const at = now()
+  // The review is no page: the log counts no time on it.
+  if (view.type === 'review') return { kind: 'view', at, via, block: null }
   if (view.type === 'block') {
     return { kind: 'view', at, via, block: view.blockId, stack: view.hoistStack, pathFrom: view.pathFrom }
   }
@@ -234,6 +248,7 @@ type StartViewTransition = (update: () => Promise<void>) => { finished: Promise<
 
 function isSameView(a: AppView, b: AppView): boolean {
   if (a.type !== b.type) return false
+  if (a.type === 'review' && b.type === 'review') return a.week === b.week
   if (a.type === 'section' && b.type === 'section') {
     if (a.section !== b.section) return false
     // Two graph views with different focus targets are distinct so the
@@ -556,6 +571,12 @@ export function NavigationProvider({
     pushView({ type: 'section', section: 'graph', focusBlockId: blockId }, 'graph')
   }, [pushView])
 
+  // Another week cross-fades as another section does.
+  const navigateToReview = useCallback((week: string | null) => {
+    const thisWeek = weekStartOf(isoOf(nowDate()))
+    pushView({ type: 'review', week: week === null || weekStartOf(week) >= thisWeek ? null : weekStartOf(week) }, 'section', { fade: true })
+  }, [pushView])
+
   // A tag page IS the tag block, hoisted in the ordinary outliner
   // (decision #5). There used to be a `{ type: 'tag' }` view backed by a
   // 702-line `TagView`, so the same tag reached two ways gave two different
@@ -591,21 +612,31 @@ export function NavigationProvider({
     if (next !== null) pushView(next, via)
   }, [pushView])
 
-  const jumpToBlock = useCallback(async (blockId: string, via: JumpVia, opts?: { fresh?: boolean }): Promise<boolean> => {
+  // Where a jump goes, read in the scope set as it is asked, and pushed when
+  // told: History pushes it in the commit that switches the version.
+  const readJump = useCallback(async (blockId: string): Promise<((via: JumpVia, opts?: { fresh?: boolean }) => void) | null> => {
     let place: { stack: string[]; pathFrom: number }
     try {
       place = jumpPlace(await localDataService.getBlockBreadcrumbs(blockId))
     } catch {
-      return false // why: in the trash, or gone: nowhere to open it.
+      return null // why: in the trash, or gone: nowhere to open it.
     }
+    // A section's own anchor opens the section.
+    const next = blockView(blockId, place.stack, place.stack.length === 0 ? 0 : place.pathFrom)
+    return (via, opts) => {
+      if (next !== null) pushView(next, via, opts?.fresh === true ? { fresh: true } : undefined)
+    }
+  }, [pushView])
+
+  const jumpToBlock = useCallback(async (blockId: string, via: JumpVia, opts?: { fresh?: boolean }): Promise<boolean> => {
+    const push = await readJump(blockId)
+    if (push === null) return false
     // The page's children and properties, read before it opens, so its
     // outline and Properties section land together, as on a hoist.
     await prefetchPage(blockId)
-    // A section's own anchor opens the section.
-    const next = blockView(blockId, place.stack, place.stack.length === 0 ? 0 : place.pathFrom)
-    if (next !== null) pushView(next, via, opts?.fresh === true ? { fresh: true } : undefined)
+    push(via, opts)
     return true
-  }, [pushView, prefetchPage])
+  }, [readJump, prefetchPage])
 
   // The stacks as of the last render, to choose whether a step fades.
   const backRef = useRef(back)
@@ -818,13 +849,14 @@ export function NavigationProvider({
     })
   }, [])
 
-  // A node an edit outside Aleph deleted (the backlog, 2026-10-23): once a
-  // reload lands, every view on it, on screen or kept by a tab, a section or
+  // A node an edit outside Aleph deleted (the backlog, 2026-10-23), or one
+  // deleted for good from anywhere (#2049): once a reload or the delete's
+  // change set lands, every view on it, on screen or kept by a tab, a section or
   // the way back and forward, moves up its path to the nearest place still
   // there (`settledView`). The page on screen fades to it, as a section
   // switch does. A version in History is left to History, whose close reads
   // everything again.
-  const settleTabs = useCallback(() => {
+  const settleTabs = useCallback((named: ReadonlySet<string> | null = null) => {
     if (historyScope() !== null) return
     const blockIds = (all: TabState[]) => [
       ...new Set(
@@ -834,7 +866,8 @@ export function NavigationProvider({
       ),
     ]
     const ids = blockIds(withActive())
-    if (ids.length === 0) return
+    // A change set that names none of them took none of them.
+    if (ids.length === 0 || (named !== null && !ids.some(id => named.has(id)))) return
     void heldBlocks(ids).then(held => {
       if (ids.every(id => held.has(id)) || historyScope() !== null) return
       const settle = (v: AppView) => settledView(v, held)
@@ -858,7 +891,8 @@ export function NavigationProvider({
       })
     }, () => {})
   }, [withActive, crossFade])
-  useEffect(() => localDataService.onWorkspaceReloaded(settleTabs), [settleTabs])
+  useEffect(() => localDataService.onWorkspaceReloaded(() => { settleTabs() }), [settleTabs])
+  useEffect(() => localDataService.onTrashChange(settleTabs), [settleTabs])
   // The tabs kept at the last launch may show a node deleted since, on
   // another computer or in an edit outside Aleph: they settle as a reload's do.
   const settledAtStart = useRef(kept === null)
@@ -892,9 +926,11 @@ export function NavigationProvider({
     activeSection,
     navigateToSection,
     navigateToGraphFocused,
+    navigateToReview,
     navigateToTag,
     navigateToBlock,
     jumpToBlock,
+    readJump,
     navigateBack,
     navigateForward,
     canGoBack,
@@ -912,7 +948,7 @@ export function NavigationProvider({
     hasClosedTab,
   }), [
     view, lastMove, activeSection, navigateToSection,
-    navigateToGraphFocused, navigateToTag, navigateToBlock, jumpToBlock, navigateBack, navigateForward,
+    navigateToGraphFocused, navigateToReview, navigateToTag, navigateToBlock, jumpToBlock, readJump, navigateBack, navigateForward,
     canGoBack, canGoForward, crossFade, tabSummaries, activeTabId, aheadTabId, openInNewTab, switchTab,
     closeTab, cycleTab, reorderTabs, reopenTab, hasClosedTab,
   ])

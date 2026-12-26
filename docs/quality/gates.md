@@ -69,8 +69,13 @@ pnpm knip
   specs, the audit harness, scripts and test helpers are entries; the
   `electron-vite`, `vitest` and `playwright` plugins read the main process,
   the preload, the renderer and the tests from their own configs), the
-  shared package (`soffice` is the formula oracle's binary). The lint
-  fixtures are ignored: they hold unused exports on purpose.
+  shared package (`soffice` is the formula oracle's binary). The phone
+  engine's `entry.ts` and its `ports/*.ts` are desktop entries too
+  (backlog #2033): only esbuild reaches them, from a path string in
+  `scripts/phone-engine.ts` and through the aliases that put a port in place
+  of `fs`, `better-sqlite3` and the other Node modules in the phone's bundle,
+  so knip sees no import of them. The lint fixtures are ignored: they hold
+  unused exports on purpose.
 - `graphology-layout-forceatlas2` is ignored in the desktop workspace: the
   Graph audit's harness (`audit/graph`) has its own `package.json` and its
   own install, and a worker of it imports the package.
@@ -113,7 +118,7 @@ pnpm depcruise       # depcruise packages --ignore-known
   a component imports no data service (`src/services`) and no `lib/ipc.ts`, a
   hook imports no component, the renderer data service imports no component
   and no hook, and the main process's services import nothing from the IPC
-  registry. **Rule 2, the server:** a tRPC router never imports the database
+  registry. **Rule 2, the server:** a router never imports the database
   folder, a service never imports a router. **Rule 3 and the package
   direction `shared <- org <- desktop and api`:** shared imports no package, org
   imports shared alone, embeddings imports no app package, the server and the
@@ -417,6 +422,14 @@ refused whatever the variable says, and a person who needs either runs the git
 command in their own terminal. A raise of a number the ratchet holds is a
 commit that starts with `ratchet:`, made after the user said so.
 
+**Reaching the gates session.** A session the hooks refuse hands the change to
+the gates session, with the diff and the reason. The gates session keeps a
+`working` note open on the board while it runs, which gives the name it runs
+under (Gates, since 2026-12-26), and `SendMessage` reaches it by that name.
+The refusal of a protected file and of a `ratchet:` commit both say so
+(`gate-lib.mjs`), so a refused session finds it without asking the user. When
+no gates session is running, the refused session tells the user, who starts one.
+
 **What reaches the user** (the user's word, 2026-12-23). The user's approval is
 needed only for a change that weakens a protection. The gates session decides
 every other change to a protected file itself, whoever asks for it: it reads
@@ -440,6 +453,15 @@ went to the user. The Mac check's icon flag (e22ee38b9) weakens nothing, and
 under this rule the gates session commits it alone. The rule changes no
 mechanism: a write to a protected file still needs the override, so the gates
 session runs with it.
+
+A new test step or job in a pull-request workflow that already runs
+contributors' code is the gates session's to decide, as long as the workflow
+keeps its trigger, its permissions and its secrets (the user's word,
+2026-12-25). Such a step gives a contributor's code no reach that the
+workflow's other steps don't already give it. A new workflow, and a change to
+a trigger, a permission or a secret, still go to the user. The unit
+workflow's `instance-image` job (N3, 4e7f5ba02) was the last of these steps to
+go to the user, and his yes of the same day drew this line.
 
 **`PostToolUse`: what remains.** After an edit to a TypeScript file under
 `packages/`, ESLint (the frozen violations stay silent) and the Prettier check

@@ -13,6 +13,7 @@ import {
   LABEL_LINE_EM,
   labelOpacity,
 } from './graph-labels.js'
+import { edgeDrawn, edgeFade, labelZoomOf, leavingLabels, nodeDrawn, nodeFade } from './graph-fades.js'
 import {
   bentControl,
   edgeAlpha,
@@ -24,6 +25,7 @@ import {
   RING_WIDTH,
   SEARCH_NODE_ALPHA,
 } from './graph-gl.js'
+import { layOutLineMarks } from './graph-line-paint.js'
 import { mixRgba, type ColorChannels, type GraphPaints } from './graph-paints.js'
 import { NO_PAINT, screenMeasures, type GraphCamera, type GraphScene, type GraphViewport } from './graph-scene.js'
 
@@ -108,10 +110,11 @@ export function paintOverlay(
   }
 
   // 1. The labels of the nodes below.
-  const nodeAlpha = (i: number): number => (searching && !matches.has(i) ? SEARCH_NODE_ALPHA : 1)
+  // A node a switch shows or hides fades, and its label with it (`scene.fades`).
+  const nodeAlpha = (i: number): number => (searching && !matches.has(i) ? SEARCH_NODE_ALPHA : 1) * nodeFade(scene, i)
   const isMarked = (i: number): boolean => (searching && matches.has(i)) || scene.focusedNode === i
   const markWidth = (i: number): number => (searching && matches.has(i) ? MATCH_WIDTH : FOCUS_WIDTH) * s
-  const labelAlphaOf = (i: number): number => labelOpacity(k, Number(scene.labelZoom[i]), scene.fadeZoom)
+  const labelAlphaOf = (i: number): number => labelOpacity(k, labelZoomOf(scene, i), scene.fadeZoom)
   const onScreen = (i: number, sx: number, sy: number, sr: number, labelAlpha: number): boolean => {
     const halfW = Math.max(sr, (Number(scene.width[i]) * labelScale) / 2)
     const bottom = sy + sr + (labelAlpha > 0 ? (LABEL_GAP_EM + (scene.lines[i]?.length ?? 0) * LABEL_LINE_EM) * px : 0)
@@ -147,19 +150,25 @@ export function paintOverlay(
   ctx.textAlign = 'center'
   ctx.textBaseline = 'alphabetic'
   const shown: number[] = []
-  for (let i = 0; i < scene.count; i++) {
-    if (scene.hidden[i] !== 0 || scene.raisedNodes.has(i)) continue
+  const consider = (i: number): void => {
+    if (scene.raisedNodes.has(i)) return
     const labelAlpha = labelAlphaOf(i)
-    if (labelAlpha <= 0) continue
+    if (labelAlpha <= 0) return
     const sx = Number(scene.x[i]) * k + tx
     const sy = Number(scene.y[i]) * k + ty
     const sr = Number(scene.r[i]) * s
     if (onScreen(i, sx, sy, sr, labelAlpha)) shown.push(i)
   }
+  for (let i = 0; i < scene.count; i++) if (scene.hidden[i] === 0) consider(i)
+  for (const i of leavingLabels(scene)) consider(i)
   if (shown.length > MOST_LABELS) {
     shown.sort((a, b) => Number(scene.rank[a]) - Number(scene.rank[b]))
     shown.length = MOST_LABELS
   }
+  // What the lines on screen say, zoomed in, under the labels and the veil.
+  const marks = layOutLineMarks(scene, camera, view)
+  marks?.paint(ctx, false, paints, channels)
+  ctx.textAlign = 'center'
   for (const i of shown) label(i, isMarked(i) ? paints.accent : paints.inkMuted, nodeAlpha(i) * labelAlphaOf(i))
 
   // 2. The node veil.
@@ -174,7 +183,7 @@ export function paintOverlay(
   if (scene.raisedEdges.size > 0) {
     worldSpace()
     for (const [e, state] of scene.raisedEdges) {
-      if (scene.edgeHidden[e] !== 0 || !edgeOnScreen(e)) continue
+      if (!edgeDrawn(scene, e) || !edgeOnScreen(e)) continue
       const t = state.t
       const { palette } = scene
       const rest = Number(scene.stroke[e])
@@ -189,7 +198,7 @@ export function paintOverlay(
         ctx.strokeStyle = g
       }
       ctx.lineWidth = lineWidth * (1 + t)
-      ctx.globalAlpha = edgeAlpha(scene, e, state.lit)
+      ctx.globalAlpha = edgeAlpha(scene, e, state.lit) * edgeFade(scene, e)
       ctx.setLineDash(scene.dashed[e] !== 0 ? [dash, dash] : NO_DASH)
       ctx.beginPath()
       strokeEdge(e)
@@ -197,12 +206,13 @@ export function paintOverlay(
     }
     ctx.setLineDash(NO_DASH)
     screenSpace()
+    marks?.paint(ctx, true, paints, channels)
   }
   if (scene.raisedNodes.size > 0) {
     ctx.textAlign = 'center'
     ctx.textBaseline = 'alphabetic'
     for (const [i, state] of scene.raisedNodes) {
-      if (scene.hidden[i] !== 0) continue
+      if (!nodeDrawn(scene, i)) continue
       const sx = Number(scene.x[i]) * k + tx
       const sy = Number(scene.y[i]) * k + ty
       const sr = Number(scene.r[i]) * s

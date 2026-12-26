@@ -227,7 +227,7 @@ it('keeps a chosen file that a block names by the time of the action', async () 
 // The index names a file only once this computer has taken the log that does: a computer seeded apart, or one
 // that has not taken a log it has heard of, would list the other's files as unused, and Clean up would move them
 // to the OS Trash, which sync carries to every computer (backlog #1353). `held` says the computer may not tell.
-describe.each(['not-writer', 'not-in-step'] as const)('on a computer held as %s', (held) => {
+describe.each(['not-writer', 'not-in-step', 'other-apart'] as const)('on a computer held as %s', (held) => {
   it('lists nothing as unused, though the folder holds a file no block names, and says why', () => {
     const root = mkdtempSync(join(tmpdir(), 'aleph-asset-storage-'))
     try {

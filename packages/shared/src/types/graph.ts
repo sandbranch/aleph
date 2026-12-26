@@ -93,6 +93,53 @@ export interface GraphNames {
   labels: Array<string | null>
 }
 
+/** A field on a line of the Graph (docs/plans/graph-line-names.md): the line's source holds it, its target is the value. */
+export interface GraphLineField {
+  /** Its definition's id, or `key:` and its key for one of a single block's own. */
+  id: string
+  name: string
+  /** The name its other end gives it, null for none: the one the holder's tag sets, else the field's. */
+  inverse: string | null
+}
+
+/** What joins a line's two nodes: the fields, and whether a link in text or a placement does too. */
+export interface GraphLine {
+  fields: GraphLineField[]
+  linked: boolean
+}
+
+/** Link lines by edge slot, as asked: null for a slot no link holds. */
+export interface GraphLines {
+  slots: number[]
+  lines: Array<GraphLine | null>
+}
+
+/** What the Graph's card leaves out of the lines: the fields unticked, by id, and every field's with Show properties off. */
+export interface GraphLineFilter {
+  fields: string[]
+  properties: boolean
+}
+
+/** The lines read whole: each field that draws one with how many, by name, the edge slots `GraphLineFilter` hides, ascending, and which of the filter's fields are gone for good. */
+export interface GraphLinesWhole {
+  fields: Array<{ id: string; name: string; count: number }>
+  hidden: number[]
+  gone: string[]
+}
+
+/** Edge slots a call of `graph_lines` reads at most. */
+export const GRAPH_LINES_MOST = 2_000
+
+/**
+ * Whether the card's filter hides a line: no link in text joins the pair,
+ * since links always show, and every field on it is unticked, or Show
+ * properties is off.
+ */
+export function lineHidden(fields: readonly string[], linked: boolean, off: ReadonlySet<string>, properties: boolean): boolean {
+  if (linked) return false
+  return !properties || fields.every((id) => off.has(id))
+}
+
 /**
  * Places a window found for node slots (EA14d, part 3): the window holds
  * the graph by slot, and the main process saves each place under the id

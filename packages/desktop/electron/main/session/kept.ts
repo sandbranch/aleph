@@ -10,6 +10,7 @@ import { SearchKeeper } from '../services/search-kept.js'
 import { ListKeeper } from '../services/list-kept.js'
 import { HolderKeeper } from '../services/holders-kept.js'
 import { UnlinkedKeeper } from '../services/unlinked-kept.js'
+import { RelatedFrames } from '../services/related-frame.js'
 import { DaysKeeper } from '../services/days-kept.js'
 import { ListFilters } from '../services/list-filter.js'
 import { FormulaKeeper } from '../services/formula-kept.js'
@@ -37,6 +38,8 @@ export function installKept(s: SessionOpen): void {
   // And the Unlinked mentions of each page whose names many rows say,
   // read on the same thread (EA15b part 10).
   s.unlinked = new UnlinkedKeeper({ build: searchRuns === null ? null : (id, rule) => searchRuns.unlinked(id, rule) })
+  // And what Related reads of each long page's subtree (backlog #1976).
+  s.related = new RelatedFrames()
   // And the Calendar's days, read first on the same thread (E110).
   s.days = new DaysKeeper({ read: searchRuns === null ? null : () => searchRuns.days(), verifyLog: s.changesLog })
   // And the rows each filtered list shows (docs/plans/view-filter.md):
@@ -160,7 +163,7 @@ export function installKept(s: SessionOpen): void {
   }
   // The kept views read everything again: the index built again, a large write rolled back, or a take landed.
   s.clearKept = () => {
-    for (const kept of [s.searches, s.lists, s.holders, s.unlinked, s.days, s.filters]) kept.clear()
+    for (const kept of [s.searches, s.lists, s.holders, s.unlinked, s.days, s.filters, s.related]) kept.clear()
     s.snapshots.searchesChanged('all')
     // The formulas are worked out again on the index open then, in a task (FX2).
     s.formulas.rebuild(() => s.current?.ctx ?? null)

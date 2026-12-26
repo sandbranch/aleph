@@ -71,10 +71,11 @@ function outcome(done: CleanedUp, unused: number, w: SystemWords): string[] {
   return out
 }
 
-/** What the Unused row says while Clean up is held: another computer writes the files, or this one is catching up (backlog #1353). */
+/** What the Unused row says while Clean up is held: another computer writes the files, this one is catching up (backlog #1353), or another's edits can't reach it yet (#1952). */
 const HELD_LINE: Record<AssetCleanupHold, string> = {
   'not-writer': 'Another computer looks after these files. Clean up from there.',
   'not-in-step': 'This computer is still catching up with your others. Clean up waits until it has.',
+  'other-apart': 'Another of your computers may have changes that haven’t reached this one. Open Aleph on it, and Clean up will wait until they arrive.',
 }
 
 /** Why Clean up is held, from the stats still being counted (null) or counted. */

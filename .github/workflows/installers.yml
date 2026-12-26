@@ -69,6 +69,8 @@ jobs:
         run: pnpm exec tsx scripts/map-world.ts
       - name: Build
         run: node_modules/.bin/electron-vite build
+      - name: The package holds what the main process loads
+        run: pnpm exec tsx scripts/check-runtime-dependencies.ts
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: node_modules/.bin/electron-builder --win --config electron-builder.release.yml --publish never $(node scripts/aleph-version.mjs --builder)

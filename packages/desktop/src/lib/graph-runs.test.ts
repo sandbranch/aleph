@@ -68,6 +68,7 @@ describe('nodeRadius and isLocal', () => {
     source,
     target,
     edgeKind: Uint8Array.from([1, 1]),
+    edgeSlots: Int32Array.from([0, 1]),
     firstNeighbour,
     neighbours,
     tags: [],

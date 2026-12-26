@@ -34,6 +34,10 @@ export interface ExportRow {
   task?: 'open' | 'done'
   /** The row's note, one line, read as a paragraph after the row. */
   note?: string
+  /** The row's number in a numbered list, as the page shows it: `2.1`. */
+  number?: string
+  /** The number makes the row a list item (an outline's), where a document's heading carries it in its text. */
+  listed?: true
   children: readonly ExportRow[]
 }
 
@@ -43,13 +47,25 @@ export interface ExportNode {
   rows: readonly ExportRow[]
 }
 
+/** Where a block stands in a numbered list. */
+export interface Numbered {
+  /** The number its row shows. */
+  number?: string
+  /** The row is a list item: `depth` numbered rows stand above it, and `place` is its own in its list. */
+  item?: { depth: number; place: string }
+  /** The block stands under `under` list items, as their text does: a note, a row no list numbers. */
+  under?: number
+}
+
 /** One block of the document as written, in reading order. */
-export type DocBlock =
-  | { type: 'heading'; level: number; runs: readonly InlineRun[]; task?: 'open' | 'done' }
-  | { type: 'paragraph'; runs: readonly InlineRun[]; task?: 'open' | 'done' }
-  | { type: 'code'; text: string; language?: string }
-  | { type: 'quote'; runs: readonly InlineRun[] }
-  | { type: 'figure'; label: string; path: string }
+export type DocBlock = Numbered &
+  (
+    | { type: 'heading'; level: number; runs: readonly InlineRun[]; task?: 'open' | 'done' }
+    | { type: 'paragraph'; runs: readonly InlineRun[]; task?: 'open' | 'done' }
+    | { type: 'code'; text: string; language?: string }
+    | { type: 'quote'; runs: readonly InlineRun[] }
+    | { type: 'figure'; label: string; path: string }
+  )
 
 /** The document a node reads as: the title and its blocks. */
 export interface ExportDocument {

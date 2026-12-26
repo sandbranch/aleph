@@ -67,3 +67,23 @@ describe('formatNumber', () => {
     expect(formatNumber(-0, '.')).toBe('0')
   })
 })
+
+describe('the number cuts (backlog #1292)', () => {
+  it('reads the same after a thousand calls with both marks mixed', () => {
+    for (let n = 0; n < 1000; n++) {
+      expect(readNumber('1.234,50', ',')).toBe(1234.5)
+      expect(readNumber('1,234.50', '.')).toBe(1234.5)
+      expect(readNumber('1,5', '.')).toBeNull()
+      expect(readNumber('12,40', ',')).toBe(12.4)
+    }
+  })
+
+  it('writes a whole number as its 15 significant digits say it, in both marks', () => {
+    for (const n of [0, 1, -1, 7, 42, 999999999999999, -999999999999999, 1e15 - 1, 2 ** 53 - 1, 1e15, -1e21]) {
+      const shown = Number(n.toPrecision(15)).toString().replace('e', 'E')
+      expect(formatNumber(n, '.')).toBe(shown)
+      expect(formatNumber(n, ',')).toBe(shown.replace('.', ','))
+    }
+    expect(formatNumber(-0, ',')).toBe('0')
+  })
+})

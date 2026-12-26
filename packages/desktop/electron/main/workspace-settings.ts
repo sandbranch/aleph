@@ -32,8 +32,8 @@ import type { Database } from 'better-sqlite3'
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import {
-  CLOUD_ONLY_CODE,
   ONLINE_ONLY_CODE,
+  placeholderByCode,
   DEFAULT_WORKSPACE_SETTINGS,
   hostTimeZone,
   isTimeZone,
@@ -54,7 +54,7 @@ import {
   type NumbersSettings,
   type WorkspaceSettings,
 } from '@aleph/shared'
-import { askAway, cloudPlaceholder, onlineOnlyFile } from './workspace-folder.js'
+import { askAway, onlineOnlyFile, placeholderAt } from './workspace-folder.js'
 
 export const SETTINGS_DIR = '.aleph'
 const FILE_NAME = 'settings.json'
@@ -117,11 +117,12 @@ function readSettingsFile(dir: string): SettingsFile {
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'))
   } catch (err) {
-    // why: only a missing file is gone; any other failure is told apart, so no write replaces what it couldn't read. One iCloud keeps online only (#1400) is one it couldn't read.
+    // why: only a missing file is gone; any other failure is told apart, so no write replaces what it couldn't read. One under a sync service's placeholder (#1400, #1942) is one it couldn't read.
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return { kind: 'unreadable', err }
-    if (!existsSync(cloudPlaceholder(path))) return { kind: 'missing' }
-    askAway(path, CLOUD_ONLY_CODE)
-    return { kind: 'unreadable', err: Object.assign(new Error('iCloud keeps it online only'), { code: CLOUD_ONLY_CODE }) }
+    const code = placeholderAt(path)
+    if (code === null) return { kind: 'missing' }
+    askAway(path, code)
+    return { kind: 'unreadable', err: Object.assign(new Error(`${placeholderByCode(code)?.service ?? 'A sync service'} keeps it online only`), { code }) }
   }
   const settings = readSettingsFileJson(raw)
   // Another file's, which no write replaces either.

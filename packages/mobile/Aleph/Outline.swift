@@ -35,6 +35,10 @@ nonisolated struct VisibleRow: Identifiable, Sendable, Equatable {
     /// For such a row, the place it is listed at (its parent's id), when the group lists a row once a place; the
     /// path above it is that place's. Nil: the row's own path.
     var place: String? = nil
+    /// A node of a formula's list, under the rows typed there: it takes no number (backlog #145).
+    var listed = false
+    /// Its number in a numbered list (`Outline.numbered`).
+    var number: RowNumber? = nil
 }
 
 /// A card in a line: the row it stands for, under the key the row would have in an outline.
@@ -197,6 +201,7 @@ nonisolated enum Outline {
                 }
                 var visible = VisibleRow(id: k, node: row.id, depth: depth, clone: row.clone == true, cycle: cycle)
                 visible.ruled = i == typed && typed > 0
+                visible.listed = i >= typed
                 visible.parent = key
                 visible.list = id
                 // Under a filter, a row opens on the rows it shows there: its bullet says so.
@@ -250,6 +255,10 @@ nonisolated struct DocumentRow: Identifiable, Sendable, Equatable {
     var list: String? = nil
     /// A Template row its day draws from no block, read as its copy reads (`DrawnTemplate`).
     var drawn = false
+    /// A node of a formula's list, which takes no number (backlog #145).
+    var listed = false
+    /// A heading's number in a numbered document (`Outline.numbered`).
+    var number: RowNumber? = nil
 }
 
 extension Outline {
@@ -289,9 +298,9 @@ extension Outline {
                 let opens = node.kind != "search" && i < typed && !path.contains(row.id)
                 let under = opens ? children(of: row.id, child, within: filter(of: child, above: below)) : []
                 if under.isEmpty && !(opens && drawn?.draws(in: row.id) == true) {
-                    out.append(DocumentRow(id: k, node: row.id, heading: nil, parent: key, list: id))
+                    out.append(DocumentRow(id: k, node: row.id, heading: nil, parent: key, list: id, listed: i >= typed))
                 } else {
-                    out.append(DocumentRow(id: k, node: row.id, heading: depth, parent: key, list: id))
+                    out.append(DocumentRow(id: k, node: row.id, heading: depth, parent: key, list: id, listed: i >= typed))
                     walk(row.id, key: k, depth: depth + 1, path: path.union([row.id]), above: below)
                 }
             }

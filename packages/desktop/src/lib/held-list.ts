@@ -1,5 +1,6 @@
-import type { BlockWithPlacement, ListAt, ListWindow } from '@aleph/shared'
+import type { BlockWithPlacement, ChildrenWindowRead, ListAt, ListWindow } from '@aleph/shared'
 import { present } from '@aleph/shared'
+import { keepUnchangedRows } from './keep-rows.js'
 
 // A list as the window holds it (EA10, docs/plans/ea10-long-lists-by-window.md,
 // §3): its length, and the rows of the windows read, each run of them with
@@ -293,4 +294,121 @@ export function fitEdit(before: HeldList, after: readonly BlockWithPlacement[]):
     shift += present(counts[r]) - count
   })
   return { rows: after, runs: out, length: before.length + shift }
+}
+
+/** A list read back as it is held: the same rows, as they were, in the same runs, at the same length. */
+export function sameHeld(was: HeldList, now: HeldList): boolean {
+  return (
+    was.length === now.length &&
+    was.runs.length === now.runs.length &&
+    was.runs.every(([start, count], i) => present(now.runs[i])[0] === start && present(now.runs[i])[1] === count) &&
+    keepUnchangedRows(was.rows, now.rows) === was.rows
+  )
+}
+
+/** The windows one call answered, as the lists they are of: each list's share is how many reads it asked for. */
+export function heldFrom(windows: readonly ListWindow[], shares: readonly number[]): HeldList[] {
+  let from = 0
+  return shares.map((share) => {
+    const own = windows.slice(from, from + share)
+    from += share
+    return own.length === 1 ? heldOf(present(own[0])) : withWindows({ rows: [], runs: [], length: own[0]?.length ?? 0 }, own)
+  })
+}
+
+/** A list read whole by `fetchLists`, cut into the windows asked: how a test's fetcher answers. */
+export function windowsOfWhole(
+  fetchLists: (parentIds: Array<string | null>) => Promise<BlockWithPlacement[][]>,
+): (reads: ChildrenWindowRead[]) => Promise<ListWindow[]> {
+  return async (reads) => {
+    const lists = await fetchLists(reads.map((r) => r.parentId))
+    return reads.map((r, i) => {
+      const whole = r.orphansOnly === true ? present(lists[i]).filter((row) => row.orphan === true) : present(lists[i])
+      return windowOfWhole(whole, { at: r.at, count: r.count })
+    })
+  }
+}
+
+/** Rows a list held and let go: the index of the first, and the placement at each index from there. */
+export interface LetGo {
+  start: number
+  ids: readonly string[]
+}
+
+/**
+ * Which placement stands at each index no window of `now` holds, as far as
+ * the list held it before: `before`, and `known` of what `before` had let go
+ * itself. A row window keeps a row's measured height by its placement, so a
+ * row let go above the view keeps the room it took; named by its index it
+ * fell back to the estimate, and the view moved by the difference (#2021).
+ * Each gap follows the held row next to it, so a row made or taken away
+ * between the two lists moves what comes after it along. A row held now is in
+ * no gap.
+ */
+export function letGoAfter(before: HeldList, known: readonly LetGo[], now: HeldList): readonly LetGo[] {
+  if (now === before) return known
+  if (isWhole(now)) return []
+  const heldBefore = new Map(indexed(before).map(([index, row]) => [row.placement.id, index]))
+  const heldNow = new Set(now.rows.map((row) => row.placement.id))
+  // Of the rows let go earlier, which grow with the scroll, only one new to the held rows can have come back.
+  const arrived = new Set([...heldNow].filter((id) => !heldBefore.has(id)))
+  const was: Array<LetGo & { held: ReadonlySet<string> }> = known.map((stretch) => ({ ...stretch, held: arrived }))
+  let offset = 0
+  for (const [start, count] of before.runs) {
+    was.push({ start, ids: before.rows.slice(offset, offset + count).map((row) => row.placement.id), held: heldNow })
+    offset += count
+  }
+  const out: LetGo[] = []
+  for (const [lo, hi] of missing(now, 0, now.length - 1)) {
+    const shift = shiftBeside(heldBefore, now, lo, hi)
+    if (shift === null) continue
+    for (const { start, ids, held } of was) {
+      const from = Math.max(lo - shift, start)
+      const to = Math.min(hi - shift, start + ids.length - 1)
+      if (from <= to) out.push(...without({ start: from + shift, ids: ids.slice(from - start, to - start + 1) }, held))
+    }
+  }
+  return joined(out)
+}
+
+/** How far the rows beside the gap `[lo, hi]` moved: the nearest one held before, of the run it follows or, at the list's start, precedes. */
+function shiftBeside(heldBefore: ReadonlyMap<string, number>, now: HeldList, lo: number, hi: number): number | null {
+  const run = runAt(now, lo > 0 ? lo - 1 : hi + 1)
+  if (run === undefined) return null
+  const rows = run.rows.map((row, i) => ({ was: heldBefore.get(row.placement.id), is: run.start + i }))
+  const nearest = (lo > 0 ? rows.reverse() : rows).find((row) => row.was !== undefined)
+  return nearest?.was === undefined ? null : nearest.is - nearest.was
+}
+
+/** `stretch` without the placements in `held`, split where one stood. */
+function without(stretch: LetGo, held: ReadonlySet<string>): LetGo[] {
+  if (held.size === 0 || !stretch.ids.some((id) => held.has(id))) return [stretch]
+  const out: LetGo[] = []
+  let from = 0
+  const cut = (to: number) => {
+    if (to > from) out.push({ start: stretch.start + from, ids: stretch.ids.slice(from, to) })
+    from = to + 1
+  }
+  stretch.ids.forEach((id, i) => {
+    if (held.has(id)) cut(i)
+  })
+  cut(stretch.ids.length)
+  return out
+}
+
+/** Stretches in order, those that follow each other as one. */
+function joined(stretches: LetGo[]): readonly LetGo[] {
+  const out: LetGo[] = []
+  for (const s of stretches.sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1]
+    if (last !== undefined && last.start + last.ids.length === s.start) out[out.length - 1] = { start: last.start, ids: [...last.ids, ...s.ids] }
+    else out.push(s)
+  }
+  return out
+}
+
+/** The placement let go at `index`, if the list held it before. */
+export function letGoAt(stretches: readonly LetGo[], index: number): string | undefined {
+  for (const { start, ids } of stretches) if (index >= start && index < start + ids.length) return ids[index - start]
+  return undefined
 }

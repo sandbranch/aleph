@@ -3,6 +3,8 @@
 // what this computer keeps of it. Part 2, the pins: each place as the map
 // draws it, with its notes counted.
 
+import type { FieldAddress, LibraryNodeUsage } from './block.js'
+
 /**
  * Whether the map draws detail from the web (Settings › Places › Map): not
  * asked yet, yes, or no. Until a yes, nothing about the map reaches the web,
@@ -44,6 +46,39 @@ export interface WorldPlace {
 export interface AddedPlace {
   id: string
   made: string[]
+}
+
+/** The answer to "another name for it, or a separate place?" (docs/plans/your-places-once.md): the place asked about, and which. */
+export interface NameChoice {
+  as: 'other-name' | 'separate'
+  id: string
+}
+
+/**
+ * What naming where you stand did: a place made (itself and the places above
+ * it the naming made), one you had there taken (`added`: the name it gained),
+ * or nothing yet, asking about the nearest place of yours around you.
+ */
+export type NamedHere =
+  | { kind: 'made'; id: string; made: string[] }
+  | { kind: 'had'; id: string; name: string; quiet: boolean; added?: { name: string; before: string[]; after: string[] } }
+  | { kind: 'ask'; covers: { id: string; name: string } }
+
+/** What removing a place you named would touch (docs/plans/your-places-once.md). */
+export interface PlaceRemoval {
+  id: string
+  /** The Library holds it, so its Delete everywhere takes it. */
+  filed: boolean
+  /** The part-of values of the places that name it: each takes `above` in its place. */
+  inside: Array<{ valueId: string; field: FieldAddress }>
+  /** The place it is part of, or null. */
+  above: { id: string; name: string } | null
+  /** The place the notes made there show once it is gone, or null. */
+  shows: string | null
+  /** The notes made there. */
+  notes: number
+  /** What the delete's confirm counts, the values of `inside` aside. */
+  usage: LibraryNodeUsage
 }
 
 /** What this computer keeps of the map's pieces fetched from the web, in app data. */

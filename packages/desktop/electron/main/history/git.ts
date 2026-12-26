@@ -30,7 +30,7 @@ export interface Git {
  * answer is held whole up to it. `ALEPH_GIT_MAX_OUTPUT` sets another, which
  * a test lowers to meet it.
  */
-const maxOutput = (): number => Number(process.env['ALEPH_GIT_MAX_OUTPUT'] ?? 512 * 1024 * 1024)
+export const maxOutput = (): number => Number(process.env['ALEPH_GIT_MAX_OUTPUT'] ?? 512 * 1024 * 1024)
 
 /** The first of `candidates` that exists, or null: history is off without one. */
 export function locateGit(candidates: readonly string[]): string | null {

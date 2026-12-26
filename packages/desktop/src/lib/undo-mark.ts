@@ -24,6 +24,8 @@ export function markTouched(touched: { blocks: readonly string[]; placements: re
   const selectors = [
     ...touched.blocks.map((id) => `.outline-item-row[data-row-block-id="${CSS.escape(id)}"]`),
     ...touched.blocks.map((id) => `.hoist-title[data-block-id="${CSS.escape(id)}"]`),
+    // A formula's title at rest is its name and value, its editor out of sight (#1493).
+    ...touched.blocks.map((id) => `.hoist-title-run:has(> .hoist-title[data-block-id="${CSS.escape(id)}"]) > .formula-rest`),
     ...touched.placements.map((id) => `.outline-item-row[data-placement-id="${CSS.escape(id)}"]`),
   ]
   if (selectors.length === 0) return

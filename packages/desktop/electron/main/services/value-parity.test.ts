@@ -463,7 +463,7 @@ describe('the Trash', () => {
     { filmTrashed((ctx, db, watch) => {
       expect(heldWith(db, W)).toBe(OUT)
       // The play's `motto` cleared: the film's field alone holds the node now.
-      expect(removeValue(ctx, present(valueIdOf(db, G, W)), true)).toEqual({ trashed: null })
+      expect(removeValue(ctx, present(valueIdOf(db, G, W)), true).trashed).toBeNull()
       watch.settle()
       expect(valuesOf(db, W)).toBe(1)
       expect(heldWith(db, W)).toBe(F)

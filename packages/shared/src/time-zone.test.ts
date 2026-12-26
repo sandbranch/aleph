@@ -61,6 +61,35 @@ function spread(): number[] {
   return out
 }
 
+/**
+ * Where `zone`, the process's own, reads or writes an instant otherwise than Date does. Plain comparisons with one
+ * `expect` on the list: an `expect` per instant took most of each case's time, past vitest's limit on a loaded Mac
+ * (backlog #1985).
+ */
+function apartFromDate(instants: number[], zone: string): string[] {
+  const apart: string[] = []
+  const check = (ms: number, what: string, got: number, date: number): void => {
+    if (got !== date) apart.push(`${zone} at ${new Date(ms).toISOString()}: ${what} is ${got}, Date's ${date}`)
+  }
+  for (const ms of instants) {
+    const at = new Date(ms)
+    const wall = wallTime(ms, zone)
+    check(ms, 'the year', wall.y, at.getFullYear())
+    check(ms, 'the month', wall.m, at.getMonth() + 1)
+    check(ms, 'the day', wall.d, at.getDate())
+    check(ms, 'the hour', wall.h, at.getHours())
+    check(ms, 'the minute', wall.min, at.getMinutes())
+    check(ms, 'the weekday', wall.dow, at.getDay())
+    // Every wall time near a change, the skipped and the doubled among
+    // them, read back as Date reads it.
+    const back = new Date(wall.y, wall.m - 1, wall.d, wall.h, wall.min).getTime()
+    check(ms, 'the wall time read back', zonedInstant(wall.y, wall.m, wall.d, wall.h, wall.min, zone), back)
+    const skipped = new Date(wall.y, wall.m - 1, wall.d, wall.h + 1, wall.min).getTime()
+    check(ms, 'an hour on read back', zonedInstant(wall.y, wall.m, wall.d, wall.h + 1, wall.min, zone), skipped)
+  }
+  return apart
+}
+
 describe('a zone that is the process\'s own', () => {
   for (const zone of ZONES) {
     it(`reads and writes ${zone} as Date does`, () => {
@@ -69,24 +98,7 @@ describe('a zone that is the process\'s own', () => {
       const instants = [...aroundChanges(), ...spread()]
       // Kathmandu's clock last changed in 1986.
       expect(instants.length).toBeGreaterThanOrEqual(3000)
-      for (const ms of instants) {
-        const at = new Date(ms)
-        const wall = wallTime(ms, zone)
-        expect(wall, `${zone} at ${at.toISOString()}`).toEqual({
-          y: at.getFullYear(),
-          m: at.getMonth() + 1,
-          d: at.getDate(),
-          h: at.getHours(),
-          min: at.getMinutes(),
-          dow: at.getDay(),
-        })
-        // Every wall time near a change, the skipped and the doubled among
-        // them, read back as Date reads it.
-        const back = new Date(wall.y, wall.m - 1, wall.d, wall.h, wall.min).getTime()
-        expect(zonedInstant(wall.y, wall.m, wall.d, wall.h, wall.min, zone), `${zone} ${JSON.stringify(wall)}`).toBe(back)
-        const skipped = new Date(wall.y, wall.m - 1, wall.d, wall.h + 1, wall.min).getTime()
-        expect(zonedInstant(wall.y, wall.m, wall.d, wall.h + 1, wall.min, zone)).toBe(skipped)
-      }
+      expect(apartFromDate(instants, zone)).toEqual([])
     })
   }
 })
@@ -94,14 +106,16 @@ describe('a zone that is the process\'s own', () => {
 describe('a zone that is not the process\'s', () => {
   it('reads back the moment it wrote, wherever the process runs', () => {
     moveClockTo('Atlantic/Cape_Verde')
+    const apart: string[] = []
     for (const zone of ZONES) {
       for (const ms of spread()) {
         const w = wallTime(ms, zone)
         const back = zonedInstant(w.y, w.m, w.d, w.h, w.min, zone)
         // The hour a clock goes back reads as its first pass.
-        expect(back === ms || back === ms - HOUR || back === ms - HOUR / 2, `${zone} ${new Date(ms).toISOString()}`).toBe(true)
+        if (back !== ms && back !== ms - HOUR && back !== ms - HOUR / 2) apart.push(`${zone} ${new Date(ms).toISOString()}`)
       }
     }
+    expect(apart).toEqual([])
   })
 
   it('writes a September meeting at 10:00 in Lisbon as 10:00, in Cape Verde', () => {

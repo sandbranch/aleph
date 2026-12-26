@@ -1,5 +1,6 @@
 import { useEffect, useSyncExternalStore } from 'react'
 import { getPlaces, placeReading } from '../lib/ipc.js'
+import { LOCATION_SETTINGS, SYSTEM_NAME } from '../lib/platform.js'
 
 /** How often the window reads where the computer is while Places is on. */
 const EVERY_MS = 5 * 60_000
@@ -93,4 +94,19 @@ export function usePlaceReadings(): void {
       window.removeEventListener('aleph:places-changed', read)
     }
   }, [])
+}
+
+/** What the location row says for each state: the system's settings named where it can open them. */
+export function locationWords(state: LocationState): string {
+  const where = LOCATION_SETTINGS === null ? 'in your system’s location settings' : `under ${LOCATION_SETTINGS}`
+  switch (state.kind) {
+    case 'found':
+      return `Aleph knows where you are, to within about ${Math.max(10, Math.round(state.accuracy / 10) * 10).toLocaleString('en')} metres.`
+    case 'denied':
+      return `${SYSTEM_NAME} doesn’t let Aleph read your location. Allow Aleph ${where}.`
+    case 'unavailable':
+      return `${SYSTEM_NAME} couldn’t tell where you are. Check that location services are on ${where}.`
+    default:
+      return 'Reading where you are…'
+  }
 }

@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { rankByWords } from '@aleph/shared'
+import type { GraphLineFilterState } from '../../hooks/useGraphLineFilter.js'
 import type { GraphSettings } from '../../hooks/useGraphSettings.js'
 import type { LocalGraph } from '../../hooks/useLocalGraph.js'
 import { LOCAL_DEPTHS, type LocalDepth, type LocalShape } from '../../lib/graph-local.js'
@@ -10,9 +12,11 @@ import { TextInput } from '../buttons/TextInput.js'
 import { CollapsibleBody } from '../CollapsibleBody.js'
 import { DisclosureToggle } from '../DisclosureToggle.js'
 import { Icon } from '../Icon.js'
+import { PickerPopover, type PickerItem } from '../picker/PickerPopover.js'
 
 interface GraphControlsProps {
   settings: GraphSettings
+  lineFilter: GraphLineFilterState
   localGraph: LocalGraph
   local: LocalShape | null
   searchHidden: { slots: number[]; switches: string[] } | null
@@ -20,8 +24,8 @@ interface GraphControlsProps {
   handleZoomToFit: () => void
 }
 
-/** The Graph's card: search, the local graph, the four switches, the tuning, Zoom to fit and Reset layout. */
-export function GraphControls({ settings, localGraph, local, searchHidden, hiddenLabel, handleZoomToFit }: GraphControlsProps) {
+/** The Graph's card: search, the local graph, the switches, the properties whose lines show, the tuning, Zoom to fit and Reset layout. */
+export function GraphControls({ settings, lineFilter, localGraph, local, searchHidden, hiddenLabel, handleZoomToFit }: GraphControlsProps) {
   const { panelOpen, setPanelOpen, searchQuery, setSearchQuery, setAskingReset } = settings
   const { localOn, turnLocal, focusLabel, localDepth, pickDepth } = localGraph
   return (
@@ -85,6 +89,7 @@ export function GraphControls({ settings, localGraph, local, searchHidden, hidde
             </>
           )}
           <GraphSwitchRows settings={settings} />
+          <GraphLineRows settings={settings} lineFilter={lineFilter} />
           <GraphTuning settings={settings} />
           <div className="graph-controls-actions">
             <Button variant="ghost" className="graph-controls-action" onClick={handleZoomToFit}>
@@ -150,6 +155,94 @@ function GraphSwitchRows({ settings }: { settings: GraphSettings }) {
           }}
         />
       </label>
+    </>
+  )
+}
+
+/** Show properties, and while it's on, which of them show their lines: neither moves a node, so nothing reflows. */
+function GraphLineRows({ settings, lineFilter }: { settings: GraphSettings; lineFilter: GraphLineFilterState }) {
+  const { showProperties, setShowProperties } = settings
+  return (
+    <>
+      <label className="graph-control-row">
+        <span className="graph-control-label">Show properties</span>
+        <Switch
+          checked={showProperties}
+          onChange={(on) => {
+            lineFilter.propertiesFlipped()
+            setShowProperties(on)
+          }}
+        />
+      </label>
+      {showProperties && <GraphPropertiesRow lineFilter={lineFilter} />}
+    </>
+  )
+}
+
+/** The properties whose lines show, and their picker. */
+function GraphPropertiesRow({ lineFilter }: { lineFilter: GraphLineFilterState }) {
+  const { off, fields, toggleField, readFields } = lineFilter
+  // Set while the picker is open.
+  const [row, setRow] = useState<HTMLButtonElement | null>(null)
+  const ticked = fields === null ? 0 : fields.filter((f) => !off.has(f.id)).length
+  let says = 'All'
+  if (fields?.length === 0) says = 'None'
+  else if (fields !== null && ticked < fields.length) says = `${ticked} of ${fields.length}`
+  const load = (query: string): Promise<PickerItem[]> =>
+    Promise.resolve(
+      rankByWords(fields ?? [], query.trim(), (f) => f.name).map(({ item: f }) => ({
+        id: f.id,
+        label: f.name,
+        content: (
+          <span className="picker-item-row">
+            <span className="picker-item-label">{f.name}</span>
+            <span className="picker-item-meta">{f.count.toLocaleString('en')}</span>
+          </span>
+        ),
+      })),
+    )
+  return (
+    <>
+      <div className="graph-control-row graph-control-row--still">
+        <span className="graph-control-label">Properties</span>
+        <button
+          type="button"
+          className="settings-row-value"
+          aria-label={`Properties: ${says}`}
+          aria-haspopup="listbox"
+          aria-expanded={row !== null}
+          title={fields?.length === 0 ? 'No property draws a line' : undefined}
+          onClick={(e) => {
+            const button = e.currentTarget
+            if (row !== null) {
+              setRow(null)
+              return
+            }
+            // Read as it opens, so the counts are the graph's now; with no property drawing a line, it stays closed.
+            void readFields().then((read) => {
+              if (read.length > 0) setRow(button)
+            })
+          }}
+        >
+          {says}
+        </button>
+      </div>
+      {row !== null && (
+        <PickerPopover
+          anchorEl={row}
+          trigger={row}
+          load={load}
+          isSelected={(item) => !off.has(item.id)}
+          onPick={(item) => {
+            toggleField(item.id)
+          }}
+          onClose={() => {
+            setRow(null)
+          }}
+          placeholder="Find a property…"
+          emptyText="No matches."
+        />
+      )}
     </>
   )
 }

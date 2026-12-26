@@ -8,7 +8,8 @@
 // run, every file written, renamed, removed or read, every git command
 // History runs, and every message to a window is counted, with its time and
 // size, under the scope that made it: `ipc:<channel>` for a call, or the
-// name a background job runs under (`auditScope`). A probe reads them from
+// name a background job runs under (`auditScope`), with each scope's wall
+// time and the time its code ran (`audit-sync-time.ts`). A probe reads them from
 // `globalThis.__alephAudit` (`take` returns what happened since the last
 // one). With it off nothing is patched, and `auditScope` and `auditCall`
 // call straight through.
@@ -24,8 +25,9 @@ import type { Statement } from 'better-sqlite3'
 // Types alone: the services that import this module also run outside
 // Electron (`pnpm backlog`), where 'electron' has no `app` to import.
 import type { App, IpcMain } from 'electron'
-import type { AuditFile, AuditIpcCall, AuditMain, AuditSql, AuditTally } from '@aleph/shared'
+import type { AuditFile, AuditIpcCall, AuditMain, AuditScopeTally, AuditSql, AuditTally } from '@aleph/shared'
 import { size } from './audit-size.js'
+import { syncTimer, type ScopeRun } from './audit-sync-time.js'
 import { partialIndexes, planOf, wholeScans } from './db/whole-scans.js'
 import { present } from '@aleph/shared'
 
@@ -37,7 +39,8 @@ const AUDIT = process.env['ALEPH_AUDIT'] === '1'
  */
 const TICKS = new Set(['watch-poll', 'captures-poll', 'activity-sample'])
 
-const scopes = AUDIT ? new AsyncLocalStorage<string>() : null
+const scopes = AUDIT ? new AsyncLocalStorage<ScopeRun>() : null
+const timer = scopes === null ? null : syncTimer(() => scopes.getStore())
 
 /**
  * How late the event loop ran a 10 ms timer, at worst (EA15): the longest
@@ -80,7 +83,7 @@ function writeLaunchProfile(path: string): Promise<boolean> {
 const OUTSIDE = '(none)'
 
 function currentScope(): string {
-  return scopes?.getStore() ?? OUTSIDE
+  return scopes?.getStore()?.scope ?? OUTSIDE
 }
 
 interface SqlCount extends AuditSql {
@@ -100,7 +103,7 @@ interface State {
   files: Map<string, AuditFile>
   git: Map<string, GitTally>
   sends: Map<string, { count: number; bytes: number }>
-  scopes: Map<string, AuditTally>
+  scopes: Map<string, AuditScopeTally>
 }
 
 function fresh(): State {
@@ -158,16 +161,22 @@ function settle<T>(out: T, done: (value: unknown) => void): T {
 
 /**
  * Run `fn` as the background job `scope`: what it does, and what it starts,
- * is counted under that name. An async `fn` is timed until it settles.
+ * is counted under that name. An async `fn` is timed until it settles: its
+ * wall time, and of it the time its code ran (`syncMs`).
  */
 export function auditScope<T>(scope: string, fn: () => T): T {
-  if (scopes === null) return fn()
+  if (scopes === null || timer === null) return fn()
   const start = performance.now()
-  return scopes.run(scope, () =>
-    settle(fn(), () => {
-      tally(state.scopes, scope, () => ({ count: 0, ms: 0 }), performance.now() - start)
-      busy(scope)
-    }),
+  const run = timer.run(scope, scopes.getStore())
+  return scopes.run(run, () =>
+    timer.within(run, () =>
+      settle(fn(), () => {
+        const syncMs = timer.settle(run)
+        const t = tally<AuditScopeTally>(state.scopes, scope, () => ({ count: 0, ms: 0 }), performance.now() - start)
+        t.syncMs = (t.syncMs ?? 0) + syncMs
+        busy(scope)
+      }),
+    ),
   )
 }
 

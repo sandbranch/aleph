@@ -1,10 +1,11 @@
 import { RANK } from '../lib/visible-rows.js'
+import { pageDepth } from '../lib/calendar.js'
 import { useMemo, useRef, useState } from 'react'
 import { useHistory } from '../contexts/HistoryContext.js'
 import { HistoryBar } from './HistoryBar.js'
 import { AnimatePresence } from 'motion/react'
 import { DAYS_BLOCK_ID, LIBRARY_BLOCK_ID, TRAIL_KIND } from '@aleph/shared'
-import { useBlock } from '../hooks/useBlock.js'
+import { usePageBlock } from '../hooks/useBlock.js'
 import { useHoistNavigation } from '../hooks/useHoistNavigation.js'
 import { BlockPropertiesSection } from './BlockPropertiesSection.js'
 import { SearchSetupPanel } from './SearchSetupPanel.js'
@@ -64,7 +65,7 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
   // "block properties" sidebar pane for the search setup panel and the
   // child-list source (computed results vs. stored children, handled
   // inside OutlinerInner).
-  const { block: hoistedBlock } = useBlock(hoistedBlockId)
+  const { block: hoistedBlock } = usePageBlock(hoistedBlockId)
   const isSearchKindHoisted = hoistedBlock?.kind === 'search'
 
   const historyOpen = useHistory().state !== null
@@ -72,9 +73,7 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
   const writing = useWritingMode().on
 
   // calendarDepth: 0=root, 1=year, 2=month, 3=day, >3=inside a day block
-  const calendarDepth = isCalendar
-    ? (hoistedBlockId === rootId ? 0 : hoistStack.filter(id => id !== rootId).length + 1)
-    : -1
+  const calendarDepth = isCalendar ? pageDepth(hoistedBlockId, hoistStack, rootId) : -1
   // The Calendar's own page in the continuous mode is every day in one list
   // (VZ2, docs/plans/virtualization.md); a past version keeps its pages.
   const { continuous } = useCalendarContinuous()
@@ -145,7 +144,7 @@ export function Outliner({ rootId, initialHoistId, initialHoistStack, initialPat
           {hoistedBlockId !== rootId && isSearchKindHoisted && !writing && (
             // A search node's setup, under its Properties (its tags bind fields
             // as any node's do, 2026-10-11) and above its results.
-            <SearchSetupPanel blockId={hoistedBlockId} />
+            <SearchSetupPanel key={hoistedBlockId} blockId={hoistedBlockId} />
           )}
           {/* On a page whose title offers View… (`pageTakesView`). */}
           {pageTakesView && !writing && <PageViewLine blockId={hoistedBlockId} />}

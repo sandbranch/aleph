@@ -1,0 +1,19 @@
+# What the instance's image build (packages/api/Dockerfile) leaves out of its context.
+.git
+.claude
+docs
+**/node_modules
+**/dist
+packages/desktop/release*
+packages/desktop/out
+packages/desktop/build
+packages/mobile
+packages/emacs
+
+# Data and secrets
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/.env
+**/.env.*
+!**/.env.example

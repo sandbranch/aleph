@@ -24,6 +24,8 @@ interface ListedBlockEntryProps {
   // converts the text mention in the entry's block into a real org link;
   // "Link" in Related, which copies a link to it (RB1).
   action?: EntryAction | undefined
+  // Words after the row that say why it is listed: the weekly review's "on 5 days".
+  note?: string | undefined
   // Tag-view rows are pre-deduped to canonical placements, so the breadcrumb
   // is redundant noise there. Default true preserves backlink-listing UX.
   showBreadcrumb?: boolean
@@ -40,6 +42,7 @@ function ListedBlockEntryRow({
   onHoist,
   onNavigateAbsolute,
   action,
+  note,
   showBreadcrumb = true,
 }: ListedBlockEntryProps) {
   const parentBlockId = entry.placement.parentId ?? ''
@@ -85,6 +88,8 @@ function ListedBlockEntryRow({
             >
               {action.label}
             </Button>
+          ) : note !== undefined ? (
+            <span className="references-entry-note">{note}</span>
           ) : undefined}
         />
       </div>
@@ -104,6 +109,7 @@ function sameEntryProps(prev: ListedBlockEntryProps, next: ListedBlockEntryProps
     prev.onHoist === next.onHoist &&
     prev.onNavigateAbsolute === next.onNavigateAbsolute &&
     prev.action === next.action &&
+    prev.note === next.note &&
     prev.showBreadcrumb === next.showBreadcrumb &&
     samePlaces(prev.siblings, next.siblings)
   )

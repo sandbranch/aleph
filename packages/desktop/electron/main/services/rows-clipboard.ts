@@ -21,6 +21,7 @@ import {
   formatOrgLink,
   labelOf,
   readWebLinkAt,
+  LinkScan,
   type ClipboardSourceRow,
   type CopiedRows,
   type CopyRowsRequest,
@@ -240,13 +241,14 @@ function escapeHtml(text: string): string {
  * its address. Each web link stands in the text as a placeholder while the
  * rest is read, so emphasis around one reads as it does in the file.
  */
-function textHtml(content: string): string {
+export function textHtml(content: string): string {
   const links: Array<{ href: string; label: string }> = []
   let text = ''
   let at = 0
+  const scan = new LinkScan(content)
   for (let i = content.indexOf('[[http'); i >= 0; i = content.indexOf('[[http', i + 1)) {
-    const web = readWebLinkAt(content, i)
-    if (web === null || i < at) continue
+    const web = i < at ? null : readWebLinkAt(content, i, scan)
+    if (web === null) continue
     text += content.slice(at, i) + `\uE000${links.length}\uE001`
     links.push({ href: web.href, label: web.label ?? web.href })
     at = web.end

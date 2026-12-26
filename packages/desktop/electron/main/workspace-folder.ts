@@ -6,10 +6,13 @@
 // months in `calendar/`, the Library's months in `library/`. A listing reads
 // the `.org` files in those three places, each with its size and time and
 // no text: an open, and the session's watch, compare them with what the
-// index recorded and read only the files that differ. A file iCloud keeps
-// online only (macOS 13's hidden `.<name>.icloud` in its place) is listed
-// unread (#1363, docs/plans/icloud-placeholders.md). A file whose bytes a
-// sync service keeps online only is found before a read (#1399,
+// index recorded and read only the files that differ. A file a sync service
+// keeps online only by putting another file in its place is listed unread,
+// with its service's code: macOS 13's iCloud (a hidden `.<name>.icloud`,
+// #1363, docs/plans/icloud-placeholders.md), Nextcloud (`<name>.nextcloud`)
+// and ownCloud (`<name>.owncloud`), from the table `SYNC_PLACEHOLDERS`
+// (#1942, docs/plans/sync-placeholders.md). A file whose bytes a sync
+// service keeps online only is found before a read (#1399,
 // `withOnlineOnly`).
 //
 // A write lands each new text by a rename. The text is written first in
@@ -26,9 +29,9 @@
 import { closeSync, copyFileSync, existsSync, fstatSync, mkdirSync, openSync, readSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from 'node:fs'
 import { isUtf8 } from 'node:buffer'
 import { mkdir, open } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { CALENDAR_DIR, HOME_FILE, LIBRARY_DIR, splitWrittenMark, splitWrittenMarkBytes, writtenMarkLine } from '@aleph/org'
-import { CLOUD_ONLY_CODE, ONLINE_ONLY_CODE, present, now as clockNow } from '@aleph/shared'
+import { ONLINE_ONLY_CODE, SYNC_PLACEHOLDERS, placeholderByCode, placeholderOfEntry, present, now as clockNow } from '@aleph/shared'
 import { blobId, blobOfBytes, type OrgFileRecord } from './org-file-state.js'
 import { askCloudForFile, downloadByReading, isOnlineOnly } from './platform.js'
 
@@ -52,22 +55,35 @@ const PLACES = ['', CALENDAR_DIR, LIBRARY_DIR] as const
 /** Whether a name is one a listing reads: a visible `.org` file. */
 const orgName = (name: string) => !name.startsWith('.') && name.toLowerCase().endsWith('.org')
 
-/** The `.org` name a hidden `.<name>.icloud` stands for (#1363): macOS 13's iCloud placeholder of a file it keeps online only. Null for any other name. */
-function cloudPlaceholderOf(name: string): string | null {
-  const held = /^\.(.+)\.icloud$/u.exec(name)?.[1]
-  return held !== undefined && orgName(held) ? held : null
+/** The `.org` file a sync service's placeholder `entry` stands for, with the service's code (#1363, #1942). Null for any other name. */
+function placeholderOfOrg(entry: string): { name: string; code: string } | null {
+  const held = placeholderOfEntry(entry)
+  return held !== null && orgName(held.name) ? held : null
 }
 
-/** Where iCloud's placeholder of the folder's `path` lies, inside the folder. */
-export function cloudPlaceholder(path: string): string {
-  const at = path.lastIndexOf('/')
-  return `${path.slice(0, at + 1)}.${path.slice(at + 1)}.icloud`
+/**
+ * Every path where a sync service's placeholder of `path` could stand, one
+ * for each service of `SYNC_PLACEHOLDERS`, in the table's order (#1942).
+ * `path` is absolute, or one inside the folder, and the placeholders' paths
+ * are of the same kind.
+ */
+export function placeholderPaths(path: string): string[] {
+  return SYNC_PLACEHOLDERS.map((entry) => join(dirname(path), entry.nameFor(basename(path))))
 }
 
-/** Whether `dir` is a workspace folder: one holding `home.org`. iCloud's placeholder of it counts, a file iCloud keeps online only (#1363). */
+/**
+ * The code of the sync service whose placeholder stands beside `path`, an
+ * absolute path: the file is kept online only (#1942). Null when none does.
+ */
+export function placeholderAt(path: string): string | null {
+  const at = placeholderPaths(path).findIndex((placeholder) => existsSync(placeholder))
+  return at === -1 ? null : (SYNC_PLACEHOLDERS[at]?.code ?? null)
+}
+
+/** Whether `dir` is a workspace folder: one holding `home.org`. A sync service's placeholder of it counts, a file the service keeps online only (#1363, #1942). */
 export function holdsHome(dir: string): boolean {
-  const isFile = (name: string) => statSync(join(dir, name), { throwIfNoEntry: false })?.isFile() === true
-  return isFile(HOME_FILE) || isFile(cloudPlaceholder(HOME_FILE))
+  const isFile = (path: string) => statSync(path, { throwIfNoEntry: false })?.isFile() === true
+  return isFile(join(dir, HOME_FILE)) || placeholderPaths(join(dir, HOME_FILE)).some(isFile)
 }
 
 /**
@@ -94,8 +110,9 @@ export function listedByFolder(path: string): boolean {
  * read, each with its size and time, and what it couldn't read, by a place
  * (`''`, `calendar`, `library`) or a file's path, with the error's code. Only
  * a missing place or file is left out of both: any other failure is unread,
- * never gone. A file iCloud keeps online only is unread with `CLOUD_ONLY`
- * (#1363).
+ * never gone. A file a sync service keeps online only by a placeholder in
+ * its place is unread with its service's code: `CLOUD_ONLY` for iCloud
+ * (#1363), `NEXTCLOUD_ONLY` and `OWNCLOUD_ONLY` (#1942).
  */
 export interface FolderListing {
   files: Map<string, OrgFileStamp>
@@ -116,7 +133,7 @@ export function isUnread(unread: ReadonlyMap<string, unknown>, path: string): bo
 /** The error a reader of the whole folder throws for what it can't read: `key` a place or a file. */
 export function unreadError(dir: string, key: string, code: string): Error {
   const what = key === '' ? 'the workspace folder' : (PLACES as readonly string[]).includes(key) ? `${key}/` : key
-  return Object.assign(new Error(`${code}: ${what} could not be read`), { code, path: join(dir, key) })
+  return Object.assign(new Error(`${code}: ${what} could not be read`), { code, key, path: join(dir, key) })
 }
 
 /**
@@ -146,8 +163,9 @@ export function listOrgFiles(dir: string): FolderListing {
 
 /**
  * The `.org` files of one place into `out`; a place that won't list is
- * unread, one that is missing holds none. A file whose iCloud placeholder
- * stands in its place is unread with `CLOUD_ONLY` (#1363).
+ * unread, one that is missing holds none. A file a sync service's
+ * placeholder stands in place of is unread with the service's code (#1363,
+ * #1942, `placeholderOfEntry`).
  */
 function listPlace(dir: string, place: string, out: FolderListing): void {
   let entries
@@ -160,15 +178,15 @@ function listPlace(dir: string, place: string, out: FolderListing): void {
     return
   }
   const at = (name: string): string => (place === '' ? name : `${place}/${name}`)
-  const placeholders: string[] = []
+  const placeholders: Array<{ path: string; code: string }> = []
   for (const e of entries) {
     if (!e.isFile()) continue
-    const held = cloudPlaceholderOf(e.name)
-    if (held !== null) placeholders.push(at(held))
+    const held = placeholderOfOrg(e.name)
+    if (held !== null) placeholders.push({ path: at(held.name), code: held.code })
     else if (orgName(e.name)) stampInto(dir, at(e.name), out)
   }
-  // A placeholder stands for its file only while the file itself isn't listed: iCloud removes it once the file is down.
-  for (const path of placeholders) if (!out.files.has(path) && !out.unread.has(path)) out.unread.set(path, CLOUD_ONLY_CODE)
+  // A placeholder stands for its file only while the file itself isn't listed: the service removes it once the file is down.
+  for (const { path, code } of placeholders) if (!out.files.has(path) && !out.unread.has(path)) out.unread.set(path, code)
 }
 
 /** How often a rebuild that waits for iCloud lists the folder again (#1363). */
@@ -180,11 +198,13 @@ const CLOUD_POLL_MS = 500
  * folder is listed again every `CLOUD_POLL_MS` until none is left or `ms`
  * is out, holding the process. With `ms` 0 it asks, and returns the listing
  * as it was. The open job's rebuild waits; a rebuild elsewhere asks and
- * refuses (`wholeListing`).
+ * refuses (`wholeListing`). Only a service Aleph can ask is asked and waited
+ * for: a file Nextcloud or ownCloud keeps is left in the listing's unread,
+ * with no wait (#1942).
  */
 export function waitForCloud(dir: string, listing: FolderListing, ms: number, only: (path: string) => boolean): FolderListing {
   const cloudOnly = (l: FolderListing): string[] =>
-    [...l.unread].filter(([key, code]) => code === CLOUD_ONLY_CODE && only(key)).map(([key]) => key)
+    [...l.unread].filter(([key, code]) => placeholderByCode(code)?.asks === true && only(key)).map(([key]) => key)
   const asked = cloudOnly(listing)
   if (asked.length === 0) return listing
   for (const path of asked) askCloudForFile(join(dir, path))
@@ -207,9 +227,9 @@ const askedAt = new Map<string, number>()
 /** The files met in this turn, asked for together once it ends: the open's 64 places' files are one request. */
 const asking = new Map<string, string>()
 
-/** Each of `files` (a path and its code) fetched from where it is kept online only: iCloud asked for its placeholders (#1363), in one request, and each file whose bytes are online only read in a process of its own (#1399). Any other code is left. */
+/** Each of `files` (a path and its code) fetched from where it is kept online only: iCloud asked for its placeholders (#1363), in one request, and each file whose bytes are online only read in a process of its own (#1399). A service Aleph can't ask (Nextcloud, ownCloud, #1942), and any other code, is left. */
 export function fetchKeptOnline(files: ReadonlyMap<string, string>): void {
-  const cloud = [...files].filter(([, code]) => code === CLOUD_ONLY_CODE).map(([file]) => file)
+  const cloud = [...files].filter(([, code]) => placeholderByCode(code)?.asks === true).map(([file]) => file)
   if (cloud.length > 0) askCloudForFile(...cloud)
   const online = [...files].filter(([, code]) => code === ONLINE_ONLY_CODE).map(([file]) => file)
   if (online.length > 0) downloadByReading(...online)
@@ -218,12 +238,18 @@ export function fetchKeptOnline(files: ReadonlyMap<string, string>): void {
 /**
  * A reader met `file` kept online only, with `code` (#1400): it is asked for
  * at most once a minute, with the others met in the same turn, and logged as
- * it is. The reader takes it as away, and nothing writes over it.
+ * it is. The reader takes it as away, and nothing writes over it. A file a
+ * service Aleph can't ask keeps (#1942) is only logged, as often.
  */
 export function askAway(file: string, code: string): void {
   const now = clockNow()
   if (now - (askedAt.get(file) ?? -Infinity) < ASK_AGAIN_MS) return
   askedAt.set(file, now)
+  const service = placeholderByCode(code)
+  if (service !== null && !service.asks) {
+    console.warn(`[workspace] ${file} is kept online only (${code}): Aleph can’t ask ${service.service} for it, and writes nothing over it until it is back`)
+    return
+  }
   console.warn(`[workspace] ${file} is kept online only (${code}): Aleph asked for it, and writes nothing over it until it is back`)
   if (asking.size === 0) queueMicrotask(sendAsking)
   asking.set(file, code)
@@ -308,8 +334,8 @@ export function withOnlineOnly(
   return out
 }
 
-/** Whether `code` names a file kept online only (#1363, #1399): judged at every listing, fetched at each retry, told after a minute. */
-export const keptOnline = (code: string): boolean => code === CLOUD_ONLY_CODE || code === ONLINE_ONLY_CODE
+/** Whether `code` names a file kept online only (#1363, #1399, #1942): judged at every listing, fetched at each retry when its service can be asked, told after a minute. */
+export const keptOnline = (code: string): boolean => placeholderByCode(code) !== null || code === ONLINE_ONLY_CODE
 
 /** The size and time of each of `paths` the folder holds: a listing of those files alone. */
 export function stampsOf(dir: string, paths: Iterable<string>): Map<string, OrgFileStamp> {

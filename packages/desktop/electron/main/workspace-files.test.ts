@@ -34,6 +34,12 @@ vi.mock('./platform.js', async (original) => ({
   downloadByReading: vi.fn(),
 }))
 
+/** The services whose placeholder a copy's cases run under: iCloud, which Aleph asks, and Nextcloud, which it can't (#1942). */
+const PLACEHOLDER_SERVICES = [
+  ['iCloud', 'CLOUD_ONLY'],
+  ['Nextcloud', 'NEXTCLOUD_ONLY'],
+] as const
+
 const A = 'aa000000-0000-4000-a000-000000000001'
 const B = 'bb000000-0000-4000-a000-000000000002'
 const C = 'cc000000-0000-4000-a000-000000000003'
@@ -187,20 +193,22 @@ describe('the copies’ files', () => {
     expect(readdirSync(join(root, '.aleph', 'graph-places'))).toEqual(['00.json'])
   })
 
-  it('reads a copy iCloud keeps online only as away, and asks iCloud for it once a minute (#1400)', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const file = fileOf(WIDTHS.name)
-    writeCopyText(root, WIDTHS.name, '{}\n')
-    evict(file)
-    expect(read(WIDTHS)).toEqual({ kind: 'away', code: 'CLOUD_ONLY' })
-    await vi.waitFor(() => {
-      expect(askCloudForFile).toHaveBeenCalledExactlyOnceWith(file)
+  // #1400 for iCloud, which is asked for the file; #1942 for Nextcloud, which Aleph can't ask (docs/plans/sync-placeholders.md).
+  for (const [service, code] of PLACEHOLDER_SERVICES) {
+    it(`reads a copy ${service} keeps online only as away, and ${service === 'iCloud' ? 'asks iCloud for it once a minute (#1400)' : 'asks no one for it (#1942)'}`, async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const file = fileOf(WIDTHS.name)
+      writeCopyText(root, WIDTHS.name, '{}\n')
+      evict(file, service)
+      expect(read(WIDTHS)).toEqual({ kind: 'away', code })
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(service === 'iCloud' ? 'Aleph asked for it' : `Aleph can’t ask ${service} for it`))
+      await Promise.resolve()
+      read(WIDTHS)
+      await Promise.resolve()
+      expect(vi.mocked(askCloudForFile).mock.calls).toEqual(service === 'iCloud' ? [[file]] : [])
+      download(file)
     })
-    read(WIDTHS)
-    await Promise.resolve()
-    expect(askCloudForFile).toHaveBeenCalledOnce()
-    download(file)
-  })
+  }
 
   it('reads a copy whose bytes a sync service keeps online only as away, reads none of it here, and has it downloaded (#1399)', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {})
@@ -273,27 +281,29 @@ describe('the session’s copies', () => {
     expect(json(WIDTHS.name)).toEqual({ [A]: { 'assets/a.png': 2 } })
   })
 
-  it('leaves a copy iCloud keeps online only as it is, and writes it at the first flush once it is back (#1400)', () => {
-    vi.spyOn(console, 'error').mockImplementation(() => {})
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const file = fileOf(WIDTHS.name)
-    const db = index()
-    const copies = new WorkspaceCopies(db, root)
-    copies.install()
-    const width = db.prepare("INSERT OR REPLACE INTO asset_widths (block_id, path, width, updated_at) VALUES (?, 'assets/a.png', ?, 0)")
-    width.run(A, 2)
-    copies.flushLayout()
-    expect(json(WIDTHS.name)).toEqual({ [A]: { 'assets/a.png': 2 } })
-    evict(file)
-    width.run(A, 3)
-    copies.flushLayout()
-    expect(existsSync(file)).toBe(false)
-    expect(existsSync(placeholderOf(file))).toBe(true)
-    download(file)
-    copies.flushLayout()
-    expect(json(WIDTHS.name)).toEqual({ [A]: { 'assets/a.png': 3 } })
-    copies.close()
-  })
+  for (const [service] of PLACEHOLDER_SERVICES) {
+    it(`leaves a copy ${service} keeps online only as it is, and writes it at the first flush once it is back (${service === 'iCloud' ? '#1400' : '#1942'})`, () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {})
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const file = fileOf(WIDTHS.name)
+      const db = index()
+      const copies = new WorkspaceCopies(db, root)
+      copies.install()
+      const width = db.prepare("INSERT OR REPLACE INTO asset_widths (block_id, path, width, updated_at) VALUES (?, 'assets/a.png', ?, 0)")
+      width.run(A, 2)
+      copies.flushLayout()
+      expect(json(WIDTHS.name)).toEqual({ [A]: { 'assets/a.png': 2 } })
+      evict(file, service)
+      width.run(A, 3)
+      copies.flushLayout()
+      expect(existsSync(file)).toBe(false)
+      expect(existsSync(placeholderOf(file, service))).toBe(true)
+      download(file)
+      copies.flushLayout()
+      expect(json(WIDTHS.name)).toEqual({ [A]: { 'assets/a.png': 3 } })
+      copies.close()
+    })
+  }
 
   it('a settings change after the file was filled with keys that name no setting keeps every setting, and writes them back (backlog #1367)', () => {
     const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
@@ -489,24 +499,26 @@ describe('in a session', () => {
     })
   }
 
-  it('a relaunch with the settings file under iCloud’s placeholder keeps the settings and its record, and writes nothing beside it (#1400)', () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    const s = start()
-    writeWorkspaceSettings(ws(), { name: 'A made-up garden', emoji: '🌵' })
-    s.close()
-    session = null
-    const file = join(ws(), '.aleph', 'settings.json')
-    // The close wrote the file and recorded it: the record names this text.
-    const sha256 = hashText(readFileSync(file, 'utf8'))
-    evict(file)
-    const again = start()
-    expect(settingsFromIndex(dbOf(again))).toMatchObject({ name: 'A made-up garden', emoji: '🌵' })
-    expect(existsSync(file)).toBe(false)
-    expect(readRecords(dbOf(again)).get('settings.json')?.sha256).toBe(sha256)
-    again.close()
-    session = null
-    download(file)
-  })
+  for (const [service] of PLACEHOLDER_SERVICES) {
+    it(`a relaunch with the settings file under ${service}’s placeholder keeps the settings and its record, and writes nothing beside it (${service === 'iCloud' ? '#1400' : '#1942'})`, () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const s = start()
+      writeWorkspaceSettings(ws(), { name: 'A made-up garden', emoji: '🌵' })
+      s.close()
+      session = null
+      const file = join(ws(), '.aleph', 'settings.json')
+      // The close wrote the file and recorded it: the record names this text.
+      const sha256 = hashText(readFileSync(file, 'utf8'))
+      evict(file, service)
+      const again = start()
+      expect(settingsFromIndex(dbOf(again))).toMatchObject({ name: 'A made-up garden', emoji: '🌵' })
+      expect(existsSync(file)).toBe(false)
+      expect(readRecords(dbOf(again)).get('settings.json')?.sha256).toBe(sha256)
+      again.close()
+      session = null
+      download(file)
+    })
+  }
 
   it('a window’s check takes a name and a Library view typed into the settings file by hand (backlog #1403)', async () => {
     mkdirSync(ws(), { recursive: true })

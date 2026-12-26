@@ -278,6 +278,26 @@ describe('the trash file', () => {
     })
   })
 
+  // A row under a value node goes to the Trash, then the value's holder: the
+  // holder's entry writes the node in its Properties with the row under it.
+  // The walk up stopped at the node, which has no row of its own, and wrote
+  // the row as an entry too, its heading twice (backlog #2010, seed 14).
+  it('writes a row trashed under a value node once, inside its holder’s entry, when the holder goes too', () => {
+    withIndex((ctx, again) => {
+      const who = createPropertyDefinition(ctx, 'who', 'free', true).id
+      const node = createBlock(ctx, 'A director', null, null, '').block.id
+      addPropertyValue(ctx, { id: '', blockId: THIRD, propertyId: who }, 'A director', node)
+      const under = createBlock(ctx, 'A row under the director', null, node, 'a0').block.id
+      trashBlock(ctx, under)
+      trashBlock(ctx, THIRD)
+      const { trash, loaded, trashBack } = roundTrip(ctx, again)
+      expect(trash.split(`:ID: ${under}\n`)).toHaveLength(2)
+      expect(trash.indexOf(`:ID: ${THIRD}`)).toBeLessThan(trash.indexOf(`:ID: ${under}`))
+      expect(loaded.prepare('SELECT COUNT(*) FROM blocks WHERE content = ?').pluck().get('A row under the director')).toBe(1)
+      expect(trashBack).toBe(trash)
+    })
+  })
+
   /**
    * A node made under Third and placed under First, which the Library files,
    * then deleted while First was in the Trash, so its entry left the Library,

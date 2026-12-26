@@ -23,17 +23,22 @@ import { effectiveFieldIds } from './tag-lineage.js'
 /** The namespace of `fieldRowId`'s name-based UUIDs. */
 const FIELD_ROW_NAMESPACE = Buffer.from('a1e9d3c4b5f64e7a8b9c0d1e2f3a4b5c', 'hex')
 
+/** A name-based UUID (version 5): the same for the same name in the same namespace, on every computer. */
+export function nameBasedId(namespace: Buffer, name: string): string {
+  const hash = createHash('sha1').update(namespace).update(name).digest()
+  hash[6] = (present(hash[6]) & 0x0f) | 0x50
+  hash[8] = (present(hash[8]) & 0x3f) | 0x80
+  const hex = hash.subarray(0, 16).toString('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+}
+
 /**
  * The id of `propertyId`'s field on `blockId`: a name-based UUID (version 5),
  * the same on every read, so an empty field keeps its id until its first
  * value stores the row under it.
  */
 export function fieldRowId(blockId: string, propertyId: string): string {
-  const hash = createHash('sha1').update(FIELD_ROW_NAMESPACE).update(`${blockId}/${propertyId}`).digest()
-  hash[6] = (present(hash[6]) & 0x0f) | 0x50
-  hash[8] = (present(hash[8]) & 0x3f) | 0x80
-  const hex = hash.subarray(0, 16).toString('hex')
-  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  return nameBasedId(FIELD_ROW_NAMESPACE, `${blockId}/${propertyId}`)
 }
 
 /**
@@ -101,7 +106,7 @@ export function ensureFieldRow(db: Database, field: FieldAddress, now: number): 
   // A node holds one live field of a name: a loose field or a live field's row of the name refuses it. A field
   // in the Trash holds no name, so its row stays beside the new one (backlog #1374).
   if (statement(db, LIVE_NAME_ON_NODE).get(field.blockId, name) !== undefined) {
-    throw AppError.invalidInput(`Another field on this block is called "${name}".`)
+    throw AppError.invalidInput(`Another property on this node is called "${name}".`)
   }
   const source = isBoundOn(db, field.blockId, field.propertyId) ? 'tag' : 'adhoc'
   statement(

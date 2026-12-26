@@ -14,6 +14,14 @@ export interface AuditTally {
   ms: number
 }
 
+export interface AuditScopeTally extends AuditTally {
+  /**
+   * Of `ms`, the time the scope's code ran on the main process's thread,
+   * its waits left out, summed (backlog #173). Runs from before it lack it.
+   */
+  syncMs?: number
+}
+
 export interface AuditIpcCall extends AuditTally {
   /** The arguments' size, JSON, summed. */
   bytesIn: number
@@ -69,7 +77,7 @@ export interface AuditMain {
   /** Messages to the windows, by channel. */
   sends: Record<string, { count: number; bytes: number }>
   /** Each scope's own time: an IPC handler's, a background job's. */
-  scopes: Record<AuditScope, AuditTally>
+  scopes: Record<AuditScope, AuditScopeTally>
   /** The span the take covers, in ms. */
   span: number
   /**

@@ -17,20 +17,40 @@ const LOOK_MS = 16
  * Settles once the rows under `listId` show in `layout`, or at the cap: the
  * cross-fade holds the old picture until then, so the list arrives whole in
  * its new dress (docs/plans/document-view.md, States and motion).
- *
- * It looks on a timer, never on an animation frame: a view transition draws
- * no frame while its update runs, so a frame asked for there came only when
- * Chromium gave the transition up, 4 s on, and every switch held the window
- * that long (backlog #1646; D45: the wait is IPC and timers).
  */
 export function layoutShown(listId: string, layout: ViewLayout): Promise<void> {
-  const shown = () => {
-    const row = document.querySelector(`.app-main .outline-item-row[data-parent-block-id="${CSS.escape(listId)}"]`)
+  return rowsShown(() => {
+    const row = listRow(listId)
     if (row === null) return true
     const item = row.closest('.outline-item')
     const dress = LAYOUT_DRESS[layout]
     return Object.values(LAYOUT_DRESS).every((c) => c === null || item?.classList.contains(c) === (c === dress))
-  }
+  })
+}
+
+/** As `layoutShown`, for the list's numbers turned on or off (docs/plans/numbered-rows.md). */
+export function numbersShown(listId: string, on: boolean): Promise<void> {
+  return rowsShown(() => {
+    const rows = [...document.querySelectorAll(`.app-main .outline-item-row[data-parent-block-id="${CSS.escape(listId)}"]`)]
+    const numbered = rows.some((row) => row.querySelector(':scope > .row-number') !== null)
+    // A document's paragraphs take none: with no heading among the rows, there is nothing to wait for.
+    const none = rows.every((row) => row.closest('.outline-item')?.classList.contains('doc-paragraph') === true)
+    return on ? numbered || none : !numbered
+  })
+}
+
+/** The first row on screen under `listId`. */
+function listRow(listId: string): Element | null {
+  return document.querySelector(`.app-main .outline-item-row[data-parent-block-id="${CSS.escape(listId)}"]`)
+}
+
+/**
+ * Looks on a timer, never on an animation frame: a view transition draws
+ * no frame while its update runs, so a frame asked for there came only when
+ * Chromium gave the transition up, 4 s on, and every switch held the window
+ * that long (backlog #1646; D45: the wait is IPC and timers).
+ */
+function rowsShown(shown: () => boolean): Promise<void> {
   const from = performance.now()
   return new Promise((resolve) => {
     const look = () => {

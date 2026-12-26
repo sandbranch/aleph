@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { namedByLayout, splitWrittenMark } from '@aleph/org'
 import { DocumentFolder } from '../document/folder.js'
 import { lineageOf } from '../document/lineage.js'
+import { rejoinedMark } from '../document/rejoined-mark.js'
 import { WriterRole, type RoleHooks } from '../document/role.js'
 import { blobId, readOrgFileRecords, takeAhead } from '../org-file-state.js'
 import { type OrgFileStamp } from '../workspace-folder.js'
@@ -169,6 +170,8 @@ export function installRole(s: SessionOpen): void {
     left: () => {
       handing = null
       s.predecessor = null
+      // A rename's catch-up starts again in the next tenure: the other computer may write its holders meanwhile (#2062).
+      s.writer.tenureEnded()
       // An edit made while the files were sealed goes by this computer's log.
       if (s.dirty) s.armSave(ORG_FLUSH_DEBOUNCE_MS)
     },
@@ -180,6 +183,7 @@ export function installRole(s: SessionOpen): void {
       return b?.kind === 'whole' ? lineageOf(b.manifest) : null
     },
     base: () => s.document?.heldBase() ?? null,
+    rejoined: () => (s.document === null ? {} : rejoinedMark(s.document.store)),
   }
   s.role = new WriterRole(new DocumentFolder(s.folder, s.identity.id), s.identity.name, roleHooks)
   /** Another computer writes the files as this one opens: the open writes none of them. */

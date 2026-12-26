@@ -43,7 +43,7 @@ import type { useRowShape } from './useRowShape'
 import type { useRowStructure } from './useRowStructure'
 import type { useRowEnter } from './useRowEnter'
 import { useRowMove } from './useRowMove'
-import { PROTECTED_IDS, acrossSettings, joinNotes, viewMove } from './row-shared'
+import { PROTECTED_IDS, acrossSettings, joinNotes, typedUnder, viewMove } from './row-shared'
 
 /** An outline row's element, from anything inside it. */
 const ROW_SELECTOR = '.outline-item-row'
@@ -217,8 +217,8 @@ export function useRowGestures(
   // nothing else holds it or a row under it (`removeEdit`): its rows go with
   // it where the window shows them all (#1958). A wrapper it leaves empty
   // becomes a clone of its node, read ahead (`unwrapAhead`), in the same
-  // step. `text` is what an undo shows in the row. False where the main
-  // process decides.
+  // step. `text` is what an undo shows in the row, and each row under it
+  // shows what its editor holds (#1967). False where the main process decides.
   const trashAtKey = useCallback(
     (label: string, text: string | undefined): boolean => {
       const placement = item.placement
@@ -226,10 +226,11 @@ export function useRowGestures(
       const emptiesWrapper = siblings.length === 1 && parentRowIsWrapper()
       const unwrap = emptiesWrapper && parentPlacementId !== null ? unwrapAhead(parentPlacementId) : undefined
       const made = !emptiesWrapper || unwrap !== undefined ? removeEdit({ ...item, placement }, unwrap, rowsShown) : null
-      const texts = text === undefined ? {} : { texts: new Map([[item.block.id, text]]) }
-      return made !== null && editAtKey({ label, ...made, primaryBlockId: item.block.id, ...texts })
+      if (made === null) return false
+      const texts = new Map([...typedUnder(divRef.current, made.under), ...(text === undefined ? [] : [[item.block.id, text] as const])])
+      return editAtKey({ label, ...made, primaryBlockId: item.block.id, texts })
     },
-    [item, atKeyRow, isLibraryEntry, siblings, parentRowIsWrapper, parentPlacementId, unwrapAhead, rowsShown],
+    [item, atKeyRow, isLibraryEntry, siblings, parentRowIsWrapper, parentPlacementId, unwrapAhead, rowsShown, divRef],
   )
 
   const handleBackspaceEmpty = useCallback(async () => {

@@ -8,6 +8,10 @@ import { forgetDropOrigins, recordDropOrigins } from '../../lib/drop-origin.js'
 import { localDataService } from '../../services/local-data-service.js'
 import { moveIntoSortedList } from '../../lib/sort-off.js'
 import { useDropClones } from '../../hooks/useDropClones.js'
+import { useNavigationContext } from '../../contexts/NavigationContext.js'
+import { wouldCreateCycle } from '../../hooks/drop-cycle.js'
+import { dropOnTab } from '../../hooks/tab-drop.js'
+import { createTabDrag, type TabTarget } from '../../lib/tab-drag.js'
 import {
   flushTextEdit,
   historyStore,
@@ -46,6 +50,7 @@ export function rowLabel(row: HTMLElement | undefined): string {
 // keyboard (`propertyValueRow`'s `draggable: false`), so they never start a
 // drag, and a placement isn't dropped into a property's values.
 type DropTarget =
+  | TabTarget
   | {
       kind: 'placement'
       newParentId: string
@@ -88,6 +93,8 @@ interface DragState {
   hoverRowId: string | null
   hoverStart: number
   hoverExpandedFor: string | null
+  /** The drag began on this pane's page, so it answers for the window's and the side pane's tabs. */
+  own: boolean
   scrollRaf: number | null
   scrollDy: number
 }
@@ -101,19 +108,21 @@ export interface DnDOverlayState {
   target: DropTarget | null
 }
 
+type PlacementTarget = Exclude<DropTarget, TabTarget>
+
 /** The placement a drop opens: its host, unless the drop nests into a collapsed row, which stays closed. */
-function hostToOpen(target: DropTarget, hostPlacementId: string | null): string | null {
+function hostToOpen(target: PlacementTarget, hostPlacementId: string | null): string | null {
   return target.intoCollapsed === true ? null : hostPlacementId
 }
 
 /** The block a drop focuses: the first dragged, unless it landed in a collapsed row where it is not drawn. */
-function focusAfterDrop(state: DragState, target: DropTarget): string | null {
+function focusAfterDrop(state: DragState, target: PlacementTarget): string | null {
   return target.intoCollapsed === true ? null : (state.draggedBlockIds[0] ?? null)
 }
 
 /** A drop whose rows are drawn where they land: valid, and not into a folded row. */
 function landsInSight(target: DropTarget | null): boolean {
-  return target !== null && !target.invalid && target.intoCollapsed !== true
+  return target !== null && target.kind === 'placement' && !target.invalid && target.intoCollapsed !== true
 }
 
 /**
@@ -122,7 +131,7 @@ function landsInSight(target: DropTarget | null): boolean {
  * drop's commit, as an undo marks what it changed. Undefined for any other
  * drop. A clone made a wrapper keeps its placement, so the id holds.
  */
-function foldedWash(target: DropTarget): (() => void) | undefined {
+function foldedWash(target: PlacementTarget): (() => void) | undefined {
   const placementId = target.intoCollapsed === true ? target.newParentPlacementId : null
   if (placementId === null) return undefined
   return () => {
@@ -147,6 +156,9 @@ export function useOutlinerDnD({
   const outlinerCtx = useOutlinerContext()
   const { bump, heldList, hiddenIn } = useDataVersion()
   const dropClones = useDropClones()
+  const { jumpToBlock } = useNavigationContext()
+  const jumpRef = useRef(jumpToBlock)
+  jumpRef.current = jumpToBlock
   const heldListRef = useRef(heldList)
   heldListRef.current = heldList
   const { selectedIds, clear: clearSelection } = useSelectionContext()
@@ -180,6 +192,7 @@ export function useOutlinerDnD({
     // whatever the scroll.
     const model = outlinerCtx.rows
     const pins = outlinerCtx.pins
+    const tabs = createTabDrag()
 
     /** The row, or one of its ancestors, is being dragged. */
     function isInDraggedSubtree(row: VisibleRow, draggedSet: Set<string>): boolean {
@@ -269,7 +282,7 @@ export function useOutlinerDnD({
      * The container starts at the breadcrumbs, so its top drew the line over
      * them (2026-10-14).
      */
-    function emptyPageTarget(): DropTarget {
+    function emptyPageTarget(): PlacementTarget {
       const page = hoistedBlockIdRef.current
       const add = model.all().find((e) => e.kind === 'stop' && e.key === `stop:add:${page}`)?.el ?? null
       const title = present(container).querySelector<HTMLElement>('.hoist-title, .section-title')
@@ -301,7 +314,7 @@ export function useOutlinerDnD({
       }
     }
 
-    function placementTargetForAboveAll(rows: VisibleRow[]): DropTarget {
+    function placementTargetForAboveAll(rows: VisibleRow[]): PlacementTarget {
       const first = rows[0]
       if (!first) return emptyPageTarget()
       const fr = first.el.getBoundingClientRect()
@@ -327,7 +340,7 @@ export function useOutlinerDnD({
       }
     }
 
-    function placementTargetFromAnchor(anchor: VisibleRow, clientX: number): DropTarget {
+    function placementTargetFromAnchor(anchor: VisibleRow, clientX: number): PlacementTarget {
       const ancestors = ancestorsOf(anchor)
       const anchorDepth = ancestors.length - 1
       const anchorRect = anchor.el.getBoundingClientRect()
@@ -451,7 +464,7 @@ export function useOutlinerDnD({
     // the outline it's dropped in (a page open to the side, say), as Move to…
     // takes it. Inside a Library node, rows drag as anywhere else.
     // Over a grid of cards, a drop lands before or after the card under the pointer (card-drop.ts).
-    function cardTarget(clientX: number, clientY: number): DropTarget | null {
+    function cardTarget(clientX: number, clientY: number): PlacementTarget | null {
       const at = cardDropAt(candidateRows(), itemOf, clientX, clientY)
       if (at === null) return null
       const newParentId = at.row.parentBlockId ?? hoistedBlockIdRef.current
@@ -461,17 +474,17 @@ export function useOutlinerDnD({
       return { kind: 'placement', newParentId, newParentPlacementId: at.row.parent?.placementId ?? null, insertBeforePlacementId: firstDroppable(from), ...at.line, invalid }
     }
 
-    function computeDropTarget(clientX: number, clientY: number): DropTarget | null {
+    function computeDropTarget(clientX: number, clientY: number): PlacementTarget | null {
       const target = cardTarget(clientX, clientY) ?? computeDropTargetAnywhere(clientX, clientY)
       const state = stateRef.current
-      if (!target || !state || target.kind !== 'placement' || target.invalid) return target
+      if (!target || !state || target.invalid) return target
       if (intoCalendarLevel(target)) return { ...target, invalid: true }
       if (movesOwnRowInItsField(state, target)) return { ...target, invalid: true }
       if (target.newParentId === LIBRARY_BLOCK_ID) return null
       return target
     }
 
-    function computeDropTargetAnywhere(clientX: number, clientY: number): DropTarget | null {
+    function computeDropTargetAnywhere(clientX: number, clientY: number): PlacementTarget | null {
       const state = stateRef.current
       if (!state) return null
       const rows = candidateRows()
@@ -531,6 +544,14 @@ export function useOutlinerDnD({
       }
     }
 
+    /** The page stops scrolling and no row waits to open: the pointer left the rows. */
+    function leaveRows(state: DragState) {
+      state.hoverRowId = null
+      state.scrollDy = 0
+      if (state.scrollRaf !== null) cancelAnimationFrame(state.scrollRaf)
+      state.scrollRaf = null
+    }
+
     function updateAutoExpand(clientX: number, clientY: number) {
       const state = stateRef.current
       if (!state) return
@@ -559,10 +580,8 @@ export function useOutlinerDnD({
       // Where the dropped rows start their travel, measured now, before
       // anything moves (lib/drop-origin.ts, U4 item D).
       if (performMove && !clone && landsInSight(state.target)) recordDropOrigins(present(container), state.placementIds)
-      if (state.scrollRaf !== null) {
-        cancelAnimationFrame(state.scrollRaf)
-        state.scrollRaf = null
-      }
+      leaveRows(state)
+      tabs.end()
       present(container).querySelectorAll<HTMLElement>('.is-drag-source').forEach((row) => {
         row.classList.remove('is-drag-source')
       })
@@ -571,12 +590,22 @@ export function useOutlinerDnD({
       const target = state.target
       stateRef.current = null
       setOverlay({ active: false, pointerX: 0, pointerY: 0, ghostLabel: '', ghostCount: 1, target: null })
-      if (performMove && target && !target.invalid) {
-        void (clone ? dropClonesAt(state, target) : performDrop(state, target))
-      }
+      if (!performMove || !target || target.invalid) return
+      if (target.kind === 'tab') void dropOnTabAt(state, target, clone)
+      else void (clone ? dropClonesAt(state, target) : performDrop(state, target))
     }
 
-    async function performPlacementToPlacement(state: DragState, target: DropTarget & { kind: 'placement' }) {
+    // Rows let go on a tab (docs/plans/drag-to-a-tab.md), gone from the page as they land.
+    async function dropOnTabAt(state: DragState, target: TabTarget, clone: boolean) {
+      await dropOnTab(state, target, clone, {
+        bump,
+        withoutBlur: (write) => outlinerCtx.runWithBlurSuppressed(write),
+        openNode: (id) => { void jumpRef.current(id, 'link') },
+      })
+      clearSelection('acted')
+    }
+
+    async function performPlacementToPlacement(state: DragState, target: PlacementTarget) {
       // A drag within a sorted list can't show where the rows went: it asks
       // to turn the sort off first (V1, docs/plans/views.md). Rows dragged
       // in from elsewhere land in their sorted place.
@@ -590,7 +619,7 @@ export function useOutlinerDnD({
       await historyStore.batch('drop', () => movePlacements(state, target), state.draggedBlockIds[0] ?? null)
     }
 
-    async function movePlacements(state: DragState, target: DropTarget & { kind: 'placement' }) {
+    async function movePlacements(state: DragState, target: PlacementTarget) {
       // Dropped under a clone, the rows stay local: the clone becomes a
       // wrapper first, as Tab does (the clone rule, D4 in
       // docs/plans/library-home-clones.md), so they don't appear under every
@@ -663,40 +692,12 @@ export function useOutlinerDnD({
       if (focus) outlinerCtx.forcePendingFocus(focus)
     }
 
-    // Walk the data graph (not the DOM) to verify the drop wouldn't make a
-    // dragged block its own descendant. The DOM filter in candidateRows
-    // catches the simple case where the new parent is currently rendered
-    // *inside* the dragged block, but a block can have multiple placements
-    // — clones — and a clone outside the dragged subtree still represents
-    // the same block, so dropping into one of its descendants creates a
-    // cycle in the underlying graph.
-    async function wouldCreateCycle(
-      draggedBlockIds: string[],
-      newParentId: string,
-    ): Promise<boolean> {
-      const dragged = new Set(draggedBlockIds)
-      if (dragged.has(newParentId)) return true
-      const visited = new Set<string>()
-      const queue: string[] = [...draggedBlockIds]
-      while (queue.length > 0) {
-        const id = present(queue.shift())
-        if (visited.has(id)) continue
-        visited.add(id)
-        const children = await localDataService.getChildren(id)
-        for (const c of children) {
-          if (c.block.id === newParentId) return true
-          if (!visited.has(c.block.id)) queue.push(c.block.id)
-        }
-      }
-      return false
-    }
-
     // A drop at the release, from what the window shows (P4,
     // docs/plans/p4-instant-row-move.md): the moves as one edit, under a
     // clone's wrapper made here. The Tags page's and Properties' rows keep
     // the main process's way (your answer of 2026-10-26), as do rows or a
     // parent's list the window doesn't hold.
-    function dropAtKey(state: DragState, target: DropTarget & { kind: 'placement' }): boolean {
+    function dropAtKey(state: DragState, target: PlacementTarget): boolean {
       const config = new Set<string>([TAGS_BLOCK_ID, PROPERTIES_BLOCK_ID])
       if (outlinerCtx.readOnly || config.has(target.newParentId) || state.startParentBlockIds.some((p) => config.has(p))) return false
       const held = heldListRef.current
@@ -721,7 +722,7 @@ export function useOutlinerDnD({
     }
 
     // Option held at the drop (backlog #142): the nodes placed again there, their rows left where they were.
-    async function dropClonesAt(state: DragState, target: DropTarget) {
+    async function dropClonesAt(state: DragState, target: PlacementTarget) {
       if (state.draggedBlockIds.length === 0 || (await wouldCreateCycle(state.draggedBlockIds, target.newParentId))) return
       flushTextEdit()
       const host = await dropClones(state.draggedBlockIds, target).catch((err: unknown) => { console.error('Option-drag refused', err); return null })
@@ -731,8 +732,8 @@ export function useOutlinerDnD({
       bump([`children:${host.parentId}`])
     }
 
-    async function performDrop(state: DragState, target: DropTarget) {
-      if (target.kind === 'placement' && dropAtKey(state, target)) {
+    async function performDrop(state: DragState, target: PlacementTarget) {
+      if (dropAtKey(state, target)) {
         // The host opens in the drop's commit, its rows with it.
         const opens = hostToOpen(target, target.newParentPlacementId)
         if (opens) collapseRef.current.ensureExpanded(opens)
@@ -747,7 +748,7 @@ export function useOutlinerDnD({
       forgetDropOrigins()
       // Cycle gate: only relevant when the target is a placement-tree drop
       // and the source carries blocks that could become their own ancestors.
-      if (target.kind === 'placement' && state.draggedBlockIds.length > 0) {
+      if (state.draggedBlockIds.length > 0) {
         const cycle = await wouldCreateCycle(state.draggedBlockIds, target.newParentId)
         if (cycle) { forgetDropOrigins(); return }
       }
@@ -846,6 +847,7 @@ export function useOutlinerDnD({
         hoverRowId: null,
         hoverStart: 0,
         hoverExpandedFor: null,
+        own: present(container).contains(bullet),
         scrollRaf: null,
         scrollDy: 0,
       }
@@ -875,14 +877,17 @@ export function useOutlinerDnD({
         if (Math.hypot(e.clientX - state.startX, e.clientY - state.startY) < THRESHOLD) return
         startDrag(state)
       }
+      // A tab under the pointer wins over the rows: the bar is above the page. No line, and no edge scroll.
+      const tab = outlinerCtx.readOnly ? undefined : tabs.over({ x: e.clientX, y: e.clientY }, present(container), state.own, state.draggedBlockIds)
+      if (tab !== undefined) {
+        state.target = tab
+        leaveRows(state)
+        setOverlay({ active: true, pointerX: e.clientX, pointerY: e.clientY, ghostLabel: state.ghostLabel, ghostCount: state.multi, target: tab })
+        return
+      }
       if (!pointerOverCanvas(e.clientX, e.clientY)) {
         state.target = null
-        state.hoverRowId = null
-        state.scrollDy = 0
-        if (state.scrollRaf !== null) {
-          cancelAnimationFrame(state.scrollRaf)
-          state.scrollRaf = null
-        }
+        leaveRows(state)
         setOverlay({ active: false, pointerX: e.clientX, pointerY: e.clientY, ghostLabel: state.ghostLabel, ghostCount: state.multi, target: null })
         return
       }
@@ -915,6 +920,7 @@ export function useOutlinerDnD({
       window.removeEventListener('keydown', handleKeyDown)
       window.removeEventListener('mousemove', handleMouseMove, true)
       window.removeEventListener('mouseup', handleMouseUp, true)
+      tabs.end()
     }
   }, [containerRef, outlinerCtx, bump, clearSelection])
 

@@ -136,15 +136,17 @@ describe('a node’s places, read from both tables', () => {
       expect(firstLiveFieldHolder(db, TYPED)).toBe(GARDEN)
       expect(firstLiveFieldHolder(db, SHARED)).toBe(GARDEN)
       expect(firstLiveFieldHolder(db, PLAIN)).toBeNull()
-      // The value made first wins, whatever its holder's order.
+      // The holder whose id sorts first wins, whichever value was made first:
+      // the files carry ids, and a load stamps every value with one time, so a
+      // value's age is lost at every open (backlog #1994).
       db.prepare(
         `UPDATE block_property_values SET created_at = created_at - 1000
           WHERE ref_block_id = ? AND property_id IN (SELECT id FROM block_properties WHERE block_id = ?)`,
       ).run(SHARED, ORCHARD)
-      expect(firstLiveFieldHolder(db, SHARED)).toBe(ORCHARD)
-      trashBlock(ctx, ORCHARD)
       expect(firstLiveFieldHolder(db, SHARED)).toBe(GARDEN)
       trashBlock(ctx, GARDEN)
+      expect(firstLiveFieldHolder(db, SHARED)).toBe(ORCHARD)
+      trashBlock(ctx, ORCHARD)
       expect(firstLiveFieldHolder(db, SHARED)).toBeNull()
     }) })
 

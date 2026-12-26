@@ -68,7 +68,7 @@ test.describe('the Fields picker', () => {
     }
   })
 
-  test('↓ Enter binds the highlighted property by id, and the caret rests on + Add field', async () => {
+  test('↓ Enter binds the highlighted property by id, and the caret rests on + Add property', async () => {
     const ws = await launchWith(ONE_PROPERTY_ONE_TAG)
     const { page } = ws
     try {
@@ -79,7 +79,7 @@ test.describe('the Fields picker', () => {
       await page.keyboard.press('Enter')
       await expect.poll(() => bindingNames(ws)).toEqual(['status', 'notes'])
       expect(definitionCount(ws)).toBe(before)
-      // P2, revised 2026-11-13: no row opens; the caret is on + Add field.
+      // P2, revised 2026-11-13: no row opens; the caret is on + Add property.
       await expect.poll(() => page.evaluate(() => document.activeElement?.classList.contains('outline-item-add-row') ?? false)).toBe(true)
       expect(await page.locator('.block-editor-input:text-is("")').count()).toBe(0)
     } finally {
@@ -87,7 +87,7 @@ test.describe('the Fields picker', () => {
     }
   })
 
-  // The answer of 2026-11-13: after a pick the caret rests on + Add field,
+  // The answer of 2026-11-13: after a pick the caret rests on + Add property,
   // which takes typing, so four fields still go type, pick, type, pick, and
   // no empty row is left behind.
   test('two fields go in by the keys alone, type, pick, type, pick, with no empty row left', async () => {
@@ -121,14 +121,14 @@ test.describe('the Fields picker', () => {
     }
   })
 
-  test('on the Tags page too, a pick rests the caret on its Fields\' + Add field', async () => {
+  test('on the Tags page too, a pick rests the caret on its Fields\' + Add property', async () => {
     const ws = await launchWith(ONE_PROPERTY_ONE_TAG)
     const { page } = ws
     try {
       await gotoSection(page, 'Tags')
       await rowWithText(page, 'task').locator('.outline-item-bullet').first().click()
       await page.waitForTimeout(400)
-      const add = page.locator('.outline-item-add-row', { hasText: 'Add field' }).first()
+      const add = page.locator('.outline-item-add-row', { hasText: 'Add property' }).first()
       if (!(await add.isVisible())) {
         await rowWithText(page, 'Fields').locator('.outline-item-bullet').first().click()
         await page.waitForTimeout(400)
@@ -138,7 +138,7 @@ test.describe('the Fields picker', () => {
       await expect(entries(page)).toHaveCount(2)
       await page.keyboard.press('ArrowDown')
       await page.keyboard.press('Enter')
-      await expect.poll(() => page.evaluate(() => (document.activeElement?.classList.contains('outline-item-add-row') ?? false) && (document.activeElement?.textContent ?? '').includes('Add field'))).toBe(true)
+      await expect.poll(() => page.evaluate(() => (document.activeElement?.classList.contains('outline-item-add-row') ?? false) && (document.activeElement?.textContent ?? '').includes('Add property'))).toBe(true)
       await expect.poll(() => bindingNames(ws)).toEqual(['status', 'notes'])
     } finally {
       await ws.close()

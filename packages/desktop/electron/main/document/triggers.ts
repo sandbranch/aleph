@@ -23,11 +23,16 @@
 //   tagName  a tag's bindings, by the tag's name
 //   tagIdentity a tag's name that may name another tag block now: its carriers and bindings
 //   s:<table> a settings table's rows, by the block they belong to
+//
+// Beside them, the list feed (`index-lists.ts`, #1978) records each block
+// whose place in a long list the translator keeps a copy of changed, in a
+// table of its own that the drains leave alone.
 
 import type { Database } from 'better-sqlite3'
 import { DAYS_BLOCK_ID, TAGS_BLOCK_ID } from '@aleph/shared'
 import { ensureRelabelMark, NOT_RELABELLING } from '../db/relabel.js'
 import { statement } from '../db/statements.js'
+import { installListFeed, uninstallListFeed } from './index-lists.js'
 
 const TABLE = 'temp.document_change'
 const EVENTS = ['insert', 'update', 'delete'] as const
@@ -230,6 +235,34 @@ export function joinChanges(into: DocumentChanges, more: DocumentChanges): void 
   }
 }
 
+/**
+ * What a rebuild built the index without, of what the index before it held,
+ * with the lists it stood in: the record goes with the index (#2016, #2031).
+ */
+export interface Dropped {
+  blocks: readonly string[]
+  lists: readonly string[]
+}
+
+/**
+ * `dropped` named on `db`'s connection as a write names what it changes, for
+ * the translator to read again: a rebuild builds a fresh index, which no
+ * trigger watched, so the record kept what the rebuild built the index
+ * without, of what the index before it held (#2016, #2031). Each block's
+ * record and trash row, its own list and the lists it stood in go once the
+ * index holds none of them. A connection with no triggers installed names
+ * nothing.
+ */
+export function nameDropped(db: Database, dropped: Dropped): void {
+  if (dropped.blocks.length === 0 && dropped.lists.length === 0) return
+  if (db.prepare(`SELECT 1 FROM temp.sqlite_master WHERE type = 'table' AND name = 'document_change'`).get() === undefined) return
+  const name = db.prepare(`INSERT OR IGNORE INTO ${TABLE} (kind, id) VALUES (?, ?)`)
+  db.transaction(() => {
+    for (const id of dropped.blocks) for (const kind of ['block', 's:trash', 'list']) name.run(kind, id)
+    for (const parent of dropped.lists) name.run('list', parent)
+  })()
+}
+
 /** The document's record of what the session's writes change. */
 export class DocumentTriggers {
   constructor(private readonly db: Database) {}
@@ -247,6 +280,8 @@ export class DocumentTriggers {
         )
       }
     }
+    // The blocks whose place in a long list changed, which the translator's copy of the list takes (#1978).
+    installListFeed(db)
   }
 
   /** Stop recording; what wasn't drained goes. */
@@ -254,6 +289,7 @@ export class DocumentTriggers {
     if (!this.db.open) return
     for (const watch of WATCHED) for (const event of EVENTS) this.db.exec(`DROP TRIGGER IF EXISTS temp.${triggerName(watch.table, event)}`)
     this.db.exec(`DROP TABLE IF EXISTS ${TABLE}`)
+    uninstallListFeed(this.db)
   }
 
   /** Whether anything was recorded since the last drain. */

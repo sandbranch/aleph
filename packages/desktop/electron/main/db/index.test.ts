@@ -8,6 +8,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { INDEX_VERSION, IndexVersionMismatch, openDatabase } from './index.js'
 import { v51 } from './migrations/v51.js'
+import { v68 } from './migrations/v68.js'
 
 function withDir<T>(fn: (dir: string) => T): T {
   const dir = mkdtempSync(join(tmpdir(), 'aleph-index-'))
@@ -48,6 +49,18 @@ describe('the index schema', () => {
       expect(() => openDatabase(dir)).toThrow(IndexVersionMismatch)
     })
   })
+
+  // SQLite checks the whole schema again at a DROP COLUMN or a RENAME COLUMN, and that check can't resolve an aliased
+  // UPDATE in a trigger ("no such column: k.tag_id", backlog #2059). Any table's column change would then fail.
+  it('lets a later migration drop and rename a column, whatever table it touches', () => {
+    withDir((dir) => {
+      const db = openDatabase(dir)
+      db.exec('CREATE TABLE scratch_columns (kept TEXT, renamed TEXT, dropped TEXT)')
+      expect(() => db.exec('ALTER TABLE scratch_columns DROP COLUMN dropped')).not.toThrow()
+      expect(() => db.exec('ALTER TABLE scratch_columns RENAME COLUMN renamed TO named')).not.toThrow()
+      db.close()
+    })
+  })
 })
 
 // A node holds one field row per definition (backlog #1374): v51 takes the index's uniqueness from a row's name to its
@@ -81,6 +94,28 @@ describe('v51, a field row unique by its definition', () => {
       insert.run('d', 'Venue', null)
       expect(() => insert.run('e', 'Other', 'def')).toThrow(/UNIQUE/u)
       expect(() => insert.run('f', 'Venue', null)).toThrow(/UNIQUE/u)
+      db.close()
+    })
+  })
+})
+
+// A file held back on a computer that doesn't write the files keeps what its save rendered (backlog #2007): v68 gives
+// the mark its render. A mark from before it knows none, and keeps waiting for the role.
+describe('v68, a held-back file’s render kept with its mark', () => {
+  it('keeps each mark, with no render known, and then stores a render beside one', () => {
+    withDir((dir) => {
+      const db = openDatabase(dir)
+      db.exec(`
+        DROP TABLE org_files_ahead;
+        CREATE TABLE org_files_ahead (path TEXT PRIMARY KEY) WITHOUT ROWID;
+        INSERT INTO org_files_ahead (path) VALUES ('home.org');
+      `)
+      db.transaction(() => {
+        v68(db)
+      })()
+      expect(db.prepare('SELECT path, rendered, rendered_blob AS blob FROM org_files_ahead').all()).toEqual([{ path: 'home.org', rendered: 0, blob: null }])
+      db.prepare("INSERT INTO org_files_ahead (path, rendered, rendered_blob) VALUES ('notes.org', 1, 'abc')").run()
+      expect(db.prepare("SELECT rendered_blob FROM org_files_ahead WHERE path = 'notes.org'").pluck().get()).toBe('abc')
       db.close()
     })
   })

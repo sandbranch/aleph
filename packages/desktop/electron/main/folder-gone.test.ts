@@ -171,9 +171,8 @@ describe('a workspace folder gone is looked for beside itself (#1694)', () => {
     expect(logged(studio(), device).includes('and the beans')).toBe(true)
   })
 
-  // Waits for macedotavares/aleph-backlog#1921: `writeLog` forgets the waiting edits before the append, so the one refused
-  // while the folder is away is lost from the log (the document keeps it, and a base holds it). Drop `.fails` once #1921 lands.
-  it.fails('what this computer wrote while the folder was away reaches its log in the folder found', async () => {
+  // The edit refused while the folder is away waits, and goes out once it is found (macedotavares/aleph-backlog#1921).
+  it('what this computer wrote while the folder was away reaches its log in the folder found', async () => {
     const s = start()
     await settle(s)
     const device = present(deviceIdIn(workspaceIndexPath(app(), notes())))

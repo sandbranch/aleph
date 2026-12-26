@@ -49,6 +49,7 @@ import { setTagChildTag } from './services/tag-children.js'
 import { restoreBlock } from './services/trash.js'
 import { readTrashWindows } from './services/trash-view.js'
 import { setBlockView } from './services/views.js'
+import { weekReview, weekReviewGroup } from './services/week-review.js'
 import { FILE_FORMULA_OPTIONS, FORMULA_KIND, LIBRARY_RESTING_VIEW, formulaStoredText, hostTimeZone, present, type BlockView, type FilterNode } from '@aleph/shared'
 import { FormulaKeeper } from './services/formula-kept.js'
 import { formulaCandidates, formulaFits, formulaPreview } from './services/formula-candidates.js'
@@ -251,6 +252,9 @@ describe("the statements a gesture's services run", () => {
     ["the Library's window", () => readChildrenWindow(ctx, { parentId: LIBRARY, at: { index: 0 }, count: 50 })],
     ["the Library's orphans", () => readChildrenWindow(ctx, { parentId: LIBRARY, at: { index: 0 }, count: 50, orphansOnly: true })],
     ["a tag's page", () => readTaggedWindow(ctx, 'task', 0, 200)],
+    // The weekly review: the week the rows were made in, and a tag's "more".
+    ["a week's review", () => weekReview(ctx, '2026-10-19')],
+    ["a week's review, a tag's rows", () => weekReviewGroup(ctx, '2026-10-19', 'made', 'task')],
     ["a row's count", () => getReferenceCount(ctx, id(1))],
     ["a tag's count", () => getReferenceCount(ctx, TAG_TASK)],
     ['references', () => getBlockReferences(ctx, id(1), 50, 0, 50, 0, 50, 0, HOME)],

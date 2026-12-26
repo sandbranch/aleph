@@ -46,27 +46,75 @@ export function unescapeOrgLabel(label: string): string {
  * `text` with a zero-width space just inside each marker where a span would
  * open, left to right: a space can let the marker after it open, which the
  * walk then reaches. A marker once followed by one opens nothing again.
+ *
+ * A space goes in behind the walk, so what stands ahead of it is the text as
+ * given: all the walk takes from behind is whether it has just put one in.
+ * Where each marker last closes is read once, so the text is read and rebuilt
+ * once (#2029).
  */
 function breakMarkup(text: string): string {
-  let out = text
-  for (let i = 0; i < out.length; i++) {
-    if (opensAt(out, i)) out = out.slice(0, i + 1) + ZWSP + out.slice(i + 1)
+  const closes = lastCloses(text)
+  let out = ''
+  let copied = 0
+  let spaced = false
+  for (let i = 0; i < text.length; i++) {
+    spaced = opensAt(text, i, spaced, closes)
+    if (!spaced) continue
+    out += text.slice(copied, i + 1) + ZWSP
+    copied = i + 1
   }
-  return out
+  return out + text.slice(copied)
 }
 
-/** Whether a span would open at `s[i]`, by Org's rule or by Aleph's reader's backticks. */
-function opensAt(s: string, i: number): boolean {
+/** The last place each of Org's markers closes a span at, by what stands around it. */
+function lastCloses(s: string): Map<string, number> {
+  const closes = new Map<string, number>()
+  for (let j = 1; j < s.length; j++) {
+    const c = s.charAt(j)
+    if (MARKERS.has(c) && !isSpace(s[j - 1]) && (isPost(s[j + 1]) || s[j + 1] === '\\')) closes.set(c, j)
+  }
+  return closes
+}
+
+/** Whether a span would open at `s[i]`, by Org's rule or by Aleph's reader's backticks; `spaced` when a space has just gone in before it. */
+function opensAt(s: string, i: number, spaced: boolean, closes: ReadonlyMap<string, number>): boolean {
   const c = s.charAt(i)
   if (c === '`') {
     const j = s.indexOf('`', i + 1)
     return j > i + 1 && !isSpace(s[i + 1]) && !isSpace(s[j - 1])
   }
-  if (!MARKERS.has(c) || !isPre(s[i - 1]) || i + 1 >= s.length || isSpace(s[i + 1])) return false
-  for (let j = i + 2; j < s.length; j++) {
-    if (s[j] === c && !isSpace(s[j - 1]) && (isPost(s[j + 1]) || s[j + 1] === '\\')) return true
+  if (!MARKERS.has(c) || !(spaced || isPre(s[i - 1])) || i + 1 >= s.length || isSpace(s[i + 1])) return false
+  return (closes.get(c) ?? -1) >= i + 2
+}
+
+/** Whether a link with a label of its own, which a label may hold, starts at `j`. */
+const opensLabel = (content: string, j: number): boolean => content.startsWith('[[id:', j) || content.startsWith('[[file:', j)
+
+/**
+ * `closingOfLabel(content, from)` for every `from` of one text, read once from
+ * its end, so that asking at every link of a long text reads it once (#2022).
+ * `opens` says which links inside a label it counts, for a reader with a rule
+ * of its own (`@aleph/org`'s id links, #2024).
+ */
+export function labelClosers(content: string, opens: (content: string, j: number) => boolean = opensLabel): (from: number) => number {
+  let closes: Int32Array | null = null
+  return (from) => {
+    closes ??= readClosers(content, opens)
+    return closes[from] ?? -1
   }
-  return false
+}
+
+/** At each place, what `closingOfLabel` gives from it: a link inside is stepped over to where it closes. */
+function readClosers(content: string, opens: (content: string, j: number) => boolean): Int32Array {
+  const closes = new Int32Array(content.length + 1).fill(-1)
+  const at = (j: number): number => closes[j] ?? -1
+  for (let j = content.length - 1; j >= 0; j--) {
+    if (opens(content, j)) {
+      const inner = at(j + 5)
+      closes[j] = inner < 0 ? -1 : at(inner + 2)
+    } else closes[j] = content[j] === ']' && content[j + 1] === ']' ? j : at(j + 1)
+  }
+  return closes
 }
 
 /**
@@ -78,7 +126,7 @@ export function closingOfLabel(content: string, from: number): number {
   let depth = 1
   let j = from
   while (j < content.length) {
-    if (content.startsWith('[[id:', j) || content.startsWith('[[file:', j)) {
+    if (opensLabel(content, j)) {
       depth++
       j += 5
     } else if (content[j] === ']' && content[j + 1] === ']') {

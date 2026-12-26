@@ -52,13 +52,13 @@
 // computer leaves to it.
 
 import type { Database } from 'better-sqlite3'
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { CLOUD_ONLY_CODE, ONLINE_ONLY_CODE, settingsEqual, type WorkspaceSettings, now as clockNow } from '@aleph/shared'
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { ONLINE_ONLY_CODE, settingsEqual, type WorkspaceSettings, now as clockNow } from '@aleph/shared'
 import { auditScope } from './audit.js'
 import { dirname, join } from 'node:path'
 import { hashText } from './org-file-state.js'
 import { quoteIdent } from './db/sql.js'
-import { askAway, cloudPlaceholder, mustHoldHome, onlineOnlyFile, stampsOf } from './workspace-folder.js'
+import { askAway, mustHoldHome, onlineOnlyFile, placeholderAt, stampsOf } from './workspace-folder.js'
 import {
   SETTINGS_DIR,
   readSettingsFileJson,
@@ -252,7 +252,7 @@ const SETTINGS_COPY: Copy<SettingRow> = {
 /** A file's text and hash, before it is parsed. */
 export type FoundText = { kind: 'missing' } | { kind: 'unreadable'; error: unknown } | { kind: 'text'; text: string; sha256: string } | Away
 
-/** The file `name` in `folder`'s `.aleph/`, as it is now. One iCloud keeps online only, its `.<name>.icloud` beside it (macOS 13), is away (#1400). */
+/** The file `name` in `folder`'s `.aleph/`, as it is now. One a sync service keeps online only, its placeholder beside it (iCloud's on macOS 13, Nextcloud's, ownCloud's), is away with the service's code (#1400, #1942). */
 export function readText(folder: string, name: string): FoundText {
   const file = join(folder, SETTINGS_DIR, name)
   // Bytes a sync service keeps online only are downloaded by a read of their own, never here (#1399).
@@ -263,7 +263,8 @@ export function readText(folder: string, name: string): FoundText {
   } catch (error) {
     // why: the failure is the answer, 'missing', 'away' or 'unreadable' with its error, which each caller handles by its kind.
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') return { kind: 'unreadable', error }
-    return existsSync(cloudPlaceholder(file)) ? away(file, CLOUD_ONLY_CODE) : { kind: 'missing' }
+    const code = placeholderAt(file)
+    return code === null ? { kind: 'missing' } : away(file, code)
   }
 }
 

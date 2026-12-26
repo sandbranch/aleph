@@ -6,6 +6,7 @@ import { localDataService, rawLocalDataService } from '../services/local-data-se
 import { recordDeleteRendering, recordRowIntoField } from '../services/history/index.js'
 import { useCollapseContext } from '../contexts/CollapseContext.js'
 import { useOutlinerContext } from '../contexts/OutlinerContext.js'
+import { useWritingMode } from '../contexts/WritingModeContext.js'
 import { definitionNamed, rowCanBeValue, type TypedField } from '../lib/field-prefix.js'
 import { propertiesCollapseKey } from '../lib/property-keys.js'
 import { ringRowBell } from '../lib/row-bell.js'
@@ -27,11 +28,14 @@ export interface FieldRowPlace {
  * parent gains the field, empty, the caret on its + row. A row with text after
  * `::`, rows or a note becomes the field's first value itself, the caret at
  * its end, when the property takes text or nodes; otherwise `::` stays text.
+ * It stays text in writing mode too, which draws no fields: the row would
+ * leave the screen (backlog #1979).
  */
 export function useRowIntoField(place: FieldRowPlace | null): ((typed: TypedField) => void) | undefined {
   const { ensureExpanded } = useCollapseContext()
   const { forcePendingFocus } = useOutlinerContext()
   const addFieldTo = useAddFieldTo()
+  const writing = useWritingMode().on
   const into = useCallback(
     async (row: FieldRowPlace, typed: TypedField) => {
       // The typing's step closed on the text as typed; the store holds it too.
@@ -64,5 +68,5 @@ export function useRowIntoField(place: FieldRowPlace | null): ((typed: TypedFiel
     },
     [into, place],
   )
-  return place === null ? undefined : handle
+  return place === null || writing ? undefined : handle
 }

@@ -42,7 +42,7 @@ import { isCalendarBlock } from './calendar-blocks.js'
 import { isSchemaBlock } from './schema-blocks.js'
 import { positionAfterLast } from './positions.js'
 import { statement } from '../db/statements.js'
-import { everyFieldBelowArm, fieldCount, FIELD_HOLDERS_SQL, hasRowSql, inFieldSql } from './node-places.js'
+import { belowAlone, everyFieldBelowArm, fieldCount, FIELD_HOLDERS_SQL, hasRowSql, homeless, inFieldSql, ownFieldsBelowArm, rowsBelowArm } from './node-places.js'
 import { notCode } from './code-blocks.js'
 import { soleFilePath } from './asset-links.js'
 
@@ -704,7 +704,12 @@ function reconcileOne(db: Database, blockId: string, live: Liveness): void {
   // orphan. A node with no placement at all that something links to (a
   // stand-in included) is filed: that is how a link target the loader
   // rebuilt gets written. A value with no row of its own is no such node:
-  // its field is its place, and its holder writes it (#1930).
+  // its field is its place, and its holder writes it (#1930), unless every
+  // holder stands inside its own subtree, which leaves it no home (#1993).
+  if (!filed && homeless(db, blockId)) {
+    addLibraryPlacement(db, blockId)
+    return
+  }
   if (!filed && linkedFromContent(db, blockId, live)) {
     const placed = statement(db, 'SELECT COUNT(*) FROM placements WHERE block_id = ?', { pluck: true }).get(blockId) as number
     if (placed === 0 && fieldsHolding(db, blockId, live, 1) === 0) addLibraryPlacement(db, blockId)
@@ -746,24 +751,37 @@ function standInTarget(db: Database, blockId: string): string | null {
   return parseOrgLink(content.trim())?.uuid ?? null
 }
 
-/**
- * After a block went into the trash or came back: everything under it
- * changed whether it is live, so every node below with a place of its own
- * elsewhere, and every node a row below stands in for, is looked at again.
- */
+/** After a block went into the trash or came back: `reconcileBelow` from it. */
 export function reconcileSubtree(ctx: Ctx, rootId: string): void {
-  const { db } = ctx
-  const childrenOf = statement(db, 'SELECT block_id FROM placements WHERE parent_id = ?', { pluck: true })
-  const below = new Set<string>()
-  const frontier = [rootId]
-  while (frontier.length > 0) {
-    const id = present(frontier.pop())
-    if (below.has(id)) continue
-    below.add(id)
-    for (const child of childrenOf.all(id) as string[]) frontier.push(child)
-  }
-  // And every node a value below names: its holder came or went.
-  reconcileLibraryFilingOf(ctx, [...below, ...valueTargets(db, [...below])])
+  reconcileBelow(ctx, [rootId])
+}
+
+/**
+ * After rows went into the trash, came back or moved (#2001): what stands
+ * under them may have changed whether it is live, or whether a value's
+ * holder stands inside the value's subtree. The rows, and of what stands
+ * below them, each node whose filing a place's liveness can change: one in
+ * two places or more (the Library's counted), one a field holds, a row that
+ * stands in for a node, and every node a value below names. The walk goes
+ * down through a value with no row of its own to the rows under it, as the
+ * other walks below do (`ownFieldsBelowArm`, backlog #2011). A row in one
+ * place that no field holds keeps its filing: a walk of 25,000 rows asked
+ * each one's liveness. One statement for every root.
+ */
+export function reconcileBelow(ctx: Ctx, rootIds: readonly string[]): void {
+  const ids = statement(
+    ctx.db,
+    `WITH RECURSIVE below(id) AS (SELECT value FROM json_each(?)
+       UNION ${rowsBelowArm('below')} UNION ${ownFieldsBelowArm('below')})
+     SELECT id FROM below WHERE id IN (SELECT value FROM json_each(?))
+        OR (SELECT COUNT(*) FROM placements WHERE block_id = below.id) > 1
+        OR EXISTS (SELECT 1 FROM block_property_values WHERE ref_block_id = below.id)
+        OR EXISTS (SELECT 1 FROM blocks WHERE id = below.id AND ltrim(content, char(32, 9, 10, 13)) LIKE '[[%')
+     UNION SELECT v.ref_block_id FROM below JOIN block_properties bp ON bp.block_id = below.id
+       JOIN block_property_values v ON v.property_id = bp.id WHERE v.ref_block_id IS NOT NULL`,
+    PLUCK,
+  ).all(JSON.stringify(rootIds), JSON.stringify(rootIds)) as string[]
+  reconcileLibraryFilingOf(ctx, ids)
 }
 
 /**
@@ -907,6 +925,17 @@ export function fileIfUnplaced(db: Database, blockId: string): void {
 }
 
 /**
+ * A node with no place left but a pin is filed, one in the Trash too, whose
+ * heading the Trash's file writes by its places; false for one never filed.
+ * The caller knows it has none, and that no field holds it (`stranded.ts`).
+ */
+export function fileUnderNothing(db: Database, blockId: string): boolean {
+  if (filedApart(db, blockId)) return false
+  addLibraryPlacement(db, blockId)
+  return true
+}
+
+/**
  * The rows among `blockIds` a merge left standing nowhere (backlog #1875): no
  * placement, no field holding them, out of the trash. One computer took a row
  * away for good as the other made a row under it, and the list the new row
@@ -937,7 +966,11 @@ export function fileUnplacedRows(db: Database, blockIds: readonly string[]): voi
  * stays, named by its address (`keptByItsAddress`), and a place, named by
  * the rows made there (`madeThere`). A node left
  * without text goes whatever mentions it: an empty link target would only
- * be clutter.
+ * be clutter. A place under a block that stands below the node alone holds
+ * it in a ring no file writes, and the next open would drop it with its rows:
+ * it doesn't count, so the node's last place outside its own subtree is its
+ * last place (backlog #1981, `belowAlone`). A value names the node wherever
+ * its holder stands, and keeps it, filed in the Library.
  */
 export function deleteDecision(
   db: Database,
@@ -952,7 +985,8 @@ export function deleteDecision(
   }
   if (p.parent_id === FAVORITES_BLOCK_ID) return { blockId: p.block_id, parentId: p.parent_id, outcome: 'detach' }
   const live = livenessOf(db)
-  const remaining = placesOutsideLibrary(db, p.block_id, live, placementId)
+  const holding: Liveness = { has: (id) => live.has(id) && !belowAlone(db, id, p.block_id) }
+  const remaining = placesOutsideLibrary(db, p.block_id, holding, placementId)
   const values = fieldCount(db, p.block_id)
   const content = statement(db, 'SELECT content FROM blocks WHERE id = ?', { pluck: true }).get(p.block_id) as string
   const mentioned = content.trim() !== '' && mentionedFromOutside(db, p.block_id, live)

@@ -2,7 +2,8 @@
 // files changed outside Aleph, the session builds the index again from every file. A file that drops an anchor's heading
 // is one it refuses; the cases make the refusal by a mock of the reload (`refuse.reload`), since the files a loader reads
 // back whole are rarely refused. Three cases hold what the rebuild does: from the files alone, merged
-// with an edit Aleph holds unsaved, and the old index reopened when the files will not load.
+// with an edit Aleph holds unsaved, and the old index reopened when the files will not load. A fourth holds a version
+// Aleph wrote that comes back with a row deleted since (#2019, docs/plans/returning-files.md): the rebuild brings it back.
 //
 // The harness is live-reload.test.ts's: a session over a temp folder, an edit made to a file, a wait for the windows to
 // hear of it.
@@ -12,9 +13,13 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { WorkspaceReload } from '@aleph/shared'
+import { splitWrittenMark } from '@aleph/org'
+import { blobId } from './org-file-state.js'
 import { serializeWorkspace } from './org-sync/sync.js'
 import { readFolderText, writeFolderText } from './org-sync/test-support.js'
 import { updateBlock } from './services/block-edits.js'
+import { trashBlock } from './services/trash.js'
+import { deleteForGood } from './services/trash-view.js'
 import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js'
 import { sleep, waitUntil, watchArmed } from '../../test-support/session-waits.js'
 
@@ -147,4 +152,31 @@ describe('a reload by heading that refuses the files builds the index again', ()
     updateBlock(ctxOf(s), NOTE, 'Typed after the refusal', null)
     expect(contentOf(s, NOTE)).toBe('Typed after the refusal')
   })
+
+  it('a returning file whose reload by heading is refused brings its rows back through the rebuild and keeps the edits', async () => {
+    const log = vi.spyOn(console, 'error')
+    const s = await started()
+    /** Saved: home.org holds what `check` asks of it and Aleph's mark, and the save's one second has passed. */
+    const saved = async (check: (text: string) => boolean) => {
+      const marked = (text: string) => splitWrittenMark(text).mark === blobId(splitWrittenMark(text).body)
+      await until(() => check(readFileSync(org, 'utf8')) && marked(readFileSync(org, 'utf8')))
+      await sleep(1500)
+      return readFileSync(org, 'utf8')
+    }
+    updateBlock(ctxOf(s), NOTE, 'Typed in Aleph first', null)
+    const before = await saved((text) => text.includes('Typed in Aleph first'))
+    trashBlock(ctxOf(s), OTHER)
+    deleteForGood(ctxOf(s), [OTHER])
+    updateBlock(ctxOf(s), NOTE, 'Typed in Aleph since', null)
+    await saved((text) => text.includes('Typed in Aleph since') && !text.includes('Another note'))
+    heard = []
+
+    // The version Aleph wrote before the delete comes back.
+    writeFileSync(org, before)
+    await until(() => heard.length > 0)
+    expect(log.mock.calls.some((call) => String(call[0]).startsWith('[org] the reload by heading refused the files'))).toBe(true)
+    expect(contentOf(s, OTHER)).toBe('Another note')
+    expect(contentOf(s, NOTE)).toBe('Typed in Aleph since')
+    await until(() => readFileSync(org, 'utf8').includes('Another note') && readFileSync(org, 'utf8').includes('Typed in Aleph since'))
+  }, 30_000)
 })

@@ -14,6 +14,7 @@
 // tag's dashed lines take, don't shrink as links fade, so a frame's own time
 // would read them as pixels and fade far more than it saves.
 
+import { edgeDrawn, nodeDrawn } from './graph-fades.js'
 import type { GraphCamera, GraphScene, GraphViewport } from './graph-scene.js'
 
 /** Past this many nodes on screen the links draw across frames (your answer of 2026-11-10). */
@@ -111,7 +112,7 @@ export function screenLoad(
   let fill = 0
   for (let s = 0; s < sample.edges.length; s++) {
     const e = Number(sample.edges[s])
-    if (scene.edgeHidden[e] !== 0) continue
+    if (!edgeDrawn(scene, e)) continue
     const a = Number(scene.source[e])
     const b = Number(scene.target[e])
     const x0 = (Number(scene.x[a]) * k + tx) * dpr
@@ -129,7 +130,7 @@ export function screenLoad(
   let nodes = 0
   for (let s = 0; s < sample.nodes.length; s++) {
     const i = Number(sample.nodes[s])
-    if (scene.hidden[i] !== 0) continue
+    if (!nodeDrawn(scene, i)) continue
     const sx = (Number(scene.x[i]) * k + tx) * dpr
     const sy = (Number(scene.y[i]) * k + ty) * dpr
     if (sx >= 0 && sy >= 0 && sx <= W && sy <= H) nodes++

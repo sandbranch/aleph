@@ -16,6 +16,12 @@ export interface GraphSnapshot {
   searching: boolean
   /** The level of detail the last frame took (EA14c, part 6). */
   lod: GraphLod
+  /**
+   * How many times the places the GPU's drawing reads have changed: a probe
+   * sampling each frame tells by it the frames on which the drawn nodes
+   * moved, beside `nodes`' places, which the labels are drawn at.
+   */
+  placesDrawn: number
   nodes: Array<{
     id: string
     kind: GraphNodeKind
@@ -54,6 +60,8 @@ export interface GraphSnapshot {
     kind: GraphEdgeKind
     hidden: boolean
     lit: boolean
+    /** What the line says (docs/plans/graph-line-names.md): its name where it has room, how far in it is, and its arrowhead's opacity; null for a line that says nothing. */
+    says: { name: string | null; opacity: number; head: number } | null
     /** A solid edge's stroke at rest, or null for a gradient edge. */
     stroke: string | null
     /** A gradient edge's stops at rest. */

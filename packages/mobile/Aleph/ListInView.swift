@@ -51,6 +51,13 @@ enum ListInView {
             parts.append("Done hidden")
             said.append("Done tasks are hidden.")
         }
+        // Where rows show one: the outline and a document, but not a search's results read as one (backlog #145).
+        if view?.numbered == true, NumberRule.of(
+            kind: node.kind, layout: node.layout, numbered: true, document: NumberRule.document(kind: node.kind, layout: node.layout, inherited: nil)
+        ) != nil {
+            parts.append("Numbered")
+            said.append("Each node shows its number.")
+        }
         if node.kind != "search", let filter = node.filter {
             parts.append("Filtered: \(count(filter.matched)) of \(count(filter.total))")
             said.append(id == s.roots.library ? libraryFilterSentence(filter) : filterSentence(filter))

@@ -56,6 +56,7 @@ import type { Database } from 'better-sqlite3'
 import { FORMULA_KIND, SNAPSHOT_MAX_BLOCKS, formatOrgLink, formulaCellKey, type GraphSnapshot } from '@aleph/shared'
 import { storedFormula } from '../../../test-support/writer-workspace.js'
 import { counted, countedAsync } from '../../../test-support/counted.js'
+import { dataHeap } from '../../../test-support/data-heap.js'
 import { letGo } from '../../../test-support/let-go.js'
 import { ChangeSets } from '../change-sets.js'
 import { openDatabase } from '../db/index.js'
@@ -188,14 +189,6 @@ const priceOf = (node: string) =>
     .pluck()
     .get(node, PRICE) as string
 
-/** The heap and the buffers outside it, collected first: twice, since one collection leaves garbage of the reads just made (a list read and dropped measured 150 bytes a row after one, none after two). */
-async function memory(): Promise<number> {
-  await letGo()
-  await letGo()
-  const { heapUsed, arrayBuffers } = process.memoryUsage()
-  return heapUsed + arrayBuffers
-}
-
 interface Took {
   runs: number
   ms: number
@@ -299,7 +292,7 @@ async function measure(n: number): Promise<Measured> {
   const quiet = best((k) => setBlockNote(ctx, LIST, `A note ${String(k)}`))
   // The SUM over every invoice's Total made: read on the thread, worked out in slices. The thread's reads are
   // done here, after the writes above, and the heap counted before them: they are the thread's until the keeper takes them.
-  const before = await memory()
+  const before = await dataHeap()
   readAhead()
   // The thread's garbage is the thread's too: at 1,000,000 its reads leave 300 MB of dead rows on this heap, which put
   // off every major collection while the column is worked out (holds of 16 and 32 ms that no collection made, and none with them collected first).
@@ -314,7 +307,7 @@ async function measure(n: number): Promise<Measured> {
   await keeper.settled()
   const landing = performance.now() - t0
   delay.disable()
-  const heap = (await memory()) - before
+  const heap = (await dataHeap()) - before
   const expected = db
     .prepare(
       'SELECT SUM(CAST(p.content AS REAL) * CAST(q.content AS REAL)) FROM block_properties bp JOIN block_property_values pv ON pv.property_id = bp.id JOIN blocks p ON p.id = pv.ref_block_id ' +
@@ -345,13 +338,13 @@ async function measure(n: number): Promise<Measured> {
   const keyRows = await keyed(`=${P}*${Q}+COUNT(CHILDREN)`)
   await keyed(`=${P}*${Q}`)
   // Ten thousand more cells kept, the formula plain again.
-  const bare = await memory()
+  const bare = await dataHeap()
   keeper.valuesOf(
     kept,
     Array.from({ length: 10_000 }, (_, i) => formulaCellKey(invoice(n - 1 - i), TOTAL)),
   )
   await keeper.settled()
-  const cellsMb = ((await memory()) - bare) / 1024 / 1024
+  const cellsMb = ((await dataHeap()) - bare) / 1024 / 1024
   changes.uninstall()
   return { cell, sum, quiet, key, keyRows, first, tagged, bytesPerRow: heap / n, heapMb: heap / 1024 / 1024, cellsMb, grownS }
 }
@@ -428,6 +421,8 @@ interface SnapshotRun {
   valuesMs: number
   longest: number
   runs: number
+  /** `runs` with the landing's read of a batch's rows counted once: the statements no slice's timing moves. */
+  fixedRuns: number
   messageMs: number
   writeMs: number
   sample: unknown
@@ -534,10 +529,23 @@ async function measureReads(n: number, tags = 0): Promise<Reads> {
   // The values' message as the main process posts it to the snapshot's thread: the copy the post makes is the main process's work.
   const channel = new MessageChannel()
   channel.port2.on('message', () => {})
+  // The keeper's landing of the columns reads its rows a batch at a time, in 8 ms slices that the clock ends, and a slice
+  // ended inside a batch leaves the batch's rest to a read of its own: that read's count moves with the time the slices
+  // take (1,581 to 1,584 on a quiet Mac, 1,643 on a busy one). The landing is counted apart, its most-run statement once.
+  let repeats = 0
+  const land = keeper.fieldsAcross.bind(keeper)
+  keeper.fieldsAcross = async (...args) => {
+    const landed = await countedAsync(db, () => land(...args))
+    const each = new Map<string, number>()
+    for (const sql of landed.sources) each.set(sql, (each.get(sql) ?? 0) + 1)
+    repeats = Math.max(1, ...each.values()) - 1
+    return landed.result
+  }
   /** One snapshot's values and its write, the longest turn of the main process's loop watched; `of` the node whose Total is read back. */
   const run = async (of: string): Promise<SnapshotRun> => {
     await letGo()
     await letGo()
+    repeats = 0
     const delay = monitorEventLoopDelay({ resolution: 1 })
     delay.enable()
     const t0 = performance.now()
@@ -555,7 +563,7 @@ async function measureReads(n: number, tags = 0): Promise<Reads> {
     const written = withComputed(snapshot, fields, c.result)
     const writeMs = performance.now() - t2
     const sample = written.nodes[of]?.fields?.find((f) => f.field === TOTAL)?.values
-    return { valuesMs, longest: Math.max(delay.max / 1e6, messageMs), runs: c.runs, messageMs, writeMs, sample }
+    return { valuesMs, longest: Math.max(delay.max / 1e6, messageMs), runs: c.runs, fixedRuns: c.runs - repeats, messageMs, writeMs, sample }
   }
   // The first snapshot since the launch: the thread's reads done before, as the first describe's, their garbage the thread's.
   const threadMs = readAhead()
@@ -643,7 +651,8 @@ describe.skipIf(!process.env['ALEPH_PERF'])('the reads of a property set by a fo
     expect(m.fieldsList.runs).toBe(plain.fieldsList.runs)
     // One statement more than with #invoice alone: the Required properties its tags get through an Extends link, read once a workspace has a link.
     expect(m.readNode.runs).toBeLessThanOrEqual(plain.readNode.runs + 1)
-    expect(m.snapshot?.first.runs).toBe(plain.snapshot?.first.runs)
+    // The first snapshot's statements with the landing's batch read counted once, a count its slices' timing can't move.
+    expect(m.snapshot?.first.fixedRuns).toBe(plain.snapshot?.first.fixedRuns)
     expect(m.snapshot?.next.runs).toBe(plain.snapshot?.next.runs)
   }, 1_800_000)
 

@@ -17,13 +17,15 @@ import { splitFormula } from './formula/parse.js'
 import { withoutEscapes } from './formula/stored.js'
 import { inlineFormulaSpans, linkEndAt } from './link-spans.js'
 import { ZWSP_RE, type Emphasis, type InlinePiece, type OrgCodeMark } from './org-code.js'
-import { readStyled, writeInline, type InlineSegment } from './org-inline.js'
-import { closingOfLabel, unescapeOrgLabel } from './org-label.js'
+import { writeInline } from './org-inline.js'
+import { unescapeOrgLabel } from './org-label.js'
 import { readWebLinkAt } from './org-web-link.js'
 import { CODE_KIND, FORMULA_KIND } from './types/block.js'
 import type { FormulaOptions } from './types/formula.js'
 import { UNTITLED_SEARCH_LABEL } from './types/search.js'
 import { present } from './present'
+import { flattenLevel, readLevel, Source, type LevelAtom } from './row-levels.js'
+import { LinkScan } from './text-scan.js'
 
 interface LinkToken {
   type: 'link'
@@ -88,84 +90,43 @@ export interface RowTextOptions {
 }
 
 // Walk content and split into a flat list of top-level tokens. A link's
-// label is recursively flattened to plain text — nested inner links lose
-// their styling, since the outer link already represents the reference.
+// label is flattened to plain text, with the links it holds by their labels,
+// which lose their styling since the outer link already represents the
+// reference.
 // The text around the links is read for inline code and emphasis, the links
 // kept whole, as Org reads it (`readStyled`): an emphasis can hold a link
 // (E1, docs/plans/inline-emphasis.md). A formula in a sentence is kept whole
 // as a link is, and the one that starts first wins (FX5 2.3): a `{=` in a
-// link's label is label text, and a formula's links are its own.
+// link's label is label text, and a formula's links are its own. The levels
+// are read by `row-levels.ts`, however deep they go.
 function tokenize(content: string, { formulas = true }: RowTextOptions = {}): Token[] {
-  const segments: InlineSegment[] = []
-  const links: LinkLike[] = []
-  const formulaEnds = formulas && content.includes('{=') ? new Map(inlineFormulaSpans(content)) : null
-  let i = 0
-  let textStart = 0
-  const pushText = (from: number, to: number) => {
-    segments.push({ kind: 'text', text: content.slice(from, to) })
-  }
-
-  while (i < content.length) {
-    const atom = atomAt(content, i, formulaEnds)
-    if (atom === null) {
-      i++
-      continue
-    }
-    if (textStart < i) pushText(textStart, i)
-    links[segments.length] = atom.link
-    segments.push({ kind: 'atom', text: atom.link.raw })
-    i = atom.end
-    textStart = i
-  }
-
-  if (textStart < content.length) pushText(textStart, content.length)
-  return readStyled(segments).map((p): Token => {
-    if (p.kind === 'atom') return { ...present(links[p.index]), em: p.em }
+  const source = new Source(content)
+  const { atoms, pieces } = readLevel({ source, from: 0, to: content.length }, formulas)
+  return pieces.map((p): Token => {
+    if (p.kind === 'atom') return { ...linkOf(source, present(atoms[p.index])), em: p.em }
     if (p.kind === 'code') return { type: 'code', value: p.text, mark: p.mark, em: p.em }
     return { type: 'text', value: p.text, em: p.em }
   })
 }
 
-/** What starts at `i` and is kept whole: a formula in a sentence, a web link, an id or file link; null when none does. */
-function atomAt(content: string, i: number, formulaEnds: ReadonlyMap<number, number> | null): { end: number; link: LinkLike } | null {
-  const formulaEnd = formulaEnds?.get(i)
-  if (formulaEnd !== undefined) {
-    const raw = content.slice(i, formulaEnd)
-    return { end: formulaEnd, link: { type: 'formula', body: withoutEscapes(raw.slice(2, -1)), raw } }
+/** An atom as its token, with what it shows. */
+function linkOf(source: Source, atom: LevelAtom): LinkLike {
+  const { text, scan } = source
+  const raw = text.slice(atom.start, atom.end)
+  if (atom.kind === 'formula') return { type: 'formula', body: withoutEscapes(raw.slice(2, -1)), raw }
+  if (atom.kind === 'web') {
+    const web = present(readWebLinkAt(text, atom.start, scan))
+    return { type: 'web', href: web.href, label: web.label ?? web.href, raw }
   }
-  const web = content.startsWith('[[http', i) ? readWebLinkAt(content, i) : null
-  if (web !== null) {
-    const raw = content.slice(i, web.end)
-    return { end: web.end, link: { type: 'web', href: web.href, label: web.label ?? web.href, raw } }
-  }
-  return idOrFileLinkAt(content, i)
-}
-
-/** The id or file link that starts at `i`, with its label; null when none does, or its label never closes. */
-function idOrFileLinkAt(content: string, i: number): { end: number; link: LinkLike } | null {
-  const isId = content.startsWith('[[id:', i)
-  if (!isId && !content.startsWith('[[file:', i)) return null
-  const headLen = isId ? 5 : 7
-  // Find end of the target — the first single `]` after the scheme.
-  // Neither a UUID nor an assets path contains `]`, so this is unambiguous.
-  const idEnd = content.indexOf(']', i + headLen)
-  if (idEnd < 0 || content[idEnd + 1] !== '[') return null
-  // Walk the label, counting nested links, so the closing `]]` taken is
-  // the outer link's. Unbalanced, the text from `i` is plain text.
-  const labelStart = idEnd + 2
-  const j = closingOfLabel(content, labelStart)
-  if (j < 0) return null
-  const target = content.slice(i + headLen, idEnd)
-  const label = unescapeOrgLabel(flattenLabel(content.slice(labelStart, j)))
-  const raw = content.slice(i, j + 2)
-  return { end: j + 2, link: isId ? { type: 'link', id: target, label, raw } : { type: 'file', path: target, label, raw } }
+  const target = text.slice(atom.start + (atom.kind === 'id' ? 5 : 7), atom.addressEnd)
+  const label = unescapeOrgLabel(flattenLevel({ source, from: atom.addressEnd + 2, to: atom.labelEnd }))
+  return atom.kind === 'id' ? { type: 'link', id: target, label, raw } : { type: 'file', path: target, label, raw }
 }
 
 function flattenLabel(content: string): string {
   // Content with a line break is a code block's (C3): it goes by its first
   // line with text, as written, since code holds no links.
-  if (content.includes('\n')) return codeTitle(content)
-  return tokenize(content).map(plainToken).join('')
+  return flattenLevel({ source: new Source(content), from: 0, to: content.length })
 }
 
 /** A token as plain text: a link by its label, a formula in a sentence as its text (`inlineFormulaText`). */
@@ -224,9 +185,10 @@ export type TypedPiece = Extract<LinkPiece, { kind: 'text' | 'link' | 'file' | '
  */
 export function typedPieces(text: string): TypedPiece[] {
   const out: TypedPiece[] = []
+  const scan = new LinkScan(text)
   let at = 0
   for (let i = text.indexOf('[['); i >= 0; ) {
-    const end = linkEndAt(text, i)
+    const end = linkEndAt(text, i, scan)
     const [link, ...more] = end === null ? [] : linkPieces(text.slice(i, end), { formulas: false })
     if (end === null || link === undefined || link.kind === 'text' || link.kind === 'code' || link.kind === 'formula' || more.length > 0) {
       i = text.indexOf('[[', i + 1)

@@ -47,7 +47,7 @@ interface CalendarDatePickerProps {
   grid?: boolean
 }
 
-const WEEKDAY_INITIALS = ['S', 'M', 'T', 'W', 'T', 'F', 'S']
+const WEEKDAY_INITIALS = ['M', 'T', 'W', 'T', 'F', 'S', 'S']
 
 function startOfMonth(year: number, month: number): Date {
   return new Date(year, month, 1)
@@ -168,7 +168,8 @@ export function CalendarDatePicker({
   }, [viewYear, viewMonth])
 
   // Build a 6×7 grid: leading blanks + days of month + trailing blanks.
-  const firstWeekday = startOfMonth(viewYear, viewMonth).getDay()
+  // A week starts on Monday, as the weekly review counts it.
+  const firstWeekday = (startOfMonth(viewYear, viewMonth).getDay() + 6) % 7
   const daysInMonth = new Date(viewYear, viewMonth + 1, 0).getDate()
   const cells: Array<{ day: number } | null> = []
   for (let i = 0; i < firstWeekday; i++) cells.push(null)

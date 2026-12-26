@@ -79,6 +79,7 @@ import {
 } from '@aleph/shared'
 import { DAYS_BLOCK_ID } from '@aleph/org'
 import { counted, countedAsync } from '../../../test-support/counted.js'
+import { dataHeap } from '../../../test-support/data-heap.js'
 import { letGo } from '../../../test-support/let-go.js'
 import { heading } from '../../../test-support/org-headings.js'
 import { storedFormula } from '../../../test-support/writer-workspace.js'
@@ -248,14 +249,6 @@ function growTree(prefix: string, top: string, n: number): void {
     }
     graphBack()
   })()
-}
-
-/** The heap and the buffers outside it, collected first. */
-async function memory(): Promise<number> {
-  await letGo()
-  await letGo()
-  const { heapUsed, arrayBuffers } = process.memoryUsage()
-  return heapUsed + arrayBuffers
 }
 
 const turn = () => new Promise((resolve) => setImmediate(resolve))
@@ -599,10 +592,10 @@ async function valued(blocks: number): Promise<Valued> {
     Array.from({ length: n }, (_, k) => formulaRow(ctx, COUNTER, onHours(48), `${batch}${String(k).padStart(2, '0')}`))
   const others = listsMore('b', LISTS - 1)
   await settled(() => {})
-  const heapBefore = await memory()
+  const heapBefore = await dataHeap()
   const spare = listsMore('c', SPARE)
   await settled(() => {})
-  const bytesPerList = ((await memory()) - heapBefore) / spare.length
+  const bytesPerList = ((await dataHeap()) - heapBefore) / spare.length
   for (const other of [...others, ...spare]) expect(listOf(keeper, other)?.length).toBe(summary.length)
 
   // The snapshot's read of the lists (step 10): at a quit, for a quarter second at most; else a list a turn.
@@ -686,7 +679,6 @@ async function columned(blocks: number): Promise<Columned> {
 
 /** The backlog items of the lines that miss, each line held by a test of its own that fails until its item ships. */
 const OPEN = {
-  slices: 'macedotavares/aleph-backlog#1710',
   referrer: 'macedotavares/aleph-backlog#1711',
   reads: 'macedotavares/aleph-backlog#1712',
 }
@@ -762,7 +754,7 @@ describe.skipIf(!process.env['ALEPH_PERF'])('formulas reading the graph, and lis
       expect.soft(m?.rowLongThread, 'the thread’s read of the long tree').toBeLessThan(200)
     })
 
-    it(`no slice of @day’s column runs past 8 ms ${at} (open: ${OPEN.slices})`, () => {
+    it(`no slice of @day’s column runs past 8 ms ${at}`, () => {
       expect(graphs.get(blocks)?.days.longest).toBeLessThanOrEqual(8)
     })
 
@@ -845,7 +837,7 @@ describe.skipIf(!process.env['ALEPH_PERF'])('formulas reading the graph, and lis
       expect.soft(m.quiet.runs, 'a keystroke in a row that links nothing').toBeLessThanOrEqual(1)
     }, 900_000)
 
-    it(`no slice of the column runs past 8 ms ${at} (open: ${OPEN.slices})`, () => {
+    it(`no slice of the column runs past 8 ms ${at}`, () => {
       expect(columns.get(blocks)?.built.longest).toBeLessThanOrEqual(8)
     })
   }

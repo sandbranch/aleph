@@ -17,7 +17,7 @@
     "open, index built": {
       "ceiling": {
         "calls": 77,
-        "trips": 74,
+        "trips": 50,
         "statements": 140056,
         "files": 68,
         "bytes": 8389427,
@@ -54,13 +54,13 @@
       "ceiling": {
         "calls": 31,
         "trips": 16,
-        "statements": 1357,
+        "statements": 926,
         "files": 3,
         "bytes": 22832,
         "renders": 556
       },
       "grown": {
-        "statements": 1408,
+        "statements": 980,
         "renders": 686
       }
     },
@@ -77,7 +77,7 @@
     "Set property on a selection": {
       "ceiling": {
         "calls": 36,
-        "trips": 19,
+        "trips": 13,
         "statements": 879,
         "files": 2,
         "bytes": 2869,
@@ -101,13 +101,13 @@
       "ceiling": {
         "calls": 23,
         "trips": 12,
-        "statements": 1245,
+        "statements": 905,
         "files": 2,
         "bytes": 23142,
         "renders": 1280
       },
       "grown": {
-        "statements": 1296
+        "statements": 949
       }
     },
     "Remove tag from a selection, after": {
@@ -124,13 +124,10 @@
       "ceiling": {
         "calls": 27,
         "trips": 22,
-        "statements": 3544,
+        "statements": 617,
         "files": 2,
-        "bytes": 169941,
+        "bytes": 53513,
         "renders": 724
-      },
-      "grown": {
-        "bytes": 298831
       },
       "grows": {
         "bytes": "A save writes its whole file (your answer of 2026-11-14): the file holding the day the rows were made on, which is 170 KB at the small size and 299 KB at the grown one, where that day's file is larger."
@@ -160,13 +157,10 @@
       "ceiling": {
         "calls": 30,
         "trips": 24,
-        "statements": 3617,
+        "statements": 709,
         "files": 2,
-        "bytes": 170185,
+        "bytes": 53755,
         "renders": 719
-      },
-      "grown": {
-        "bytes": 299085
       },
       "grows": {
         "bytes": "A save writes its whole file (your answer of 2026-11-14): the file holding the day the rows were made on, which is 170 KB at the small size and 299 KB at the grown one, where that day's file is larger."
@@ -225,7 +219,7 @@
         "statements": 1601,
         "files": 3,
         "bytes": 21284,
-        "renders": 899
+        "renders": 588
       },
       "grown": {
         "statements": 1649
@@ -274,7 +268,7 @@
     "a day": {
       "ceiling": {
         "calls": 58,
-        "trips": 40,
+        "trips": 13,
         "statements": 286,
         "files": 0,
         "bytes": 0,
@@ -400,7 +394,7 @@
     "Cmd+Opt+→": {
       "ceiling": {
         "calls": 1066,
-        "trips": 911,
+        "trips": 9,
         "statements": 6661,
         "files": 0,
         "bytes": 0,
@@ -461,13 +455,10 @@
       "ceiling": {
         "calls": 26,
         "trips": 22,
-        "statements": 861,
+        "statements": 842,
         "files": 2,
         "bytes": 20516,
         "renders": 883
-      },
-      "grown": {
-        "statements": 907
       }
     },
     "Enter, a new row, after": {
@@ -487,7 +478,7 @@
         "statements": 393,
         "files": 2,
         "bytes": 20280,
-        "renders": 324
+        "renders": 195
       }
     },
     "type a word, after": {
@@ -507,7 +498,7 @@
         "statements": 1112,
         "files": 3,
         "bytes": 359153,
-        "renders": 1456
+        "renders": 1270
       },
       "grown": {
         "statements": 1156,
@@ -531,13 +522,12 @@
       "ceiling": {
         "calls": 27,
         "trips": 21,
-        "statements": 997,
+        "statements": 989,
         "files": 3,
         "bytes": 359125,
-        "renders": 1489
+        "renders": 1348
       },
       "grown": {
-        "statements": 1041,
         "bytes": 1036217
       },
       "grows": {
@@ -561,7 +551,7 @@
         "statements": 1007,
         "files": 3,
         "bytes": 359084,
-        "renders": 1411
+        "renders": 1265
       },
       "grown": {
         "statements": 1051,
@@ -588,7 +578,7 @@
         "statements": 991,
         "files": 3,
         "bytes": 359125,
-        "renders": 1489
+        "renders": 1301
       },
       "grown": {
         "statements": 1035,
@@ -657,12 +647,11 @@
         "trips": 31,
         "statements": 2001,
         "files": 3,
-        "bytes": 1147739,
-        "renders": 1929
+        "bytes": 21108,
+        "renders": 1740
       },
       "grown": {
-        "statements": 2035,
-        "bytes": 3401449
+        "statements": 2035
       },
       "grows": {
         "bytes": "A save writes its whole file (your answer of 2026-11-14), and the grown copy's Library months hold three times the pages."
@@ -683,13 +672,12 @@
         "calls": 32,
         "trips": 26,
         "statements": 1761,
-        "files": 3,
-        "bytes": 1147320,
-        "renders": 1012
+        "files": 2,
+        "bytes": 20684,
+        "renders": 864
       },
       "grown": {
-        "statements": 1828,
-        "bytes": 3401030
+        "statements": 1828
       },
       "grows": {
         "bytes": "A save writes its whole file (your answer of 2026-11-14), and the grown copy's Library months hold three times the pages."
@@ -711,12 +699,11 @@
         "trips": 25,
         "statements": 1922,
         "files": 3,
-        "bytes": 1147537,
-        "renders": 1328
+        "bytes": 20906,
+        "renders": 1119
       },
       "grown": {
-        "statements": 1972,
-        "bytes": 3401247
+        "statements": 1972
       },
       "grows": {
         "bytes": "A save writes its whole file (your answer of 2026-11-14), and the grown copy's Library months hold three times the pages."
@@ -736,13 +723,13 @@
       "ceiling": {
         "calls": 35,
         "trips": 29,
-        "statements": 1324,
+        "statements": 1262,
         "files": 2,
         "bytes": 21791,
         "renders": 2077
       },
       "grown": {
-        "statements": 1382
+        "statements": 1294
       }
     },
     "paste three rows, after": {
@@ -808,7 +795,7 @@
         "statements": 1183,
         "files": 3,
         "bytes": 22015,
-        "renders": 1054
+        "renders": 923
       },
       "grown": {
         "statements": 1223
@@ -873,16 +860,14 @@
     "a node many values name": {
       "ceiling": {
         "calls": 34,
-        "trips": 22,
-        "statements": 1183,
+        "trips": 17,
+        "statements": 1000,
         "files": 0,
         "bytes": 0,
         "renders": 2219
       },
       "grown": {
-        "calls": 43,
-        "trips": 31,
-        "statements": 1357
+        "calls": 43
       },
       "grows": {
         "calls": "E96: References asks `is_calendar_block` of each row it mounts (`useBlockMenuActions`, kept for the session), and the grown copy's node fills the page's first screen with its holders where the small copy's lists fewer (5 then 14 calls). Bounded by the screen.",
@@ -917,7 +902,7 @@
         "statements": 677,
         "files": 4,
         "bytes": 31321,
-        "renders": 616
+        "renders": 533
       }
     },
     "type a word in a node many values name, after": {
@@ -933,10 +918,10 @@
     "paste a thousand rows": {
       "ceiling": {
         "calls": 94,
-        "trips": 46,
+        "trips": 28,
         "statements": 58817,
-        "files": 3,
-        "bytes": 476166,
+        "files": 2,
+        "bytes": 464509,
         "renders": 2356
       }
     },
@@ -1007,7 +992,7 @@
         "statements": 436,
         "files": 2,
         "bytes": 148981,
-        "renders": 480
+        "renders": 343
       }
     },
     "a number a formula reads, typed, after": {
@@ -1024,9 +1009,9 @@
       "ceiling": {
         "calls": 31,
         "trips": 26,
-        "statements": 1098,
-        "files": 3,
-        "bytes": 278082,
+        "statements": 718,
+        "files": 2,
+        "bytes": 266364,
         "renders": 1305
       }
     },
@@ -1047,7 +1032,7 @@
         "statements": 435,
         "files": 2,
         "bytes": 266075,
-        "renders": 464
+        "renders": 361
       }
     },
     "a number a formula over a thousand rows reads, typed, after": {
@@ -1117,7 +1102,7 @@
         "trips": 12,
         "statements": 531,
         "files": 2,
-        "bytes": 266674,
+        "bytes": 21436,
         "renders": 179
       }
     },
@@ -1154,7 +1139,7 @@
     "open a node with a property set by a formula": {
       "ceiling": {
         "calls": 64,
-        "trips": 29,
+        "trips": 17,
         "statements": 354,
         "files": 0,
         "bytes": 0,
@@ -1270,7 +1255,7 @@
     "open a page of sentences with formulas": {
       "ceiling": {
         "calls": 97,
-        "trips": 69,
+        "trips": 17,
         "statements": 327,
         "files": 0,
         "bytes": 0,
@@ -1351,7 +1336,7 @@
       "ceiling": {
         "calls": 4,
         "trips": 5,
-        "statements": 121,
+        "statements": 53,
         "files": 0,
         "bytes": 0,
         "renders": 146
@@ -1361,13 +1346,10 @@
       "ceiling": {
         "calls": 5,
         "trips": 5,
-        "statements": 382,
+        "statements": 376,
         "files": 0,
         "bytes": 0,
         "renders": 141
-      },
-      "grown": {
-        "statements": 421
       },
       "grows": {
         "statements": "The picker lists up to 40 nodes the word matches, each with its path, read a statement a level above it (E99): the grown copy's matches sit deeper, and its word, matched by more rows, takes the newest-first walk."
@@ -1377,7 +1359,7 @@
       "ceiling": {
         "calls": 13,
         "trips": 12,
-        "statements": 1429,
+        "statements": 1183,
         "files": 4,
         "bytes": 2726099,
         "renders": 179
@@ -1406,7 +1388,7 @@
         "statements": 939,
         "files": 2,
         "bytes": 1135573,
-        "renders": 1526
+        "renders": 1177
       },
       "grown": {
         "bytes": 3392741
@@ -1432,7 +1414,7 @@
         "statements": 971,
         "files": 2,
         "bytes": 1135303,
-        "renders": 1481
+        "renders": 1143
       },
       "grown": {
         "bytes": 3392481
@@ -1458,10 +1440,11 @@
         "statements": 465,
         "files": 2,
         "bytes": 1135730,
-        "renders": 776
+        "renders": 270
       },
       "grown": {
-        "bytes": 3392898
+        "bytes": 3392898,
+        "renders": 239
       },
       "grows": {
         "bytes": "A save writes its whole file (your answer of 2026-11-14), and the grown copy's Library months hold three times the pages. A file cut finer than a month is your decision on #1989."
@@ -1481,17 +1464,16 @@
       "ceiling": {
         "calls": 16,
         "trips": 12,
-        "statements": 2045,
+        "statements": 801,
         "files": 2,
-        "bytes": 130826,
-        "renders": 4962
+        "bytes": 22467,
+        "renders": 763
       },
       "grown": {
         "calls": 22,
         "trips": 16,
-        "statements": 5211,
-        "bytes": 267873,
-        "renders": 977
+        "statements": 832,
+        "bytes": 22980
       },
       "grows": {
         "calls": "The page open after the tick reads again what it shows: the grown run's day makes 4 reads of its rows' windows and 8 of blocks where the small run's makes 2 and 4, and one read each of references, related nodes and unlinked mentions that the small run makes none of.",
@@ -1536,15 +1518,16 @@
     },
     "a phone capture filed": {
       "ceiling": {
-        "calls": 4,
-        "trips": 4,
-        "statements": 1038,
+        "calls": 19,
+        "trips": 13,
+        "statements": 936,
         "files": 2,
-        "bytes": 149000,
-        "renders": 621
+        "bytes": 22303,
+        "renders": 1190
       },
       "grown": {
-        "statements": 1069
+        "statements": 974,
+        "bytes": 22829
       }
     },
     "a phone capture filed, after": {
@@ -1583,12 +1566,12 @@
         "trips": 27,
         "statements": 39749,
         "files": 9,
-        "bytes": 3374556,
-        "renders": 3526
+        "bytes": 3250383,
+        "renders": 3029
       },
       "grown": {
         "statements": 117523,
-        "bytes": 9760443
+        "bytes": 9635284
       },
       "grows": {
         "statements": "The tag on the most rows is on three times the rows in the grown copy (424 and 1,272).",
@@ -1610,17 +1593,17 @@
     },
     "undo the tag deleted": {
       "ceiling": {
-        "calls": 40,
-        "trips": 35,
+        "calls": 39,
+        "trips": 33,
         "statements": 73139,
         "files": 10,
-        "bytes": 3465565,
-        "renders": 3280
+        "bytes": 3342696,
+        "renders": 2962
       },
       "grown": {
         "statements": 206756,
-        "bytes": 10034459,
-        "renders": 3635
+        "bytes": 9912395,
+        "calls": 36
       },
       "grows": {
         "statements": "The tag on the most rows is on three times the rows in the grown copy (424 and 1,272).",
@@ -1648,7 +1631,7 @@
       "ceiling": {
         "calls": 6,
         "trips": 8,
-        "statements": 107,
+        "statements": 73,
         "files": 0,
         "bytes": 0,
         "renders": 473
@@ -1702,13 +1685,13 @@
         "trips": 5,
         "statements": 192,
         "files": 8,
-        "bytes": 17722,
+        "bytes": 17673,
         "renders": 16
       },
       "grown": {
         "statements": 126,
-        "files": 3,
-        "bytes": 11781
+        "files": 2,
+        "bytes": 6615
       },
       "grows": {
         "statements": "E84: the smaller copy's neighbours likely hold own places from before the item, which a drop keeps as own (about 12 statements each); the grown copy holds almost none. Not traced in the activity log.",
@@ -1729,7 +1712,7 @@
     "leaving the Graph": {
       "ceiling": {
         "calls": 48,
-        "trips": 40,
+        "trips": 16,
         "statements": 582,
         "files": 0,
         "bytes": 0,
@@ -1739,7 +1722,7 @@
     "open, index kept": {
       "ceiling": {
         "calls": 87,
-        "trips": 71,
+        "trips": 42,
         "statements": 1498,
         "files": 0,
         "bytes": 0,
@@ -1763,7 +1746,7 @@
     "cancel the tag deleted": {
       "ceiling": {
         "calls": 162,
-        "trips": 41,
+        "trips": 34,
         "statements": 2823,
         "files": 0,
         "bytes": 0,

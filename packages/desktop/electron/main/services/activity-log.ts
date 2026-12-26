@@ -13,6 +13,7 @@ import { ACTIVITY_RETENTION_DAYS, type ActivityEventKind, now as clockNow } from
 import { openActivityDb } from '../db/activity/index.js'
 import type { PreferenceStore } from '../preferences.js'
 import { CHANNELS, type Placed } from './activity-channels.js'
+import { visitsOf, type LoggedEvent } from './activity-visits.js'
 import type { ActivityPort } from './context.js'
 
 const DAY_MS = 24 * 60 * 60 * 1000
@@ -50,6 +51,7 @@ export function createActivityLog(db: Database, opts: ActivityLogOptions): Activ
   const readViews = db.prepare(
     "SELECT id, block FROM activity_events WHERE kind = 'view' AND block IS NOT NULL AND id < ? ORDER BY id DESC LIMIT ?",
   )
+  const readSpan = db.prepare('SELECT at, kind, block, detail FROM activity_events WHERE at >= ? AND at < ? ORDER BY at, id')
 
   /** The node of the last view: the page on screen. */
   let page: string | null = null
@@ -218,6 +220,13 @@ export function createActivityLog(db: Database, opts: ActivityLogOptions): Activ
     recentViews(limit, beforeId) {
       if (!open) return []
       return readViews.all(beforeId ?? Number.MAX_SAFE_INTEGER, limit) as Array<{ id: number; block: string }>
+    },
+
+    visits(from, to, zone) {
+      if (!open) return []
+      // A day before: a page left open over midnight starts there.
+      const events = readSpan.iterate(from - DAY_MS, to) as IterableIterator<LoggedEvent>
+      return visitsOf(events, from, to, now(), zone)
     },
 
     close() {

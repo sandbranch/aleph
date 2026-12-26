@@ -35,7 +35,7 @@ import { asWindow } from './ipc/graph-changed.js'
 import { runOpenJob } from './open-job.js'
 import { DocumentFolder } from './document/folder.js'
 import { runTakeImport } from './document/take-import.js'
-import { readOrgFileState } from './org-file-state.js'
+import { blobId, readOrgFileState } from './org-file-state.js'
 import { renderFolder } from './org-sync/sync.js'
 import { writeFolderText } from './org-sync/test-support.js'
 import { runSaveJob, type SaveJob } from './save-job.js'
@@ -770,6 +770,11 @@ describe('a large save renders in the jobs process', () => {
     await until(() => a.writesFiles() && !b.writesFiles())
     await until(() => home().includes('Typed on the first'))
     await until(() => ctx(b).db.prepare('SELECT content FROM blocks WHERE id = ?').pluck().get(NOTE) === 'Typed on the first')
+    // And the other has recorded the first's file. On a slow machine its take of the first's log can land before
+    // its watch reads that file, and the save the take sets off holds home.org back, as the file it last recorded
+    // lacks the edit; the file, once recorded, holds what it rendered, and the mark goes (#1454).
+    const recorded = () => ctx(b).db.prepare("SELECT blob FROM org_files WHERE path = 'home.org'").pluck().get()
+    await until(() => recorded() === blobId(home()))
 
     // The tag deleted on the other, with no gesture: its save goes to the job, which stages nothing.
     const ahead = () => ctx(b).db.prepare('SELECT path FROM org_files_ahead ORDER BY path').pluck().all() as string[]

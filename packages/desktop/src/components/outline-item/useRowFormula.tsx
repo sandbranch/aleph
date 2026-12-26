@@ -8,17 +8,19 @@
 // Any other row draws the popups of a formula in its sentence (FX5).
 
 import { useEffect, type ReactNode, type RefObject } from 'react'
-import { titleRowBuilds, type BlockWithPlacement, type BuiltTextPreview, type KeptFormula, type Placement } from '@aleph/shared'
+import type { BuiltTextPreview, KeptFormula, RowFacts } from '@aleph/shared'
 import { FormulaRest, FormulaResult } from '../FormulaRest.js'
 import { FormulaAssistPopups } from '../FormulaPicker.js'
 import { useBuiltTextPreview } from '../../hooks/useBuiltTextPreview.js'
 import type { FormulaAssistHandle } from '../../hooks/useFormulaAssist.js'
 import { useFormulaValue } from '../../hooks/useFormulaValue.js'
 import { linkValues } from '../../lib/formula-link-values.js'
+import { formulaLook } from '../../lib/formula-look.js'
 import { setCursorAtEnd } from '../../lib/editor-dom.js'
 
 interface RowFormulaInput {
-  item: Omit<BlockWithPlacement, 'placement'> & { placement: Placement | null }
+  /** The row's block with what its list brought; a page's title has no list, and brings no facts. */
+  item: { block: { id: string }; facts?: RowFacts | undefined }
   isFormula: boolean
   /** The caret is in the row's editor. */
   editing: boolean
@@ -32,7 +34,7 @@ interface RowFormulaInput {
 
 export function useRowFormula({ item, isFormula, editing, readOnly, content, divRef, assist }: RowFormulaInput) {
   const kept = useFormulaValue(isFormula ? item.block.id : null, item.facts?.formula)
-  const look = isFormula ? lookOf(content, kept) : 'value'
+  const look = isFormula ? formulaLook(content, kept) : 'value'
   const preview = useBuiltTextPreview(look === 'builds' && editing ? item.block.id : null, content)
   useLinkValues(divRef, isFormula && editing)
   const popups = assist === null ? null : <FormulaAssistPopups assist={assist} />
@@ -88,18 +90,6 @@ function focusAtEnd(divRef: RefObject<HTMLDivElement | null>): void {
   if (el === null) return
   el.focus({ preventScroll: true })
   setCursorAtEnd(el)
-}
-
-/**
- * Which look a formula row takes from its kept value: a property's own
- * formula (`per-node`), and a tag's text formula that reads its row alone
- * (`builds`), have no value of their own; any other shows its value, or its
- * error and words, a text formula reading beyond its row among them.
- */
-function lookOf(content: string, kept: KeptFormula | undefined): 'per-node' | 'builds' | 'value' {
-  if (kept === undefined || 'pending' in kept) return 'value'
-  if (kept.value.kind === 'error' && kept.value.why === 'per-node') return 'per-node'
-  return titleRowBuilds(content, kept.value) ? 'builds' : 'value'
 }
 
 /** What a tag's text formula builds, as the faint result after it draws a kept value: `…` until it comes. */

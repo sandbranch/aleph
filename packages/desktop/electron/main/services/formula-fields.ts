@@ -52,6 +52,7 @@ import {
 } from '@aleph/shared'
 import { statement } from '../db/statements.js'
 import type { Ctx } from './context.js'
+import { firstLiveFieldHolder } from './node-places.js'
 import { fieldSetBy } from './property-definitions.js'
 import type { Cell } from './formula-cells.js'
 import { liveCell, readRowsNow, readRowsOfMany, type FormulaRead } from './formula-world.js'
@@ -240,11 +241,6 @@ function sameDef(a: DefState, b: DefState): boolean {
   return a.live === b.live && a.setBy === b.setBy && a.column?.row === b.column?.row && a.column?.content === b.column?.content
 }
 
-/** Whether the node `b` holds two values or more of the property `def` (SQL), with no value read: a list taken reads them all (backlog #31). */
-const MORE = (def: string): string =>
-  '(SELECT COUNT(*) FROM (SELECT 1 FROM block_properties mp JOIN block_property_values mv ON mv.property_id = mp.id ' +
-  `WHERE mp.block_id = b.id AND mp.property_id = ${def} LIMIT 2)) = 2`
-
 /** The tags that bind `@def`, through their lineage, and a tag with no live block by its own bindings, as a node's read counts them. */
 export const BINDING_TAGS = 'SELECT tag FROM effective_tag_properties WHERE property_id = @def UNION SELECT tag FROM tag_properties WHERE property_id = @def'
 
@@ -252,9 +248,11 @@ const SLOT =
   'SELECT b.id IN (SELECT block_id FROM trash), b.created_at, b.updated_at, b.closed_at, ' +
   'EXISTS (SELECT 1 FROM block_properties WHERE block_id = b.id AND property_id = @def) ' +
   `OR EXISTS (SELECT 1 FROM block_tags WHERE block_id = b.id AND tag IN (${BINDING_TAGS})), ` +
-  `v.ref_block_id, v.value, ${MORE('@def')} FROM blocks b LEFT JOIN block_property_values v ON v.id = (` +
+  // Whether the node holds two values or more of the property, by the index's mark (v69): a list taken reads them all (backlog #31).
+  'v.ref_block_id, v.value, sp.id IS NOT NULL FROM blocks b LEFT JOIN block_property_values v ON v.id = (' +
   'SELECT fv.id FROM block_properties bp JOIN block_property_values fv ON fv.property_id = bp.id ' +
-  'WHERE bp.block_id = b.id AND bp.property_id = @def ORDER BY fv.position, fv.rowid LIMIT 1) WHERE b.id = @holder'
+  'WHERE bp.block_id = b.id AND bp.property_id = @def ORDER BY fv.position, fv.rowid LIMIT 1) ' +
+  'LEFT JOIN block_properties sp ON sp.block_id = b.id AND sp.property_id = @def AND sp.several = 1 WHERE b.id = @holder'
 
 /** A node's values of one property in order, each its block's text and kind, whether in the Trash, and its own text. */
 const VALUES =
@@ -283,10 +281,12 @@ const slotsOf = (withDefs: boolean) =>
   'SELECT h.holder, d.id, b.id IN (SELECT block_id FROM trash), b.created_at, b.updated_at, b.closed_at, ' +
   'EXISTS (SELECT 1 FROM block_properties WHERE block_id = b.id AND property_id = d.id) ' +
   'OR EXISTS (SELECT 1 FROM block_tags bt JOIN dt ON dt.tag = bt.tag WHERE bt.block_id = b.id AND dt.def = d.id), ' +
-  `v.ref_block_id, v.value, vb.content, vb.kind, vb.id IN (SELECT block_id FROM trash), ${MORE('d.id')}${withDefs ? `, ${DEF_COLUMNS}` : ''} ` +
+  `v.ref_block_id, v.value, vb.content, vb.kind, vb.id IN (SELECT block_id FROM trash), sp.id IS NOT NULL${withDefs ? `, ${DEF_COLUMNS}` : ''} ` +
   'FROM h CROSS JOIN d JOIN blocks b ON b.id = h.holder LEFT JOIN block_property_values v ON v.id = (' +
   'SELECT fv.id FROM block_properties bp JOIN block_property_values fv ON fv.property_id = bp.id ' +
-  `WHERE bp.block_id = b.id AND bp.property_id = d.id ORDER BY fv.position, fv.rowid LIMIT 1) LEFT JOIN blocks vb ON vb.id = v.ref_block_id${withDefs ? ` ${DEF_JOINS}` : ''}`
+  'WHERE bp.block_id = b.id AND bp.property_id = d.id ORDER BY fv.position, fv.rowid LIMIT 1) LEFT JOIN blocks vb ON vb.id = v.ref_block_id ' +
+  // Whether the holder holds two values or more of the definition, by the index's mark (v69, backlog #31).
+  `LEFT JOIN block_properties sp ON sp.block_id = b.id AND sp.property_id = d.id AND sp.several = 1${withDefs ? ` ${DEF_JOINS}` : ''}`
 const SLOTS = slotsOf(false)
 const SLOTS_WITH_DEFS = slotsOf(true)
 
@@ -359,14 +359,16 @@ const HOLDERS_OF_VALUE =
 /**
  * THIS for a block read as a formula reads from it (2.8; FX5 2.13 for a row
  * holding formulas in its text): the block itself while it has a place; a
- * value, placed nowhere, its first live holder, and itself with none. With
+ * value, placed nowhere, its home (`firstLiveFieldHolder`), and itself with none. With
  * it, whether it has a place and, for a value, its holders' cell keys.
  */
 export function firstHolderOf(db: Database, id: string): { placed: boolean; holders: string[]; self: string } {
   const [has, held] = statement(db, HOLDERS_OF_VALUE, { raw: true }).get({ id }) as [number | null, string]
   const pairs = (JSON.parse(held) as Array<[string | null, string | null]>).filter((p): p is [string, string] => p[0] !== null && p[1] !== null)
   const placed = has === 1
-  return { placed, holders: placed ? [] : pairs.map(([holder, def]) => formulaCellKey(holder, def)), self: placed ? id : (pairs[0]?.[0] ?? id) }
+  // A value two nodes hold reads from its home, where its path runs (#1993).
+  const home = placed ? id : new Set(pairs.map(([holder]) => holder)).size > 1 ? firstLiveFieldHolder(db, id) : (pairs[0]?.[0] ?? null)
+  return { placed, holders: placed ? [] : pairs.map(([holder, def]) => formulaCellKey(holder, def)), self: home ?? id }
 }
 
 /** The keeper's properties: definitions, nodes' slots, cells and who read them. */

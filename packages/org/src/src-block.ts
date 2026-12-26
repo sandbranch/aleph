@@ -13,7 +13,9 @@ const ESCAPE = /^([ \t]*)(,*(?:\*|#\+))/u
 const UNESCAPE = /^([ \t]*,*),(\*|#\+)/u
 
 /** `#+begin_src`, any case and indent, and what follows it: the header. */
-const BEGIN = /^([ \t]*)#\+begin_src(?:[ \t]+(.*))?$/iu
+// One space or tab, then the rest, which `readSrcBegin` trims: `[ \t]+(.*)$` is tried again from each space
+// of a long run when a line separator keeps it from the line's end (#2024).
+const BEGIN = /^([ \t]*)#\+begin_src(?:[ \t](.*))?$/iu
 const END = /^[ \t]*#\+end_src[ \t]*$/iu
 
 export function escapeSrcLine(line: string): string {

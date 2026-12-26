@@ -253,7 +253,7 @@ function viewProblems(n: SnapshotNode, at: string, s: Snapshot, out: string[]): 
     eachItem(v['show'], `${at}.view.show`, out, (id, i) => {
       field(id, `${at}.view.show[${i}]`)
     })
-  for (const k of ['hideDone', 'paths']) if (v[k] !== undefined && v[k] !== true) out.push(`${at}.view.${k} is not true`)
+  for (const k of ['hideDone', 'paths', 'numbered']) if (v[k] !== undefined && v[k] !== true) out.push(`${at}.view.${k} is not true`)
 }
 
 /**

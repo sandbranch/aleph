@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { historyStore } from './history-store.js'
 import {
+  attachRelabel,
   attachToTextEdit,
   beginTextEdit,
   breakTextEdit,
@@ -42,6 +43,19 @@ describe('text-edit coalescing', () => {
     expect(writes()).toEqual([['block-1', 'hello'], ['block-1', 'hello world']])
     await historyStore.undo()
     expect(writes()).toHaveLength(3)
+  })
+
+  // The caret back in a row after an undo opens a run with nothing typed: the labels settled then are the typing's before it (backlog #1854).
+  it('gives a rename’s labels to the step that wrote the name when the open run typed nothing', async () => {
+    const receipt = { blockId: 'block-1', content: 'Rate card', texts: [], values: [], trails: [], names: null }
+    beginTextEdit('block-1', 'Price')
+    updateTextEdit('block-1', 'Rate card')
+    flushTextEdit()
+    beginTextEdit('block-1', 'Rate card')
+    attachRelabel('block-1', 'Rate card', receipt)
+    flushTextEdit()
+    await historyStore.undo()
+    expect(recorder.calls.filter((c) => c.method === 'restoreLabels').map((c) => c.args[0])).toEqual([receipt])
   })
 
   it('drops a no-op run where before === after on flush', async () => {

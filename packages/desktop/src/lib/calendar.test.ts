@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { DAYS_BLOCK_ID } from '@aleph/shared'
-import { formatBlockLabel } from './calendar.js'
+import { formatBlockLabel, pageDepth } from './calendar.js'
 
 const UNDER_A_MONTH = [
   { blockId: 'root', content: 'Root' },
@@ -20,5 +20,24 @@ describe('formatBlockLabel', () => {
 
   it('names it without its year for a link', () => {
     expect(formatBlockLabel('2012-12-27 Thursday', UNDER_A_MONTH, 'never')).toBe('Thursday, 27 December')
+  })
+})
+
+describe('pageDepth', () => {
+  it.each([
+    ['the root’s own page', DAYS_BLOCK_ID, [], 0],
+    ['a year', 'y', [DAYS_BLOCK_ID], 1],
+    ['a month', 'm', [DAYS_BLOCK_ID, 'y'], 2],
+    ['a day', 'd', [DAYS_BLOCK_ID, 'y', 'm'], 3],
+    ['a node inside a day', 'n', [DAYS_BLOCK_ID, 'y', 'm', 'd'], 4],
+  ])('counts %s, whether or not the stack holds the root', (_name, page, stack, depth) => {
+    expect(pageDepth(page, stack, DAYS_BLOCK_ID)).toBe(depth)
+    expect(
+      pageDepth(
+        page,
+        stack.filter((id) => id !== DAYS_BLOCK_ID),
+        DAYS_BLOCK_ID,
+      ),
+    ).toBe(depth)
   })
 })

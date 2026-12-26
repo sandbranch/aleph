@@ -70,8 +70,9 @@ export interface AssetStorageStats {
 /** Why this computer lists no file as unused and cleans none up: another
  *  computer writes the folder's files (`not-writer`), or this one has not yet
  *  taken every log it has heard of, or its document is apart from the
- *  workspace's (`not-in-step`). */
-export type AssetCleanupHold = 'not-writer' | 'not-in-step'
+ *  workspace's (`not-in-step`), or another computer's document is apart from
+ *  this one's and may name files this one can't know of (`other-apart`). */
+export type AssetCleanupHold = 'not-writer' | 'not-in-step' | 'other-apart'
 
 /** What a cleanup of the unused attachments did (A3): how many files went to
  *  the OS trash, and each file the OS refused, by its name and its path in

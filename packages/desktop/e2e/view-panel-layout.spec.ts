@@ -140,7 +140,7 @@ test('the View panel on a page: one line of settings at one distance, the filter
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme)
       await openView(page, 'Recipes')
-      const { gaps, r } = await check(page, ['Sort', 'Group', 'Show', 'Completed', 'Layout'], `page-${theme}-wide`)
+      const { gaps, r } = await check(page, ['Sort', 'Group', 'Show', 'Completed', 'Layout', 'Numbers'], `page-${theme}-wide`)
       // Show on the first line, with Sort and Group.
       expect(Math.abs(present(r.fields[2]).field.top - present(r.fields[0]).field.top)).toBeLessThanOrEqual(1)
       console.log(`page ${theme} wide gaps`, JSON.stringify(gaps), 'editor-left minus first-label-left', (present(r.editor).left - present(r.fields[0]).label.left).toFixed(2))
@@ -152,7 +152,7 @@ test('the View panel on a page: one line of settings at one distance, the filter
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme)
       await openView(page, 'Recipes')
-      const { gaps } = await check(page, ['Sort', 'Group', 'Show', 'Completed', 'Layout'], `page-${theme}-narrow`)
+      const { gaps } = await check(page, ['Sort', 'Group', 'Show', 'Completed', 'Layout', 'Numbers'], `page-${theme}-narrow`)
       console.log(`page ${theme} narrow gaps`, JSON.stringify(gaps))
       await page.keyboard.press('Escape')
     }
@@ -179,7 +179,7 @@ test("the View options in line under a page's title: the same layout, at one dis
       await page.locator('.hoist-title-wrapper .page-view-button').click()
       await expect(page.locator('.page-view-options .view-panel')).toBeVisible()
       await page.waitForTimeout(400)
-      await check(page, ['Sort', 'Group', 'Show', 'Completed', 'Layout'], `inline-${theme}`)
+      await check(page, ['Sort', 'Group', 'Show', 'Completed', 'Layout', 'Numbers'], `inline-${theme}`)
       await page.locator('.hoist-title-wrapper .page-view-button').click()
       await expect(page.locator('.page-view-options')).toHaveCount(0)
     }
@@ -199,7 +199,7 @@ test("the View panel on a search node: Sort, Group, Show and Paths on one line a
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme)
       await openView(page, 'Cities')
-      const { gaps, r } = await check(page, ['Sort', 'Group', 'Show', 'Paths', 'Layout'], `search-${theme}-wide`)
+      const { gaps, r } = await check(page, ['Sort', 'Group', 'Show', 'Paths', 'Layout', 'Numbers'], `search-${theme}-wide`)
       expect(r.filterLabel).toBeNull()
       expect(Math.abs(present(r.fields[2]).field.top - present(r.fields[0]).field.top)).toBeLessThanOrEqual(1)
       console.log(`search ${theme} wide gaps`, JSON.stringify(gaps))
@@ -210,7 +210,7 @@ test("the View panel on a search node: Sort, Group, Show and Paths on one line a
     for (const theme of ['light', 'dark']) {
       await setTheme(page, theme)
       await openView(page, 'Cities')
-      const { gaps } = await check(page, ['Sort', 'Group', 'Show', 'Paths', 'Layout'], `search-${theme}-narrow`)
+      const { gaps } = await check(page, ['Sort', 'Group', 'Show', 'Paths', 'Layout', 'Numbers'], `search-${theme}-narrow`)
       console.log(`search ${theme} narrow gaps`, JSON.stringify(gaps))
       await page.keyboard.press('Escape')
     }

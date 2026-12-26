@@ -486,12 +486,10 @@ describe('DAYOF (D16, D17)', () => {
     for (const across of [false, true]) {
       const spec = across ? { ...meetings, across: true as const } : meetings
       const one = run(`=DAYOF(${L('review')}) - DAYOF(THIS)`, spec).reads
-      expect([...one.fields].sort()).toEqual(['f @day', 'review @day'])
       expect(one.rows.size + one.fieldsAcross.size + one.values.size).toBe(0)
       const many = run(`=MAX(DAYOF(REFS(${RUI})))`, spec).reads
       expect([...many.rows]).toEqual(['refs:rui'])
       expect([...many.fieldsAcross]).toEqual(['@day'])
-      expect(many.fields.size).toBe(0)
     }
   })
 })
@@ -692,5 +690,133 @@ describe('a property with several values (backlog #31)', () => {
 
   it('is its first value in a world read a row at a time', () => {
     expect(shown(run(`=TEXTJOIN(", "; TRUE; ${people})`, meeting))).toBe('"Rita Moura"')
+  })
+})
+
+describe('a comparison of a list with one value, read at once from its column (backlog #1713)', () => {
+  const OPS = ['=', '<>', '<', '>', '<=', '>='] as const
+  // Numbers one part in 2^48 apart, at the edge of LibreOffice's tolerance, and closer, inside it.
+  const NUMS = [
+    0,
+    1,
+    -1,
+    2.5,
+    3,
+    1 + 2 ** -48,
+    1 - 2 ** -48,
+    1 + 2 ** -50,
+    1 - 2 ** -51,
+    1 + 2 ** -46,
+    1e6,
+    1e6 * (1 + 2 ** -48),
+    -1e6 * (1 - 2 ** -48),
+    0.1 + 0.2,
+    0.3,
+  ]
+  const TEXTS = ['', 'apple', 'Zebra', '5']
+  const DATES = [date('2026-03-01'), date('2026-03-01', 600), date('2026-02-28'), date('2026-03-02', 1)]
+  const OTHERS: FormulaValue[] = [
+    { kind: 'boolean', value: true },
+    { kind: 'boolean', value: false },
+    { kind: 'error', code: '#DIV/0!', why: 'division-by-zero' },
+  ]
+  const EMPTY_VALUE: FormulaValue = { kind: 'empty' }
+
+  // A seeded walk, so a failure repeats.
+  let seed = 1713
+  const rand = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return seed % n
+  }
+  const one = <T>(xs: readonly T[]): T => xs[rand(xs.length)] as T
+  const numberItem = (): FormulaValue => ({ kind: 'number', value: one(NUMS) })
+  const textItem = (): FormulaValue => ({ kind: 'text', value: one(TEXTS) })
+  /** An item of a list of numbers, text and empty items (the column answers), of dates and empty ones (it answers against a date), or of every kind (it may not). */
+  const itemOf = (mix: number): FormulaValue => {
+    const pick = rand(mix === 2 ? 6 : 3)
+    if (mix === 1) return pick === 0 ? EMPTY_VALUE : one(DATES)
+    return [numberItem, textItem, () => EMPTY_VALUE, () => one(DATES), () => one(OTHERS), numberItem][pick]?.() ?? EMPTY_VALUE
+  }
+  const operandOf = (): FormulaValue => [numberItem, numberItem, () => one(DATES), textItem, () => EMPTY_VALUE, () => one(OTHERS)][rand(6)]?.() ?? EMPTY_VALUE
+
+  /** A world whose columns count the comparisons they answered at once. */
+  function counted(spec: TestWorldSpec, hits: { n: number }): FormulaWorld {
+    const world = testWorld(spec, DOT)
+    const across = world.across
+    if (across === undefined) return world
+    world.across = (of, field) => {
+      const column = across(of, field)
+      const compare = column?.compare
+      if (column === null || compare === undefined) return column
+      return {
+        ...column,
+        compare: (op, value) => {
+          const mask = compare(op, value)
+          if (mask !== null) hits.n++
+          return mask
+        },
+      }
+    }
+    return world
+  }
+
+  function shownIn(formula: string, world: FormulaWorld): string {
+    const result = evaluateText(formula, world, DOT)
+    if (result === null) throw new Error('no formula')
+    return shown(result)
+  }
+
+  it('gives what the items read one by one give, over random columns of every kind, every operator, the value on either side', () => {
+    const hits = { n: 0 }
+    let asked = 0
+    for (let trial = 0; trial < 400; trial++) {
+      const mix = rand(3)
+      const length = rand(9)
+      const nodes: Record<string, TestNode> = {}
+      const rows: string[] = []
+      for (let i = 0; i < length; i++) {
+        nodes[`r${String(i)}`] = { value: itemOf(mix), fields: { hours: itemOf(mix) } }
+        rows.push(`r${String(i)}`)
+      }
+      // The formula's own row in the middle, which every list leaves out.
+      rows.splice(rand(length + 1), 0, 'f')
+      nodes['f'] = { rows }
+      nodes['v'] = { value: operandOf() }
+      const spec: TestWorldSpec = { self: 'f', nodes }
+      for (const op of OPS) {
+        for (const list of ['CHILDREN', `CHILDREN[${L('hours')}]`]) {
+          for (const formula of [`=${list} ${op} ${L('v')}`, `=${L('v')} ${op} ${list}`, `=FILTER(CHILDREN; ${list} ${op} ${L('v')})`]) {
+            const byItem = shownIn(formula, testWorld(spec, DOT))
+            expect(shownIn(formula, counted({ ...spec, across: true }, hits)), `${formula} over ${JSON.stringify(nodes)}`).toBe(byItem)
+            asked++
+          }
+        }
+      }
+    }
+    // The column answered a good share at once, so the walk held the new path, not only the old one.
+    expect(hits.n).toBeGreaterThan(asked / 6)
+  })
+
+  it('answers a column of numbers, text and empty items at once, and FILTER keeps what the mask holds', () => {
+    const spec: TestWorldSpec = {
+      self: 'f',
+      across: true,
+      nodes: {
+        f: { rows: ['a', 'f', 'b', 'c', 'd'] },
+        a: { value: 3 },
+        b: { value: 'six' },
+        c: { value: { kind: 'empty' } },
+        d: { value: 1 + 2 ** -50 },
+        one: { value: 1 },
+      },
+    }
+    const hits = { n: 0 }
+    expect(shownIn('=CHILDREN > 2', counted(spec, hits))).toBe('values [TRUE, TRUE, FALSE, FALSE]')
+    expect(shownIn(`=${L('one')} = CHILDREN`, counted(spec, hits))).toBe('values [FALSE, FALSE, FALSE, TRUE]')
+    expect(shownIn('=FILTER(CHILDREN; 2 <= CHILDREN)', counted(spec, hits))).toBe('nodes [3, "six"]')
+    expect(hits.n).toBe(3)
+    // Text, an error or an empty value on the other side: the items are read one by one.
+    expect(shownIn('=CHILDREN = "six"', counted(spec, hits))).toBe('values [FALSE, TRUE, FALSE, FALSE]')
+    expect(hits.n).toBe(3)
   })
 })

@@ -7,7 +7,8 @@ import { act, renderHook, waitFor } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import type { SearchQuery } from '@aleph/shared'
 import { DataVersionProvider, useDataVersion } from '../contexts/DataVersion.js'
-import { useSearchQuery } from './useSearchQuery.js'
+import { primeSearchQuery, useSearchQuery } from './useSearchQuery.js'
+import { setHistoryScope } from '../lib/history-scope.js'
 
 const { getQuery } = vi.hoisted(() => ({ getQuery: vi.fn<(blockId: string) => Promise<SearchQuery | null>>() }))
 
@@ -59,6 +60,28 @@ describe('useSearchQuery, when its read fails', () => {
       expect(result.current.q.loading).toBe(false)
     })
     expect(result.current.q.query).toEqual(ONE)
+  })
+
+  it('is unread, never the node before’s query, from the render that asks for another node', async () => {
+    getQuery.mockResolvedValueOnce(ONE)
+    const seen: Array<{ query: SearchQuery | null; loading: boolean }> = []
+    const { rerender } = renderHook(
+      (props: { blockId: string }) => {
+        const q = useSearchQuery(props.blockId)
+        seen.push(q)
+        return q
+      },
+      { wrapper, initialProps: { blockId: 'search-1' } },
+    )
+    await waitFor(() => {
+      expect(seen.at(-1)?.query).toEqual(ONE)
+    })
+    // A node of its own: its read never answers, and a read in flight is shared.
+    getQuery.mockReturnValueOnce(new Promise(() => {}))
+    const before = seen.length
+    rerender({ blockId: 'search-unanswered' })
+    expect(seen.slice(before)).not.toHaveLength(0)
+    for (const q of seen.slice(before)) expect(q).toEqual({ query: null, loading: true })
   })
 
   it('shows no query rather than the node before', async () => {
@@ -127,5 +150,16 @@ describe('useSearchQuery, for a node on screen twice', () => {
     })
     expect(result.current.row.query).toEqual(TWO)
     expect(result.current.pin.query).toEqual(TWO)
+  })
+})
+
+describe('a query read ahead of its page', () => {
+  it('is refused in another version of history', () => {
+    getQuery.mockReturnValue(new Promise(() => {}))
+    setHistoryScope('v1')
+    primeSearchQuery('search-past', ONE, 0)
+    setHistoryScope(null)
+    const { result } = renderQuery('search-past')
+    expect(result.current.q.query).toBeNull()
   })
 })

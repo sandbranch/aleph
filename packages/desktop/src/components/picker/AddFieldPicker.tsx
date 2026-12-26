@@ -7,7 +7,7 @@ import { PickerPopover, type PickerItem } from './PickerPopover.js'
 const CREATE = 'add-field:create'
 
 /**
- * Add field… (docs/plans/ad-hoc-keys.md, backlog #3): the shared
+ * Add property… (docs/plans/ad-hoc-keys.md, backlog #3): the shared
  * `PickerPopover` over every property, by name, less the fields the node
  * already has (shown, in its tray, or given by hand and still empty), then "Create property "…"" for a name no property has.
  * A new name makes a Text property, as naming a new field in a tag's Fields
@@ -37,7 +37,7 @@ export function AddFieldPicker({
       anchorEl={anchorEl}
       trigger={trigger ?? null}
       load={load}
-      placeholder="Add field…"
+      placeholder="Add property…"
       emptyText="No properties match."
       onPick={(item) => {
         onClose()

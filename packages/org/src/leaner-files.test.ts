@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import { dayBlockId, monthBlockId, present, yearBlockId } from '@aleph/shared'
 import { joinFolder } from './folder.js'
-import { serialize, serializeFolder, serializeSubtree, serializeTrash } from './serialize.js'
+import { serialize, serializeFolder, serializeTrash } from './serialize.js'
+import { serializeSubtree } from './serialize-subtree.js'
 import { emptySerializeData, type PropertyDef, type SerializeData } from './serialize-types.js'
 import { DAYS_BLOCK_ID, HOME_BLOCK_ID, LIBRARY_BLOCK_ID, PROPERTIES_BLOCK_ID, ROOT_BLOCK_ID } from './types.js'
 

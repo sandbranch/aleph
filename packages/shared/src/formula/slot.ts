@@ -7,7 +7,7 @@
 import type { FormulaAncestorBy, FormulaCaret, FormulaOptions, FormulaSlotShape, FormulaWord } from '../types/formula.js'
 import { argumentAt, FORMULA_SIGNATURE_OF } from './functions.js'
 import { FormulaSyntaxError, lexFormula, tokenAt, type Token } from './lex.js'
-import { ANCESTOR, LET, LIST_WORDS, splitFormula } from './parse.js'
+import { ANCESTOR, LET, LIST_WORDS, isLetName, splitFormula } from './parse.js'
 
 type Frame =
   /** `place`: what the call stands in; `tokens`: its arguments' tokens while it holds no group, a call or brackets (ANCESTOR's owner, #1576). */
@@ -19,6 +19,8 @@ type Frame =
       arg: number
       readonly place: FormulaSlotShape | null
       tokens: Token[] | null
+      /** LET's names so far; null for any other call. */
+      readonly names: LetNames | null
     }
   | { readonly kind: 'group' }
   /**
@@ -34,6 +36,16 @@ type Frame =
   | { readonly kind: 'field'; readonly of: FieldOf | null; readonly own: boolean; linked: boolean; word: string }
 
 type FieldOf = NonNullable<FormulaCaret['field']>['of']
+
+/** The names a LET being typed binds (FX6, D8; backlog #1709), by their capitals, and the pair its walk is in. */
+interface LetNames {
+  /** Whose properties each name's brackets read, as its value's would: a list's `all`; null for a value that owns none. */
+  readonly bound: Map<string, FieldOf | null>
+  /** The name whose value is being walked; null while a name is due. */
+  naming: string | null
+  /** Whether an operator stands in that value: it is no node and no list of nodes then. */
+  worked: boolean
+}
 
 const WORD_OF: Readonly<Record<string, FieldOf>> = { THIS: 'this', CHILDREN: 'children', ABOVE: 'above', PARENT: 'parent' }
 
@@ -75,6 +87,8 @@ type After = 'start' | 'arithmetic' | 'join' | 'argument' | 'group'
 const ARITHMETIC = new Set(['+', '-', '*', '/', '^'])
 const BINARY = new Set([...ARITHMETIC, '&', '=', '<>', '<', '>', '<=', '>='])
 const NONE: FormulaCaret = { slot: null, word: null, call: null, field: null }
+/** A property's brackets as they open across a list: what a value LET names is asked its owner by. */
+const OPEN: Token = { t: '[', from: 0, to: 0 }
 const ANY: FormulaSlotShape = { shape: 'value', takes: 'any' }
 
 class Walk {
@@ -100,6 +114,17 @@ class Walk {
     return this.frames[this.frames.length - 1]
   }
 
+  /** Whose properties the brackets of the name LET binds read, the innermost LET's first; undefined for a word no LET binds. */
+  private named(name: string): FieldOf | null | undefined {
+    const upper = name.toUpperCase()
+    for (let i = this.frames.length - 1; i >= 0; i--) {
+      const frame = this.frames[i]
+      const owner = frame?.kind === 'call' ? frame.names?.bound.get(upper) : undefined
+      if (owner !== undefined) return owner
+    }
+    return undefined
+  }
+
   private step(token: Token, before: Token | undefined, next: Token | undefined): void {
     const top = this.top()
     if (top?.kind === 'field') {
@@ -120,7 +145,7 @@ class Walk {
         this.close()
         return
       case 'sep':
-        this.separate()
+        this.separate(before)
         return
       case 'op':
         this.operator(token.op)
@@ -138,7 +163,7 @@ class Walk {
   }
 
   private value(): void {
-    this.place = this.slot()
+    this.place = this.stands()
     if (!this.operand) this.broken = true
     this.operand = false
   }
@@ -154,7 +179,8 @@ class Walk {
    * a list worked out as the formula runs (D7: a call that gives one,
    * SIBLINGS, ANCESTORS), whose nodes aren't known while it is typed, a `[`
    * opens every property too, read across the list; a `[@` there is
-   * `#VALUE!`, so it opens none.
+   * `#VALUE!`, so it opens none. After a name LET binds, that of its value,
+   * read where the name stands.
    */
   private openField(open: Token, before: Token | undefined): void {
     const { owner, place } = this.fieldOwner(open, before)
@@ -171,22 +197,31 @@ class Walk {
       if (this.slot()?.shape !== 'field') return { owner: 'this', place }
       return { owner: everyProperty(open), place }
     }
-    if (before?.t === 'link') return { owner: linkOwner(before.link.id), place }
-    if (before?.t === 'ident') return { owner: wordOwner(before.name, open), place }
-    if (before?.t !== ')' || this.closed === null) return { owner: null, place }
-    const call = this.closed
-    if (call.name === ANCESTOR) return { owner: { ancestor: call.by }, place: call.place }
+    return { owner: this.ownerAfter(open, before), place: before?.t === ')' && this.closed !== null ? this.closed.place : place }
+  }
+
+  /** The owner of brackets opening right after `before`, the last token of what they are read on. */
+  private ownerAfter(open: Token, before: Token | undefined): FieldOf | null {
+    if (before?.t === 'link') return linkOwner(before.link.id)
+    if (before?.t === 'ident') {
+      const bound = this.named(before.name)
+      return bound === undefined ? wordOwner(before.name, open) : bound === 'all' ? everyProperty(open) : bound
+    }
+    if (before?.t !== ')' || this.closed === null) return null
+    if (this.closed.name === ANCESTOR) return { ancestor: this.closed.by }
     // Any other call: one that gives a list is read across it; one that gives a value owns no property to list.
-    return { owner: FORMULA_SIGNATURE_OF.get(call.name)?.gives === 'list' ? everyProperty(open) : null, place: call.place }
+    return FORMULA_SIGNATURE_OF.get(this.closed.name)?.gives === 'list' ? everyProperty(open) : null
   }
 
   private open(token: Token, before: Token | undefined): void {
-    const place = this.slot()
+    const place = this.stands()
     if (!this.operand) this.broken = true
     const top = this.top()
     if (top?.kind === 'call') top.tokens = null
     if (before?.t === 'ident') {
-      this.frames.push({ kind: 'call', name: before.name.toUpperCase(), from: before.from, open: token.from, arg: 0, place, tokens: [] })
+      const name = before.name.toUpperCase()
+      const names: LetNames | null = name === LET ? { bound: new Map(), naming: null, worked: false } : null
+      this.frames.push({ kind: 'call', name, from: before.from, open: token.from, arg: 0, place, tokens: [], names })
       this.after = 'argument'
     } else {
       this.frames.push({ kind: 'group' })
@@ -202,18 +237,33 @@ class Walk {
     this.operand = false
   }
 
-  private separate(): void {
+  /** One of a LET's separators: its name read, or the value of the name before it, whose brackets its last token's owner answers for. */
+  private pair(names: LetNames, before: Token | undefined): void {
+    if (names.naming === null) {
+      names.naming = before?.t === 'ident' && isLetName(before.name) ? before.name.toUpperCase() : ''
+    } else {
+      const owner = names.worked ? null : this.ownerAfter(OPEN, before)
+      names.bound.set(names.naming, owner === 'children' || owner === 'above' ? 'all' : owner)
+      names.naming = null
+    }
+    names.worked = false
+  }
+
+  private separate(before: Token | undefined): void {
     const top = this.top()
     if (top?.kind !== 'call') {
       this.broken = true
       return
     }
+    if (top.names !== null) this.pair(top.names, before)
     top.arg++
     this.operand = true
     this.after = 'argument'
   }
 
   private operator(op: string): void {
+    const top = this.top()
+    if (top?.kind === 'call' && top.names !== null) top.names.worked = true
     if (op === '%') {
       if (this.operand) this.broken = true
       return
@@ -240,6 +290,13 @@ class Walk {
     if (top.name === LET && top.arg === 0) return null
     const arg = f.args[argumentAt(f, top.arg)]
     return arg === undefined ? null : { shape: arg.slot, takes: arg.takes }
+  }
+
+  /** The place an operand read here stands in: LET's calculation stands in LET's own, since it is asked as the LET is. */
+  private stands(): FormulaSlotShape | null {
+    const top = this.top()
+    const calculated = top?.kind === 'call' && top.names?.naming === null && top.arg > 0 && this.after === 'argument'
+    return calculated && this.operand && !this.broken ? top.place : this.slot()
   }
 
   /** The field's brackets the walk ends in, when they hold no link yet and read a node's properties, or name one of them all. */

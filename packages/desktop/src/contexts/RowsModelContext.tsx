@@ -18,13 +18,39 @@ export const RowParentContext = createContext<number | null>(null)
  * selection or levels: a table's key cells, a clause's node. Inherited by
  * what renders under them.
  */
-export const RowScopeContext = createContext<{ hidden: boolean }>({ hidden: false })
+export const RowScopeContext = createContext<RowScope>({ hidden: false })
+
+interface RowScope {
+  readonly hidden: boolean
+  /** Set by `ListedRows`: the rows right under `under` are named with `prefix` before their key. */
+  readonly listed?: { readonly under: number | null; readonly prefix: string }
+}
 
 const HIDDEN = { hidden: true }
 
 /** Marks the rows inside as hidden (`RowScopeContext`). */
 export function HiddenRows({ children }: { children: React.ReactNode }) {
   return <RowScopeContext.Provider value={HIDDEN}>{children}</RowScopeContext.Provider>
+}
+
+/**
+ * Rows a site lists under a key of their own, `prefix` and the row's key,
+ * which its `<RowList>` names them by: a second list under one parent that may
+ * hold a row the first one draws (a formula listing its own typed rows, #1708).
+ * What renders under them is named as ever.
+ */
+export function ListedRows({ prefix, children }: { prefix: string; children: React.ReactNode }) {
+  const under = useContext(RowParentContext)
+  const { hidden } = useContext(RowScopeContext)
+  const scope = useMemo(() => ({ hidden, listed: { under, prefix } }), [hidden, under, prefix])
+  return <RowScopeContext.Provider value={scope}>{children}</RowScopeContext.Provider>
+}
+
+/** The key the list around the row names it by: its own, but right under `ListedRows`. */
+export function useListedKey(rowKey: string | undefined): string | undefined {
+  const parent = useContext(RowParentContext)
+  const { listed } = useContext(RowScopeContext)
+  return rowKey !== undefined && listed?.under === parent ? listed.prefix + rowKey : rowKey
 }
 
 /** An instance id in the shell's model, for the life of the component. */

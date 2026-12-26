@@ -98,7 +98,7 @@ export function isFieldNameTaken(db: Database, name: string, except: string | nu
  * can't tell two apart.
  */
 function assertFieldNameFree(db: Database, name: string, except: string | null): void {
-  if (isFieldNameTaken(db, name, except)) throw AppError.invalidInput(`A field named “${name}” exists.`)
+  if (isFieldNameTaken(db, name, except)) throw AppError.invalidInput(`A property named “${name}” exists.`)
 }
 
 export function createPropertyDefinition(ctx: Ctx, name: string, propType: string, multi: boolean): PropertyDefinition {

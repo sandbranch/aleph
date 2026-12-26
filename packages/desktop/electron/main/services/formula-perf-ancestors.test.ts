@@ -26,7 +26,7 @@ import type { Database } from 'better-sqlite3'
 import { FORMULA_KIND, formatOrgLink } from '@aleph/shared'
 import { storedFormula } from '../../../test-support/writer-workspace.js'
 import { counted } from '../../../test-support/counted.js'
-import { letGo } from '../../../test-support/let-go.js'
+import { dataHeap } from '../../../test-support/data-heap.js'
 import { ChangeSets } from '../change-sets.js'
 import { openDatabase } from '../db/index.js'
 import { loadWorkspace } from '../org-sync/load.js'
@@ -119,13 +119,6 @@ function grow(parent: string, prefix: string, n: number, tag: string | null = nu
 
 const rowId = (prefix: string, i: number) => `${prefix}000000-0000-4000-a000-${String(i).padStart(12, '0')}`
 
-async function memory(): Promise<number> {
-  await letGo()
-  await letGo()
-  const { heapUsed, arrayBuffers } = process.memoryUsage()
-  return heapUsed + arrayBuffers
-}
-
 interface Took {
   runs: number
   ms: number
@@ -216,13 +209,13 @@ async function measure(blocks: number): Promise<Measured> {
 /** The keeper's maps of the nodes above for 10,000 formulas each walking 5 levels to a tagged node: bytes a node walked. */
 async function ancestorsHeap(): Promise<{ walked: number; bytesPerNode: number }> {
   const levels = Array.from({ length: 5 }, (_, i) => `level-${String(i)}`)
-  const before = await memory()
+  const before = await dataHeap()
   const maps = new KeptAncestors()
   for (let i = 0; i < HEAP; i++) {
     const self = `formula-${String(i).padStart(6, '0')}`
     maps.index(self, { placed: new Set([self, ...levels.slice(0, 4)]), tagged: new Set(levels), lineage: new Set([PROJECT_TAG]) }, true)
   }
-  const bytes = (await memory()) - before
+  const bytes = (await dataHeap()) - before
   const walked = HEAP * 5
   expect(maps.size).toBeGreaterThan(HEAP)
   return { walked, bytesPerNode: bytes / walked }

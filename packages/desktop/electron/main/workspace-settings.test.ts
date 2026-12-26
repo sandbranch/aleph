@@ -8,7 +8,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { DEFAULT_APPEARANCE, DEFAULT_SIDEBAR_SETTINGS, DEFAULT_WORKSPACE_SETTINGS, numbersFor } from '@aleph/shared'
 import { withIndex } from '../../test-support/with-index.js'
 import {
@@ -210,25 +210,37 @@ describe('workspace settings', () => {
     })
   })
 
-  it('a write with no session open leaves a settings file iCloud keeps online only as it is, and reads no zone from it (#1400)', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'aleph-ws-settings-'))
-    try {
-      vi.spyOn(console, 'warn').mockImplementation(() => {})
-      vi.spyOn(console, 'error').mockImplementation(() => {})
-      writeWorkspaceSettings(dir, { timeZone: 'Europe/Lisbon' })
-      evict(settingsPath(dir))
-      writeWorkspaceSettings(dir, { spellcheck: true })
-      expect(existsSync(settingsPath(dir))).toBe(false)
-      expect(existsSync(placeholderOf(settingsPath(dir)))).toBe(true)
-      expect(fileZone(dir)).toBeNull()
-      await vi.waitFor(() => {
-        expect(askCloudForFile).toHaveBeenCalledWith(settingsPath(dir))
+  // #1400 for iCloud, which is asked for the file; #1942 for Nextcloud, which Aleph can't ask (docs/plans/sync-placeholders.md).
+  for (const [service, code] of [
+    ['iCloud', 'CLOUD_ONLY'],
+    ['Nextcloud', 'NEXTCLOUD_ONLY'],
+  ] as const) {
+    it(`a write with no session open leaves a settings file ${service} keeps online only as it is, reads it as unreadable with ${code}, and reads no zone from it`, async () => {
+      withFolder((dir) => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+        writeWorkspaceSettings(dir, { timeZone: 'Europe/Lisbon' })
+        evict(settingsPath(dir), service)
+        writeWorkspaceSettings(dir, { spellcheck: true })
+        expect(existsSync(settingsPath(dir))).toBe(false)
+        expect(readdirSync(join(dir, SETTINGS_DIR))).toEqual([basename(placeholderOf(settingsPath(dir), service))])
+        expect(fileZone(dir)).toBeNull()
+        expect(readWorkspaceSettings(dir)).toEqual(DEFAULT_WORKSPACE_SETTINGS)
+        expect(errors).toHaveBeenCalledWith(
+          expect.stringContaining('the defaults serve'),
+          expect.objectContaining({ code, message: `${service} keeps it online only` }),
+        )
+        download(settingsPath(dir))
       })
-      download(settingsPath(dir))
-    } finally {
-      rmSync(dir, { recursive: true, force: true })
-    }
-  })
+      await Promise.resolve()
+      expect(
+        vi
+          .mocked(askCloudForFile)
+          .mock.calls.flat()
+          .map((file) => basename(file)),
+      ).toEqual(service === 'iCloud' ? ['settings.json'] : [])
+    })
+  }
 
   it('leaves no temporary file behind', () => {
     withFolder((dir) => {

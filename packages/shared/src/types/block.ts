@@ -1,7 +1,7 @@
 import type { BuiltText, StoppedBuild } from './built-text.js'
 import type { OwnTagRole } from './own-roles.js'
 import type { SystemVariableId } from '../system-variables.js'
-import type { BlockView, ViewPlace } from './view.js'
+import type { BlockView, HeadingPlace, ViewPlace } from './view.js'
 import type { SearchQuery } from './search.js'
 import type { RowFacts } from './row-facts.js'
 import type { AncestorEntry } from './ancestor.js'
@@ -217,7 +217,7 @@ export interface Placement {
   isReference?: boolean
 }
 
-export interface BlockWithPlacement {
+export interface BlockWithPlacement extends HeadingPlace {
   block: Block
   placement: Placement
   placementCount: number  // outline placements only
@@ -943,11 +943,20 @@ export interface FieldAddress {
 }
 
 /**
- * What removing a field's value did besides (2026-11-14): the node it named,
- * gone to the Trash with it, when that node lived only in the field and held
- * something (text, a note, rows, an image); null otherwise.
+ * What removing a field's value did (2026-11-14).
  */
 export interface RemovedValue {
+  /**
+   * The value as it stood, for the undo to write back: the window's read of
+   * it can lag behind the main process (backlog #2000). Null when the value
+   * was gone already, and nothing was removed.
+   */
+  removed: { field: FieldAddress; value: string; refBlockId: string | null } | null
+  /**
+   * The node it named, gone to the Trash with it, when that node lived only
+   * in the field and held something (text, a note, rows, an image); null
+   * otherwise.
+   */
   trashed: string | null
 }
 
@@ -1124,28 +1133,6 @@ export interface BlockReferences {
 export interface UnlinkedMentions {
   entries: ReferenceEntry[]
   total: number
-}
-
-/**
- * What a rename's relabel changed (docs/plans/clones-pills-links.md, item 7),
- * so undo puts back exactly that: the labels that followed the name, and the
- * other name the new main name took. Recomputing the relabel backwards would
- * also take a label the user wrote as the new name, and leave the other name
- * dropped.
- */
-export interface RelabelReceipt {
-  /** The renamed block. */
-  blockId: string
-  /** Its text the labels followed to: the step this receipt belongs to. */
-  content: string
-  /** Other blocks whose text a mention's label changed in: before and after. */
-  texts: Array<{ id: string; before: string; after: string }>
-  /** Property values whose label changed: before and after. */
-  values: Array<{ id: string; before: string; after: string }>
-  /** Trails whose question's end (`:FROM:` or `:TO:`) changed its label: before and after. */
-  trails: Array<{ id: string; end: 'from' | 'to'; before: string; after: string }>
-  /** The renamed block's other names column, when the rename dropped one. */
-  names: { before: string | null; after: string | null } | null
 }
 
 /**

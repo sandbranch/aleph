@@ -36,7 +36,7 @@ export function normalizeNote(note: string): string {
   const lines = note
     .replace(/\r\n?/gu, '\n')
     .split('\n')
-    .map(l => l.replace(/\s+$/u, ''))
+    .map(l => l.trimEnd())
   let start = 0
   let end = lines.length
   while (start < end && lines[start] === '') start += 1

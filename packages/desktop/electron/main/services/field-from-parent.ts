@@ -19,7 +19,8 @@ import { newBlockId, picksNodes, readValuesMode, type MoveFill, type Placement, 
 import { FAVORITES_BLOCK_ID, LIBRARY_BLOCK_ID, OPTIONS_KIND } from '@aleph/org'
 import type { Ctx } from './context.js'
 import { statement } from '../db/statements.js'
-import { addPropertyValue, removePropertyValue } from './block-properties.js'
+import { addPropertyValue } from './block-properties.js'
+import { takeValueBack } from './value-removal.js'
 import { effectiveFieldIds } from './tag-lineage.js'
 import { fieldRowId } from './tag-fields.js'
 import { movePlacement } from './placement-edits.js'
@@ -73,7 +74,8 @@ export function fillOnMove(ctx: Ctx, blockId: string, parentId: string | null, t
 
 /**
  * An undo's move back: the values the move with `token` filled taken away,
- * the field's others left. A field the move didn't fill holds none of them.
+ * with the nodes it copied for them (`takeValueBack`), the field's others
+ * left. A field the move didn't fill holds none of them.
  */
 export function unfillOnMove(ctx: Ctx, blockId: string, token: string): void {
   const values = statement(
@@ -87,7 +89,7 @@ export function unfillOnMove(ctx: Ctx, blockId: string, token: string): void {
     const n = present(count.get(v.propertyId))
     for (let i = 0; i < n; i++) {
       if (v.id !== fillValueId(token, blockId, v.propertyId, i, 'value')) continue
-      removePropertyValue(ctx, v.id)
+      takeValueBack(ctx, v.id)
       break
     }
   }

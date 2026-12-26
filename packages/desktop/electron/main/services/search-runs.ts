@@ -11,10 +11,11 @@
 // (E110, `days-kept.ts`), and a long list's rows for a formula (FX2,
 // `formula-kept.ts`), a tag's carriers and a property across a long list's
 // rows (FX4), and a long list read from the graph (FX6,
-// `formula-graph-lists.ts`). A thread that dies starts again a few times a session; past
+// `formula-graph-lists.ts`), and the Graph's lines whole for its card's
+// filter (`graph-lines.ts`). A thread that dies starts again a few times a session; past
 // that, a run answers null and the main process runs the query itself.
 
-import type { BlockView, CalendarYear, FilterNode } from '@aleph/shared'
+import type { BlockView, CalendarYear, FilterNode, GraphLineFilter, GraphLinesWhole } from '@aleph/shared'
 import { auditSend } from '../audit.js'
 import { restartingThread } from '../threads.js'
 import type { OrderColumns } from './list-kept.js'
@@ -50,6 +51,8 @@ export type SearchRunsRequest =
   | { type: 'formula-graph'; id: number; key: string; mark: '.' | ',' }
   /** A stored property across a list's rows, read for a formula (FX4, `formula-field-columns.ts`). */
   | { type: 'formula-field'; id: number; req: FieldRequest }
+  /** The Graph's lines: the fields that draw one, and those the filter hides (`graph-lines.ts`). */
+  | { type: 'graph-lines'; id: number; filter: GraphLineFilter }
   /** The index was built again, under the same path. */
   | { type: 'reopen' }
 
@@ -66,6 +69,7 @@ export interface SearchRunReply {
   formulaTag?: TagRead
   formulaGraph?: GraphRead
   formulaField?: FieldRead
+  graphLines?: GraphLinesWhole
   error?: string
 }
 
@@ -88,6 +92,8 @@ export interface SearchRuns {
   formulaGraph(key: string, mark: '.' | ','): Promise<GraphRead | null>
   /** A stored property across a list's rows (`readFieldRows`); null when the thread can't. */
   formulaField(req: FieldRequest): Promise<FieldRead | null>
+  /** The Graph's lines read whole (`readLinesWhole`); null when the thread can't. */
+  graphLines(filter: GraphLineFilter): Promise<GraphLinesWhole | null>
   /** The index was built again: the thread opens it again. */
   reopened(): void
   stop(): void
@@ -143,6 +149,9 @@ export function startSearchRuns(options: { workerPath: string; indexPath: string
     },
     async formulaField(req) {
       return (await ask((id) => ({ type: 'formula-field', id, req }), 'search:formula-field'))?.formulaField ?? null
+    },
+    async graphLines(filter) {
+      return (await ask((id) => ({ type: 'graph-lines', id, filter }), 'search:graph-lines'))?.graphLines ?? null
     },
     reopened() {
       thread.post({ type: 'reopen' } satisfies SearchRunsRequest)

@@ -27,7 +27,7 @@ import { fillOnMove, unfillOnMove } from './field-from-parent.js'
 import { copyRowsAt } from './paste-rows.js'
 import { makeDrawnCopy } from './drawn-template.js'
 import { setBlockKind } from './search.js'
-import { takeRelabelReceipt } from './labels.js'
+import { deferredAsTheyStand, takeRelabelReceipt } from './labels.js'
 
 export function applyOutlineEdit(ctx: Ctx, edit: OutlineEdit): OutlineEditAnswer {
   return ctx.db.transaction(() => runSteps(outlineEditSteps(ctx, edit).steps))()
@@ -68,9 +68,15 @@ export function outlineEditSteps(ctx: Ctx, edit: OutlineEdit): WriteSteps<Outlin
   refuseNameSplit(ctx, edit)
   function* steps(): Generator<number, OutlineEditAnswer, void> {
     const receipts: OutlineEditAnswer['receipts'] = []
-    for (const op of edit.ops) {
-      receipts.push(applyOp(ctx, op))
-      yield receipts.length
+    const labelsWaitAgain = deferredAsTheyStand(ctx.db)
+    try {
+      for (const op of edit.ops) {
+        receipts.push(applyOp(ctx, op))
+        yield receipts.length
+      }
+    } catch (err) {
+      labelsWaitAgain()
+      throw err
     }
     return { receipts }
   }
@@ -106,6 +112,7 @@ export function previewOutlineEdit(ctx: Ctx, edit: OutlineEdit, parentIds: Array
   // will, so a list a view sorts or groups by the field places the row
   // where it will stay (docs/plans/field-from-parent.md).
   const ahead = withFillTokens(edit, () => 'read-ahead')
+  const labelsWaitAgain = deferredAsTheyStand(ctx.db)
   return keepingOwnWrappers(ctx, () => {
     ctx.db.exec('SAVEPOINT outline_preview')
     try {
@@ -117,6 +124,7 @@ export function previewOutlineEdit(ctx: Ctx, edit: OutlineEdit, parentIds: Array
     } finally {
       ctx.db.exec('ROLLBACK TO outline_preview')
       ctx.db.exec('RELEASE outline_preview')
+      labelsWaitAgain()
     }
   })
 }

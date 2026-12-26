@@ -13,6 +13,7 @@ export { rowValue } from './row-value.js'
 export { readNumber, formatNumber, approxAdd } from './numbers.js'
 export { FORMULA_SIGNATURES } from './functions.js'
 export { toText as formulaValueText, ERRORS as FORMULA_ERRORS, dayNumber as formulaDayNumber, fromDayNumber as formulaDateOfDayNumber } from './values.js'
+export { compareHeld, heldOperand, holds as comparisonHolds, type HeldItem } from './values.js'
 export {
   ancestorMissingWords,
   BUILT_TEXT_STAND_IN,

@@ -112,9 +112,10 @@ function wrongFor(ctx: Ctx, whole: Ctx, unlinked: UnlinkedKeeper, pageId: string
 
 describe("a page's kept Unlinked mentions", () => {
   const STEPS = Number(process.env['ALEPH_WALK_STEPS'] ?? 300)
-  // 0x4020 since 2026-12-09, when the walk gained formula rows (FX2 step 6) and 0x401d's late walk fell short of the
-  // rows moved.
-  for (const seed of [0x4020, 0x5eed]) {
+  // 0x4022 since 2026-12-24, when the walk's steps picked values that live in their field alone (#1930) and 0x4020's
+  // late walk fell short of the rows moved; 0x4020 since 2026-12-09, when the walk gained formula rows (FX2 step 6)
+  // and 0x401d's late walk fell short of the rows moved.
+  for (const seed of [0x4022, 0x5eed]) {
     for (const late of [false, true]) {
       it(`equal a whole read after every write of a ${STEPS}-step walk (seed ${seed.toString(16)}${late ? ', each read answered late' : ''})`, async () => {
         const { ctx, whole, unlinked, step } = session(late)

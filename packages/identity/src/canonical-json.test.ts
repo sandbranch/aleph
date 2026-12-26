@@ -78,4 +78,15 @@ describe('canonicalJson', () => {
   ])('throws on %s', (_name, value) => {
     expect(() => canonicalJson(value)).toThrow('canonicalJson')
   })
+
+  it('throws on a list with a hole, which has no JSON form, at its start, its end or inside a member', () => {
+    // A hole is no item at all: without the check, `[ , "a"]` came out as `[,"a"]`, which isn't JSON.
+    const leading: unknown[] = []
+    leading[1] = 'a'
+    const trailing: unknown[] = ['a']
+    trailing.length = 2
+    for (const value of [leading, trailing, { list: leading }]) expect(() => canonicalJson(value)).toThrow('canonicalJson: a list has a hole.')
+    // A list that holds `null` where the hole was is JSON, and stays so.
+    expect(canonicalJson([null, 'a'])).toBe('[null,"a"]')
+  })
 })

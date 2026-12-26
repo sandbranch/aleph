@@ -10,7 +10,7 @@
 // starts.
 
 import { expect, test } from '@playwright/test'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, type ElectronApplication, type Page } from 'playwright'
@@ -131,6 +131,37 @@ test('an open whose jobs process stops says where it stopped, with Show the log 
     expect(readFileSync(log, 'utf8')).toMatch(/the job's process stopped/u)
   } finally {
     await quitApp(app)
+    rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test('an open refused for a folder with no permission names it and says why (#2047)', async () => {
+  test.setTimeout(60_000)
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'aleph-e2e-refused-')))
+  const dir = join(root, 'Notes')
+  const library = join(dir, 'library')
+  mkdirSync(library, { recursive: true })
+  writeWorkspaceText(dir, SOURCE)
+  const userData = join(root, 'userdata')
+  mkdirSync(userData)
+  writeFileSync(join(userData, 'config.json'), JSON.stringify({ workspaceDir: dir }), 'utf8')
+  chmodSync(library, 0o000)
+  const app = await electron.launch({
+    executablePath: APP,
+    args: [`--user-data-dir=${userData}`],
+    env: { ...process.env, ALEPH_BACKGROUND: HIDDEN_WINDOW } as Record<string, string>,
+  })
+  try {
+    const page = await app.firstWindow()
+    const shown = page.locator('.startup-layer:not(.is-leaving)')
+    await expect(shown.locator('.workspace-setup-title')).toHaveText('Couldn’t read the workspace', { timeout: 30_000 })
+    await expect(shown.locator('.workspace-setup-sub')).toHaveText(
+      /as they were, because it couldn’t read the Library folder\. It has no permission to open it\. Try again, or open another workspace\.$/u,
+    )
+    await page.screenshot({ path: test.info().outputPath('refused.png') })
+  } finally {
+    await quitApp(app)
+    chmodSync(library, 0o755)
     rmSync(root, { recursive: true, force: true })
   }
 })

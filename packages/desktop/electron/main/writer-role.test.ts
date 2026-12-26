@@ -621,6 +621,57 @@ describe("a rename's catch-up as the role passes (EA15b part 2c)", () => {
     await until(() => behind(b).length === 0, 5000)
     for (const path of holderFiles) expect(labelsIn(path)).toEqual(new Set(['Phase 1 — Local']))
   }, 60_000)
+
+  // Backlog #2062: the catch-up of a renamed node remembers the holders it
+  // rendered. The role leaves the computer part way through, its typing on
+  // the node holding the rest back; the other computer names the node again
+  // and writes every holder; and the role comes back with the node listed
+  // under the name of the first tenure. Every holder is written again.
+  it('a computer the role comes back to writes every holder of a node listed again under the name of its last tenure (#2062)', async () => {
+    const NODE = 'aa000000-0000-4000-a000-000000000003'
+    const FIELD = 'aa000000-0000-4000-a000-000000000004'
+    const page = (n: number) => `aa000000-0000-4000-a100-${String(n).padStart(12, '0')}`
+    const at = (id: string, created: string, extra = '') => `:PROPERTIES:\n:ID: ${id}\n:CREATED: ${created}\n${extra}:END:\n`
+    // Phase 1, named by a page in each of 24 Library months: past the
+    // eight files the catch-up's steps land at, so it lands part way.
+    const value = `:fase: [[id:${NODE}][Phase 1]]\n`
+    const AT = '[2026-01-05 Mon 09:00]'
+    const months = Array.from({ length: 24 }, (_, i) => `${2025 + Math.floor(i / 12)}-${String((i % 12) + 1).padStart(2, '0')}`)
+    let text = `* Root\n${at(ROOT_BLOCK_ID, AT)}** Home\n${at(HOME_BLOCK_ID, AT)}`
+    text += `*** A note worth keeping\n${at(NOTE, AT)}*** Phase 1\n${at(NODE, '[2024-12-01 Sun 09:00]')}`
+    text += `** Library\n${at(LIBRARY_BLOCK_ID, AT)}`
+    months.forEach((month, i) => (text += `*** Page ${month}\n${at(page(i), `[${month}-02 Thu 10:00]`, value)}`))
+    writeFolderText(folder, text + `** Properties\n${at(PROPERTIES_BLOCK_ID, AT)}*** fase\n${at(FIELD, AT, ':TYPE: free\n')}`)
+    const holderFiles = months.map(month => `library/${month}.org`)
+    const labelsIn = (path: string) => new Set(holderLabels(splitWrittenMark(readFileSync(join(folder, path), 'utf8')).body, 'fase', NODE))
+    const named = (name: string) => holderFiles.filter(path => labelsIn(path).has(name)).length
+    const behind = (s: WorkspaceSession) => ctxOf(s).db.prepare('SELECT id FROM labels_behind').pluck().all() as string[]
+    const [a, b] = await two()
+    expect(named('Phase 1')).toBe(holderFiles.length)
+
+    // The first computer renames the node, and its catch-up lands a part of
+    // the holders. A typing on the node, its text kept, holds the rest back.
+    typeOn(a, NODE, 'Phase 1 — Local')
+    await until(() => named('Phase 1 — Local') > 0, 15_000)
+    asWindow(1, () => updateBlock(ctxOf(a), NODE, 'Phase 1 — Local', null, { labels: 'later' }))
+    expect(named('Phase 1')).toBeGreaterThan(0)
+    expect(behind(a)).toEqual([NODE])
+
+    // The second computer takes the role and names the node Phase 1 again:
+    // every holder's file says so.
+    await until(() => contentOf(b, NODE) === 'Phase 1 — Local')
+    typeOn(b, NODE, 'Phase 1')
+    await until(() => b.writesFiles() && !a.writesFiles())
+    await until(() => behind(b).length === 0 && named('Phase 1') === holderFiles.length, 30_000)
+    await until(() => contentOf(a, NODE) === 'Phase 1')
+
+    // Back on the first, the node takes the first tenure's name again.
+    typeOn(a, NODE, 'Phase 1 — Local')
+    await until(() => a.writesFiles() && !b.writesFiles())
+    await until(() => behind(a).length === 0, 30_000)
+    await sleep(500)
+    for (const path of holderFiles) expect([path, labelsIn(path)]).toEqual([path, new Set(['Phase 1 — Local'])])
+  }, 90_000)
 })
 
 describe("the folder's copies (EA13c)", () => {

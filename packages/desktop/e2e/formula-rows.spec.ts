@@ -21,8 +21,11 @@
 // The marks beside the text stand on its capitals within 0.75 px, from the
 // pixels, and its colours stand off the ground, in both themes.
 //
-// A formula's page title is its row's text: in the workspace's marks, kept with
-// a point, `#` a character, and shown again at a new mark while it is open.
+// A formula's page title is its row's look (backlog #1493): its name and value
+// at rest, or its error, and while the caret is in it its text in the
+// workspace's marks, kept with a point, `#` a character, and shown again at a
+// new mark while it is open. A link to a formula says "Value: …" on hover,
+// read as the pointer rests on it; a link to any other node says nothing.
 
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
@@ -57,6 +60,9 @@ const focusedText = (page: Page) => page.evaluate(() => (document.activeElement 
 const row = (page: Page, id: string) => page.locator(`.app-main .outline-item-row[data-row-block-id="${id}"]`).first()
 /** A formula's rest view. */
 const rest = (page: Page, id: string) => row(page, id).locator('.formula-rest')
+/** The main pane's page title block, and its formula at rest. */
+const titleBlock = (page: Page) => page.locator('.app-main:not(.app-main--side) .hoist-title-wrapper')
+const titleRest = (page: Page) => titleBlock(page).locator('.formula-rest')
 /** Every row's text on Home, in order. */
 const rows = (page: Page) => page.locator('.app-main .outline-item-row[data-placement-id] .block-editor-input').allTextContents()
 
@@ -498,9 +504,10 @@ test('a formula’s page title, with a comma mark, shows the formula in its mark
     await page.evaluate(() => window.aleph.setWorkspaceSettings({ numbers: { decimalMark: ',', separator: ';' } }))
     await expect(rest(page, SHARE).locator('.formula-value')).toHaveText('6,2')
     await row(page, SHARE).locator('.outline-item-bullet').first().dblclick()
-    // The title is the formula's text, at rest as while editing (step 10's note), in the workspace's marks.
+    // At rest the title is the name and value; its editor, out of sight, holds the formula in the workspace's marks.
+    await expect(titleRest(page).locator('.formula-value')).toHaveText('6,2')
     await expect(title).toHaveText(exactly('Share =12,4*0,5'))
-    await title.click()
+    await titleRest(page).click()
     await page.keyboard.press('ControlOrMeta+ArrowRight')
     await page.keyboard.type('+0,25')
     await expect.poll(() => file(ws.dir)).toContain('*** Share =12.4*0.5+0.25\n:KIND: formula\n')
@@ -604,6 +611,199 @@ ${drawer('f2000000-0000-4000-a000-000000000022')}`)
       const margin = halo.width / 2 - reach
       console.log(`the glyph inside its halo, ${theme}: reaches ${reach.toFixed(2)} px of ${(halo.width / 2).toFixed(2)}, margin ${margin.toFixed(2)} px`)
       expect(margin, `the glyph's margin inside the halo, ${theme}`).toBeGreaterThanOrEqual(1)
+    }
+  } finally {
+    await ws.close()
+  }
+})
+
+const UP = 'f2000000-0000-4000-a000-000000000031'
+const NUMBER = 'f2000000-0000-4000-a000-000000000032'
+const TWICE = 'f2000000-0000-4000-a000-000000000033'
+
+/** Links to a formula that works, to one that fails and to a plain number, in a row's sentence; a formula page with rows under it, one a task. */
+const HOVERED = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** 12.40
+${drawer(NUMBER)}*** Total =SUM(ABOVE)
+${drawer(TOTAL, FORMULA)}*** =1/0
+${drawer(DIV, FORMULA)}*** see [[id:${TOTAL}][Total]], [[id:${DIV}][the ratio]] and [[id:${NUMBER}][a number]]
+${drawer(PLAIN)}*** Twice =[[id:${NUMBER}][12.40]]*2
+${drawer(TWICE, FORMULA)}**** TODO a task under it
+${drawer(UP)}`
+
+/** The focus taken off the page's title, which Esc doesn't do for a title. */
+const leaveTitle = (page: Page) => page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+/** From a page opened off Home, back to Home. */
+const back = (page: Page) => page.getByRole('button', { name: 'Back', exact: true }).click()
+
+/** The pointer rested on `id`'s link in the sentence, taken off whatever it was on first. */
+async function restOn(page: Page, id: string): Promise<void> {
+  await page.mouse.move(2, 2)
+  await page.waitForTimeout(500)
+  await page.locator(`.app-main .block-editor-input .inline-link[data-link-id="${id}"]`).first().hover()
+}
+
+test('a link to a formula says its value on hover, read only as the pointer rests on it; a link to any other node says nothing (backlog #1493)', async () => {
+  const ws = await launchWith(HOVERED)
+  const { page } = ws
+  try {
+    await tapInvokes(ws.app, 'hover', { record: ['read_link_formula'] })
+    await gotoSection(page, 'Notebook')
+    const tip = page.locator('.app-tooltip')
+    await expect(rest(page, TOTAL).locator('.formula-value')).toHaveText('12.4')
+    const asked = async () => (await invokedCalls(ws.app, 'hover')).length
+    // Nothing is read as the links mount.
+    await page.waitForTimeout(1000)
+    expect(await asked()).toBe(0)
+
+    await restOn(page, TOTAL)
+    await expect(tip).toHaveText('Value: 12.4', { timeout: 3000 })
+    await page.screenshot({ path: test.info().outputPath('tooltip-value.png') })
+    expect(await asked()).toBe(1)
+
+    await restOn(page, DIV)
+    await expect(tip).toHaveText('Value: #DIV/0! This formula divides by zero.', { timeout: 3000 })
+    await page.screenshot({ path: test.info().outputPath('tooltip-error.png') })
+
+    await restOn(page, NUMBER)
+    await page.waitForTimeout(1500)
+    await expect(tip).toHaveCount(0)
+
+    // The number it reads, typed: the next hover says the new value.
+    await editor(page, '12.40').click()
+    await page.keyboard.press('ControlOrMeta+ArrowRight')
+    await page.keyboard.press('Backspace')
+    await page.keyboard.type('5')
+    await page.keyboard.press('Escape')
+    await expect(rest(page, TOTAL).locator('.formula-value')).toHaveText('12.45')
+    await restOn(page, TOTAL)
+    await expect(tip).toHaveText('Value: 12.45', { timeout: 3000 })
+  } finally {
+    await ws.close()
+  }
+})
+
+test('a formula’s page shows its name and value at rest in the title, its text once the caret is in it, and the first letter lands (backlog #1493)', async () => {
+  const ws = await launchWith(HOVERED)
+  const { page } = ws
+  const title = page.locator('.app-main:not(.app-main--side) .hoist-title')
+  const shown = titleRest(page)
+  const result = titleBlock(page).locator('.formula-result')
+  const atEnd = () =>
+    title.evaluate((el) => {
+      const sel = getSelection()
+      const anchor = sel?.anchorNode ?? null
+      if (document.activeElement !== el || sel === null || anchor === null || !el.contains(anchor)) return null
+      const after = document.createRange()
+      after.selectNodeContents(el)
+      after.setStart(anchor, sel.anchorOffset)
+      return after.toString().replace(/\u200B/gu, '') === ''
+    })
+  try {
+    await gotoSection(page, 'Notebook')
+    await row(page, TWICE).locator('.outline-item-bullet').first().dblclick()
+    await expect(shown.locator('.formula-name')).toHaveText('Twice')
+    await expect(shown.locator('.formula-value')).toHaveText('24.8')
+    // Its tasks done, after its value as after a title's words.
+    await expect(titleBlock(page).locator('.built-end')).toHaveAttribute('data-task-count', '0/1')
+
+    // A press: the caret at the formula's end in the same frame, the link's value and the result faint.
+    await shown.click()
+    expect(await atEnd()).toBe(true)
+    await page.keyboard.type('+1')
+    await expect(shown).toHaveCount(0)
+    await expect(title.locator('.inline-link')).toHaveAttribute('data-formula-value', '12.4')
+    await expect(result).toHaveText('→ 25.8')
+    await expect.poll(() => file(ws.dir)).toContain(`*** Twice =[[id:${NUMBER}][12.40]]*2+1\n`)
+    await leaveTitle(page)
+    await expect(shown.locator('.formula-value')).toHaveText('25.8')
+
+    // Undo: the step is marked, and the caret comes back into the title.
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(titleBlock(page).locator('[data-undo-mark]')).toHaveCount(1)
+    await expect(result).toHaveText('→ 24.8')
+    await leaveTitle(page)
+    await expect(shown.locator('.formula-value')).toHaveText('24.8')
+
+    // An arrow from the first row under it, and a press right of the value.
+    await page
+      .locator('.app-main .block-editor-input', { hasText: exactly('a task under it') })
+      .first()
+      .click()
+    await page.keyboard.press('ArrowUp')
+    await expect(title).toBeFocused()
+    await expect(shown).toHaveCount(0)
+    await leaveTitle(page)
+    const box = present(await shown.boundingBox())
+    await page.mouse.click(box.x + box.width + 40, box.y + box.height / 2)
+    expect(await atEnd()).toBe(true)
+    // While editing, a press right of the result takes the caret to the end too.
+    await page.keyboard.press('ControlOrMeta+ArrowLeft')
+    expect(await atEnd()).toBe(false)
+    const faint = present(await result.boundingBox())
+    await page.mouse.click(faint.x + faint.width + 40, faint.y + faint.height / 2)
+    expect(await atEnd()).toBe(true)
+    await leaveTitle(page)
+
+    // An error's page: its token and words.
+    await back(page)
+    await row(page, DIV).locator('.outline-item-bullet').first().dblclick()
+    await expect(shown.locator('.formula-error')).toHaveText('#DIV/0!')
+    await expect(shown.locator('.formula-error-words')).toHaveText('This formula divides by zero.')
+  } finally {
+    await ws.close()
+  }
+})
+
+test('a formula title’s value and error stand on its name’s capitals within 0.75 px, in both themes', async () => {
+  const ws = await launchWith(HOVERED)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    for (const theme of THEMES) {
+      await setTheme(page, theme)
+      await row(page, TOTAL).locator('.outline-item-bullet').first().dblclick()
+      const shown = titleRest(page)
+      await expect(shown.locator('.formula-value')).toHaveText('12.4')
+      await page.waitForTimeout(600)
+      await page.mouse.move(2, 2)
+      const name = await textInk(page, shown.locator('.formula-name'), 'T')
+      const value = await textInk(page, shown.locator('.formula-value'), '12')
+      const sign = await textInk(page, shown.locator('.formula-sign'), '=')
+      await page
+        .locator('.app-main')
+        .first()
+        .screenshot({ path: test.info().outputPath(`title-value-${theme}.png`) })
+      const offsets: Record<string, number> = {
+        'the value against the name': centre(value) - centre(name),
+        'the faint = against the name': centre(sign) - centre(name),
+      }
+      await shown.click()
+      await expect(titleBlock(page).locator('.formula-result')).toHaveText('→ 12.4')
+      await page
+        .locator('.app-main')
+        .first()
+        .screenshot({ path: test.info().outputPath(`title-editing-${theme}.png`) })
+      await leaveTitle(page)
+
+      await back(page)
+      await row(page, DIV).locator('.outline-item-bullet').first().dblclick()
+      await expect(shown.locator('.formula-error')).toHaveText('#DIV/0!')
+      await page.waitForTimeout(600)
+      await page.mouse.move(2, 2)
+      const token = await textInk(page, shown.locator('.formula-error'), 'I')
+      const words = await textInk(page, shown.locator('.formula-error-words'), 'T')
+      offsets['the error’s words against its token'] = centre(words) - centre(token)
+      await page
+        .locator('.app-main')
+        .first()
+        .screenshot({ path: test.info().outputPath(`title-error-${theme}.png`) })
+      for (const [what, dy] of Object.entries(offsets)) {
+        console.log(`in the title, ${what}, ${theme}: ${dy.toFixed(2)} px`)
+        expect(Math.abs(dy), `${what}, ${theme}: ${dy.toFixed(2)} px`).toBeLessThanOrEqual(0.75)
+      }
+      await back(page)
     }
   } finally {
     await ws.close()

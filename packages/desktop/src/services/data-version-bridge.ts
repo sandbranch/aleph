@@ -13,6 +13,7 @@
 
 import type { BlockWithPlacement, ChangeSet, OutlineOp } from '@aleph/shared'
 import type { EditLanding } from '../contexts/DataVersion.js'
+import { tellTrashChange } from './trash-changes.js'
 
 type BumpFn = (topics?: string[]) => void
 
@@ -88,6 +89,7 @@ const HEAR_TIMEOUT_MS = 1000
 export function bridgeHear(changes: ChangeSet, own: boolean): void {
   if (changes.seq > heard) heard = changes.seq
   bridge?.hear(changes, own)
+  tellTrashChange(changes)
   const ready = waiting.filter((w) => w.seq <= heard)
   if (ready.length === 0) return
   waiting = waiting.filter((w) => w.seq > heard)

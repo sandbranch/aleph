@@ -20,7 +20,10 @@ import { loadWorkspace } from './org-sync/load.js'
 import { renderWorkspace } from './org-sync/sync.js'
 import { renderTrash } from './org-sync/trash-render.js'
 import { trashBlock, trashBlocks } from './services/trash.js'
-import { updateBlock } from './services/block-edits.js'
+import { createBlock, updateBlock } from './services/block-edits.js'
+import { getOrCreateDate } from './services/calendar-dates.js'
+import { addTag, addTagToBlocks, removeTagFromBlocks, renameTag } from './services/tag-edits.js'
+import type { Ctx } from './services/context.js'
 import { readTrashWindows } from './services/trash-view.js'
 import { readRecords } from './workspace-files.js'
 import { createWorkspaceSession, type WorkspaceSession } from './workspace-session.js'
@@ -228,8 +231,11 @@ describe('the session’s trash file', () => {
     const second = trashFile.render(written, { ...none, blocks: [A] })
     expect(second).not.toBe(first)
     expect(second.text).toContain(`:ID: ${A}`)
-    // A neighbour of its place, and its own text: read.
-    expect(trashFile.render(written, { ...none, parents: [HOME] })).not.toBe(second)
+    // Its place's parent, whose label its line writes: read.
+    const third = trashFile.render(written, { ...none, blocks: [HOME] })
+    expect(third).not.toBe(second)
+    // The parent's list, with B, after the place, the row that moved: not read (#1983).
+    expect(trashFile.render(written, { ...none, blocks: [B], parents: [HOME] })).toBe(third)
     expect(trashFile.render(written, { ...none, globals: true }).text).toBe(second.text)
   })
 })
@@ -302,28 +308,89 @@ describe('in a session', () => {
     expect(readFileSync(trashIn(), 'utf8')).toContain('A, renamed unheard')
   })
 
+  /** A row of the trash's render, one per heading it walks. */
+  const WALK = 'SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position ASC'
+  const ROWS = 300
+  const row = (n: number) => `dd000000-0000-4000-a000-${String(n).padStart(12, '0')}`
+  /** A session whose trash holds `ROWS` rows, each with a row under it, saved; `first` runs before they go. */
+  function withTrashedRows(first: (ctx: Ctx) => void = () => {}): WorkspaceSession {
+    mkdirSync(ws(), { recursive: true })
+    let text = ORG
+    for (let n = 1; n <= ROWS; n++) text += h(3, `Errand ${n}`, row(n)) + h(4, `Note on errand ${n}`, row(100_000 + n))
+    writeFolderText(ws(), text)
+    const s = start()
+    const ctx = present(s.getCtx())
+    first(ctx)
+    trashBlocks(ctx, Array.from({ length: ROWS }, (_, i) => row(i + 1)))
+    s.flush()
+    return s
+  }
+  const walks = (sources: string[]) => sources.filter(sql => sql.startsWith(WALK)).length
+  const whole = (db: Database) => renderTrash(db, renderWorkspace(db).written).text
+
+  describe('a tag touched (#1983)', () => {
+    // A, the row before B, is no entry's neighbour: B is, and the trash reads it (below, #1988).
+    it('a tag put on a live row and taken off, a known one or a new one, renders no trash heading while a trashed row is in the Library', async () => {
+      // Errand 1 tagged: a place in the Library, which every tagged row's filing writes to.
+      const s = withTrashedRows(ctx => addTag(ctx, row(1), 'errand'))
+      const ctx = present(s.getCtx())
+      const before = readFileSync(trashIn(), 'utf8')
+      const saved = async (write: () => void, done: () => boolean) =>
+        walks(
+          (
+            await countedAsync(ctx.db, async () => {
+              write()
+              // The save alone: a flush would add the idle check, which renders the trash afresh.
+              await until(done)
+            })
+          ).sources,
+        )
+      expect(await saved(() => addTagToBlocks(ctx, 'errand', [A]), () => /\*+ A +:errand:/.test(readFolderText(ws())))).toBe(0)
+      expect(await saved(() => removeTagFromBlocks(ctx, 'errand', [A]), () => !/\*+ A +:errand:/.test(readFolderText(ws())))).toBe(0)
+      expect(await saved(() => addTagToBlocks(ctx, 'chore', [A]), () => /\*+ A +:chore:/.test(readFolderText(ws())))).toBe(0)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(before)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
+
+    it('a row put between a trashed row and the row its place names renders the trash again; one put after the trashed rows does not', async () => {
+      const s = withTrashedRows()
+      const ctx = present(s.getCtx())
+      const at = (id: string) => present(ctx.db.prepare('SELECT position FROM placements WHERE block_id = ? AND parent_id = ?').pluck().get(id, HOME) as string | undefined)
+      const after = await countedAsync(ctx.db, async () => {
+        createBlock(ctx, 'Water the ferns', null, HOME, '', { after: at(row(ROWS)) })
+        await until(() => readFolderText(ws()).includes('Water the ferns'))
+      })
+      expect(walks(after.sources)).toBe(0)
+      // Between B and Errand 1: the errand's place now names it.
+      const between = await countedAsync(ctx.db, async () => {
+        createBlock(ctx, 'Post the parcel', null, HOME, '', { before: at(row(1)) })
+        await until(() => readFolderText(ws()).includes('Post the parcel'))
+      })
+      expect(walks(between.sources)).toBeGreaterThanOrEqual(ROWS)
+      expect(readFileSync(trashIn(), 'utf8')).toContain('[Post the parcel]]')
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
+
+    it('a tag a trashed row carries, renamed, renders the trash again with the new name', async () => {
+      const s = withTrashedRows(ctx => addTag(ctx, row(1), 'chore'))
+      const ctx = present(s.getCtx())
+      expect(readFileSync(trashIn(), 'utf8')).toMatch(/Errand 1 +:chore:/)
+      renameTag(ctx, 'chore', 'housework')
+      s.flush()
+      expect(readFileSync(trashIn(), 'utf8')).toMatch(/Errand 1 +:housework:/)
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
+  })
+
   describe('across a launch (#1988)', () => {
-    /** A row of the trash's render, one per heading it walks. */
-    const WALK = 'SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position ASC'
-    const ROWS = 300
-    const row = (n: number) => `dd000000-0000-4000-a000-${String(n).padStart(12, '0')}`
     /** A workspace whose trash holds `ROWS` rows, each with a row under it, after a close. */
     function trashedAndClosed(): string {
-      mkdirSync(ws(), { recursive: true })
-      let text = ORG
-      for (let n = 1; n <= ROWS; n++) text += h(3, `Errand ${n}`, row(n)) + h(4, `Note on errand ${n}`, row(100_000 + n))
-      writeFolderText(ws(), text)
-      const s = start()
-      const ctx = present(s.getCtx())
-      trashBlocks(ctx, Array.from({ length: ROWS }, (_, i) => row(i + 1)))
-      s.flush()
-      const dir = present(ctx.indexDir)
+      const s = withTrashedRows()
+      const dir = present(present(s.getCtx()).indexDir)
       s.close()
       session = null
       return dir
     }
-    const walks = (sources: string[]) => sources.filter(sql => sql.startsWith(WALK)).length
-    const whole = (db: Database) => renderTrash(db, renderWorkspace(db).written).text
 
     it('the first save after a relaunch renders no trash heading it doesn’t touch, and the file stays a whole render', async () => {
       const dir = trashedAndClosed()
@@ -374,6 +441,30 @@ describe('in a session', () => {
       })
       expect(walks(sources)).toBeGreaterThanOrEqual(ROWS)
       expect(readFileSync(trashIn(), 'utf8')).toBe(whole(ctx.db))
+    })
+
+    it('a date the kept render read, written again after a relaunch by a link to it, renders the trash again (#1944)', async () => {
+      mkdirSync(ws(), { recursive: true })
+      writeFolderText(ws(), ORG)
+      const s = start()
+      const ctx = present(s.getCtx())
+      const day = (d: number) => getOrCreateDate(ctx, 2026, 10, d).dayId
+      createBlock(ctx, 'Plan the week', null, day(3), 'a0')
+      const errand = createBlock(ctx, 'Return the books', null, day(4), 'a0').block.id
+      createBlock(ctx, 'Review the notes', null, day(5), 'a0')
+      // The day's one row to the Trash leaves the day out of the files; the day after it, trashed, names its neighbour.
+      trashBlock(ctx, errand)
+      const empty = day(4)
+      trashBlock(ctx, day(5))
+      s.flush()
+      s.close()
+      session = null
+      const again = start()
+      const next = present(again.getCtx())
+      // A link to the empty day writes it again with no write to the day: the kept render's dates must hear it.
+      updateBlock(next, A, `See [[id:${empty}][4 October]]`, null)
+      await until(() => readFolderText(ws()).includes('4 October'))
+      expect(readFileSync(trashIn(), 'utf8')).toBe(whole(next.db))
     })
 
     it('drops a kept render whose index moved since the close, as a crash leaves it', async () => {

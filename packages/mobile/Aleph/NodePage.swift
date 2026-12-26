@@ -58,8 +58,11 @@ struct NodePage: View {
 
     private func page(_ node: SnapshotNode, in s: GraphSnapshot) -> some View {
         let drawing = drawing(in: s)
-        let document = node.layout == "document" ? Outline.document(of: id, in: s, drawn: drawing?.page) : []
-        let (rows, heads) = headed(in: s, document: document, drawing: drawing)
+        let readRows = node.layout == "document" ? Outline.document(of: id, in: s, drawn: drawing?.page) : []
+        let (walked, heads) = headed(in: s, document: readRows, drawing: drawing)
+        // The numbers of a numbered list (backlog #145), worked out once its groups' headings are known.
+        let document = Outline.numbered(readRows, page: id, in: s, heads: heads)
+        let rows = node.layout == "document" ? walked : Outline.numbered(walked, page: id, in: s, heads: heads)
         let active = Looks.active(page: id, in: s, rows: rows, open: open)
         let fresh = looks.fresh(active)
         // The page is reached through the parent its path shows, which its "Cloned in" leaves out.

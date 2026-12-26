@@ -28,7 +28,7 @@
 // document again (`rejoin.ts`).
 
 import type { WorkspaceDevice } from '@aleph/shared'
-import type { DeviceFile, DocumentFolder } from './folder.js'
+import type { DeviceFile, DocumentFolder, Rejoined } from './folder.js'
 import { lineageOf, workspaceLineage, type Lineage } from './lineage.js'
 import { present, now as clockNow } from '@aleph/shared'
 
@@ -221,6 +221,8 @@ export interface RoleHooks {
   baseLineage(): Lineage | null
   /** The version of the base this computer's document holds; null while it holds none (#1435). */
   base(): string | null
+  /** How far its log holds what it wrote apart, once it joined again (#1952), as its file names it. */
+  rejoined(): { rejoined?: Rejoined | null }
 }
 
 /**
@@ -573,6 +575,7 @@ export class WriterRole {
         writes: this.mine.writes,
         ...(l === null ? {} : { seed: l.seed, seededAt: l.at }),
         ...(base === null ? {} : { base }),
+        ...this.hooks.rejoined(),
       })
     } catch (err) {
       console.error('[role] the device file could not be written:', err)

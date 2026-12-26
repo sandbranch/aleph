@@ -69,20 +69,21 @@ such as a list or an object that would print as a purpose. The body is every fie
 (and except `proof` for the request's own proof, as the table lists), so a later version can add a field
 with no new signing rule.
 
-| Purpose                | Made with                     | Body                                       |
-| ---------------------- | ----------------------------- | ------------------------------------------ |
-| `device`               | the person's key              | the statement without `sig`                |
-| `device-removal`       | the person's key              | the statement without `sig`                |
-| `device-holder`        | the person's key              | the statement without `sig`                |
-| `device-request`       | the device's key              | the request without `sig`                  |
-| `device-request-proof` | HMAC-SHA256 with the code key | the request without `proof` and `sig`      |
-| `device-approval-seal` | HMAC-SHA256 with the code key | the whole device statement, `sig` included |
+| Purpose                | Made with                          | Body                                       |
+| ---------------------- | ---------------------------------- | ------------------------------------------ |
+| `device`               | the person's key                   | the statement without `sig`                |
+| `device-removal`       | the person's key                   | the statement without `sig`                |
+| `device-holder`        | the person's key                   | the statement without `sig`                |
+| `publish-grant`        | the key blocks are published under | the statement without `sig`                |
+| `device-request`       | the device's key                   | the request without `sig`                  |
+| `device-request-proof` | HMAC-SHA256 with the code key      | the request without `proof` and `sig`      |
+| `device-approval-seal` | HMAC-SHA256 with the code key      | the whole device statement, `sig` included |
 
 **Canonical JSON** follows RFC 8785. Keys are sorted by UTF-16 code unit. Numbers
 are printed as ECMAScript prints them. Strings are escaped as `JSON.stringify`
 escapes them. A writer refuses a number that is not finite, an `undefined`, a
-function, a symbol, a bigint, an object that is not plain, and a string with a
-lone surrogate.
+list with a hole, a function, a symbol, a bigint, an object that is not plain, and
+a string with a lone surrogate.
 
 **Keys.** An ed25519 private key is made from its 32-byte seed. In Node, that is
 `crypto.createPrivateKey` over the PKCS8 DER prefix `302e020100300506032b657004220420`
@@ -105,7 +106,9 @@ a holder statement. `issuer` is the
 person's public key, `subject` is the device's public key, and `sig` is the
 issuer's signature. A statement has no device name and no expiry. It travels
 inside signed documents, so a name would become public, and an expiry would stop
-a person's old signatures from verifying.
+a person's old signatures from verifying. A publishing grant has the same six
+fields, with another meaning for `issuer` and `subject`, which
+[signed-block.md](signed-block.md) gives.
 
 Example, for the invented person Ana and her second computer:
 
@@ -139,7 +142,7 @@ order:
 1. The statement's own signature verifies under its `issuer`, and its purpose is
    `device`. Otherwise the answer is `bad-statement`.
 2. `statement.subject` equals `device`. Otherwise `wrong-device`.
-3. The purpose is not one of the six in the table above, and the signature
+3. The purpose is not one of the seven in the table above, and the signature
    verifies under the device key. Otherwise `bad-signature`.
 4. No removal that names this issuer and this device, and whose own signature
    verifies, is known. Otherwise `removed`.
@@ -148,10 +151,12 @@ A removal whose signature fails is ignored, because anyone can write a file. The
 test never compares dates: a stolen computer can backdate what it signs, so a date
 test would protect nothing.
 
-The six purposes in the table belong to the format's own documents, and each of
+The seven purposes in the table belong to the format's own documents, and each of
 those documents has its own rule for who signs it. A device never signs anything
 else under one of them, so a reader refuses a device's signature under any of the
-six, even when the signature itself verifies.
+seven, even when the signature itself verifies. The documents that a device signs
+under other purposes, such as a published block, are in
+[signed-block.md](signed-block.md).
 
 When all four hold, the signature belongs to the person named by `issuer`.
 
@@ -364,10 +369,11 @@ is decided with sharing, in phase 4.
 
 ## Not yet
 
-- N2 adds the signature of a published block: the `author_pubkey`, the
-  `signature` over the block's canonical JSON and the signer's proof inside the
-  block, using the rules above with a purpose of its own.
-- N3 adds the instance: it receives the same documents as a further carrier, and
-  refuses a signature of a removed device by calling the same check.
+- The published block, the publishing grant, a change's envelope and the profile
+  card are written down in [signed-block.md](signed-block.md), and they use the
+  rules above. An instance stores what is published and receives removals as a
+  further carrier, and it refuses a signature of a removed device by calling the
+  same check ([instance-api.md](instance-api.md)). Nothing in Aleph's apps
+  publishes yet.
 - The phone holds no key. It reads and writes the documents above through the
   folder and signs nothing until phase 4.

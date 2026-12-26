@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react'
 import { LIST_FIRST_WINDOW, type BlockWithPlacement } from '@aleph/shared'
 import { localDataService } from '../services/local-data-service.js'
 import { DataVersionContext, useTopicVersion } from '../contexts/DataVersion.js'
@@ -61,7 +61,14 @@ export function useChildren(parentId: string | null, enabled = true, options: Ch
   // children) and as a title — two motion participants with the same
   // `hoist:<id>` layoutId, which motion resolved by teleporting the
   // morph and overlapping rows visibly.
-  const [cached, setCached] = useState<CachedChildren>({ parentId: null, how: '', held: NO_HELD })
+  //
+  // Kept in a ref, written in the commit that shows a landing's rows, whose
+  // stash goes a task later. A state set by an effect would wait its turn
+  // behind a more urgent render: a key pressed right then drew the list from
+  // before the landing, the row an Enter had just made went, and the caret
+  // with it (backlog #2021).
+  const kept = useRef<CachedChildren>({ parentId: null, how: '', held: NO_HELD })
+  const [, readLanded] = useReducer((n: number) => n + 1, 0)
 
   // On screen, so a landing that names it, or one of its rows, reads it.
   useEffect(
@@ -74,11 +81,13 @@ export function useChildren(parentId: string | null, enabled = true, options: Ch
   // notification causes, every list a structural edit touched shows its rows
   // in the same React commit; the effect below keeps them.
   const stashed = enabled ? readChildren(key, version) : undefined
+  useLayoutEffect(() => {
+    if (stashed !== undefined) kept.current = { parentId, how, held: stashed }
+  }, [stashed, parentId, how])
 
   useEffect(() => {
     if (!enabled) return
     if (stashed !== undefined) {
-      setCached({ parentId, how, held: stashed })
       keptChildren(key)
       return
     }
@@ -92,15 +101,17 @@ export function useChildren(parentId: string | null, enabled = true, options: Ch
     let current = true
     const naming = `${key}\n${how}\n${version}\n${historyScope() ?? ''}`
     void sharedRead(readsInFlight(readList), naming, () => readList(parentId, readOptions)).then((held) => {
-      if (current) setCached({ parentId, how, held })
+      if (!current) return
+      kept.current = { parentId, how, held }
+      readLanded()
     })
     return () => { current = false }
     // `stashed` is read for `version`, so the two change together.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- stashed is read for version, so the two change together
   }, [key, parentId, version, keptChildren, isRefreshing, enabled, readList, readOptions, how])
 
-  const isCurrent = enabled && (stashed !== undefined || (cached.parentId === parentId && cached.how === how))
-  const fetched = stashed ?? (isCurrent ? cached.held : NO_HELD)
+  const isCurrent = enabled && (stashed !== undefined || (kept.current.parentId === parentId && kept.current.how === how))
+  const fetched = stashed ?? (isCurrent ? kept.current.held : NO_HELD)
   // A row as it was keeps the object it had, so the memoized rows that
   // didn't change render nothing again (`lib/keep-rows.ts`).
   const last = useRef<BlockWithPlacement[]>(NONE)

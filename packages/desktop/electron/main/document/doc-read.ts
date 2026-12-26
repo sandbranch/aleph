@@ -1,7 +1,7 @@
 // What one bucket holds, read as plain values (`DocumentSide` in `applier.ts`; backlog #1378, `rejoin.ts`): a block's
 // record, a parent's child list, an owner's settings rows; and whether two such values are the same.
 
-import type { DocumentEntry, DocumentField } from '@aleph/shared'
+import { present, type DocumentEntry, type DocumentField } from '@aleph/shared'
 import { release, type Loro } from './loro.js'
 import type { BlockRecord, OwnValue, SettingsRow, SettingsTable } from './reader.js'
 
@@ -14,6 +14,17 @@ export function same(a: unknown, b: unknown): boolean {
   const ka = Object.keys(a)
   const kb = Object.keys(b)
   return ka.length === kb.length && ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]))
+}
+
+/** Whether two records read the same. */
+export function sameRecord(a: BlockRecord | null, b: BlockRecord | null): boolean {
+  if (a === null || b === null) return a === b
+  return same(a.own, b.own) && same(a.tags, b.tags) && same(Object.fromEntries(a.fields), Object.fromEntries(b.fields))
+}
+
+/** A list's entries as the index keeps them: the block and its reference mark. */
+export function sameEntries(a: readonly DocumentEntry[], b: readonly DocumentEntry[]): boolean {
+  return a.length === b.length && a.every((e, i) => e.b === present(b[i]).b && (e.r ?? 0) === (present(b[i]).r ?? 0))
 }
 
 /** A block's record in `doc`, or null when it holds none. */

@@ -83,7 +83,7 @@ export function runFoundJob(job: FoundJob): FoundFile[] {
       stat = statSync(at)
       read = readFileSync(at)
     } catch (err) {
-      // why: only a missing file is gone, and only a recorded one has rows to drop; any other failure is the file unread (#1345), which keeps its rows.
+      // why: only a missing file is reported gone, and only a recorded one: the session keeps its rows (#2019). Any other failure is the file unread (#1345), which keeps its rows too.
       const code = (err as NodeJS.ErrnoException).code
       if (code !== 'ENOENT') out.push({ path: file.path, state: 'unread', code: code ?? 'unknown' })
       else if (file.blob !== null) out.push({ path: file.path, state: 'gone' })

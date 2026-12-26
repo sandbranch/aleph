@@ -21,7 +21,8 @@
 // their words and their arguments. A `[` after a list worked out as the
 // formula runs (`SIBLINGS[`, `REFS(node)[`) lists every property too, and a
 // pick, or a `]` typed on a name, links it, so the formula reads the
-// property across that list.
+// property across that list; after a name LET binds to a list it does the
+// same (#1709).
 
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from 'playwright'
@@ -287,7 +288,9 @@ test('a pick made in the middle of a word replaces the whole word, never keeping
     await page.keyboard.type('SUM')
     await expect(option(page, 'SUM')).toBeVisible()
     await page.keyboard.press('ArrowLeft')
-    await expect(option(page, 'SUM')).toBeVisible()
+    // The list is now SU's: SUBSTITUTE comes first, and SUM one step down (#1995).
+    await expect(option(page, 'SUBSTITUTE')).toHaveAttribute('aria-selected', 'true')
+    await page.keyboard.press('ArrowDown')
     await page.keyboard.press('Enter')
     await expect.poll(() => focusedText(page)).toBe('=SUM(')
   })
@@ -667,6 +670,30 @@ test('[ after SIBLINGS, and after a call that gives a list, lists every property
     // Everything under Home but the formula itself: the same two jobs.
     await expect(page.locator('.app-main .formula-rest .formula-value', { hasText: exactly('7.5') })).toHaveCount(2)
     await expect.poll(() => workspaceText(ws.dir)).toContain(`=SUM(DESCENDANTS(PARENT)[[[id:${HOURS}][hours]]])`)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('[ after a name LET binds to a list lists every property by name; a pick links it with no @, and the formula reads it across the list (#1709)', async () => {
+  const ws = await launch(JOBS_TREE)
+  const { page } = ws
+  try {
+    await gotoSection(page, 'Notebook')
+    await newFormula(page)
+    await page.keyboard.type('LET(jobs,SIBLINGS,SUM(jobs[')
+    await expect(options(page).locator('.suggestion-row-title')).toHaveText(['Attendees', 'Hours'])
+    await page.keyboard.type('ho')
+    await expect(options(page)).toHaveCount(1)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => focusedText(page)).toBe('=LET(jobs,SIBLINGS,SUM(jobs[hours]')
+    await expect(focused(page).locator('.inline-link')).toHaveText('hours')
+    await expect(picker(page)).toHaveCount(0)
+    await page.keyboard.type('))')
+    await page.keyboard.press('Escape')
+    // The two jobs beside it: 3 + 4.5.
+    await expect(page.locator('.app-main .formula-rest .formula-value', { hasText: exactly('7.5') })).toHaveCount(1)
+    await expect.poll(() => workspaceText(ws.dir)).toContain(`=LET(jobs;SIBLINGS;SUM(jobs[[[id:${HOURS}][hours]]]))`)
   } finally {
     await ws.close()
   }

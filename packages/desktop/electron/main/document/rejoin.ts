@@ -25,6 +25,7 @@ import { SETTINGS, SETTINGS_BY_TABLE, ownerOf, type BlockRecord, type SettingsRo
 import { BucketStore, DOCUMENT_DB } from './store.js'
 import { TAKING_META, type TakeImported, type TakeImportJob, type TakingRecord } from './take-import.js'
 import { deviceNameOf } from './take-line.js'
+import { awaitRejoined } from './rejoined-mark.js'
 import { mergeList, mergeRecord, mergeRows, sameRecord } from './three-way.js'
 import { listOf, setList, writeRecord, writeSettings, type Beside } from './translator.js'
 import { olderLineage, type Lineage } from './lineage.js'
@@ -267,6 +268,7 @@ function land(old: BucketStore, next: BucketStore, at: { manifest: BaseManifest;
     old.setMeta('base', manifest.version)
     old.setMeta('held', null)
     old.setMeta('apartLogs', '1')
+    awaitRejoined(old)
     old.setMeta(TAKING_META, JSON.stringify(record))
   })
 }

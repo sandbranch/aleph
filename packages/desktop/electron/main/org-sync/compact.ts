@@ -9,7 +9,9 @@
 // with the session. The open that skips the load drops them here, their
 // trash rows with them, the way the load's wipe would, and then settles the
 // blocks something still points at through the load's own passes 5 and 6:
-// a link or a value makes one a stub again.
+// a link or a value makes one a stub again. A block it drops that a text
+// links is named by the link a load reads first (`stubLinksToGone`), since
+// pass 5 here reads the kept index's rows in the order they were made.
 //
 // A field's row outlives its session too (P3,
 // docs/plans/p3-tag-changes-without-a-row-per-block.md). A row whose last
@@ -44,6 +46,7 @@ import { fieldsOfGoneDefinitions, settleOwedFields } from '../services/tag-field
 import { readShowFields } from '../services/views.js'
 import { nodeValueLabel } from '../services/value-labels.js'
 import { settleUnheadedBlocks } from './load.js'
+import { stubLinksToGone } from './links-to-gone.js'
 import { statement } from '../db/statements.js'
 
 /** Every foreign key to a block or a field that Delete for good settles. */
@@ -180,7 +183,8 @@ export function compactUnwritten(db: Database, ids: readonly string[], now: numb
       const nameEmpty = db.prepare("UPDATE block_property_values SET value = ? WHERE ref_block_id = ? AND value = ''")
       for (const [id, name] of followed) nameEmpty.run(name, id)
 
-      const filed = settleUnheadedBlocks(db, now, trashedSet)
+      // A block dropped that a text links, named by the link a load reads first (#1971).
+      const filed = [...stubLinksToGone(db, now, ids, 'linked'), ...settleUnheadedBlocks(db, now, trashedSet)]
       if (filed.length > 0) reconcileLibraryFiling({ db, requestOrgSync: () => {} }, ...filed)
       return filed
     })()
@@ -272,7 +276,7 @@ function settleViews(db: Database): void {
     if (json !== r.show_fields) setShown.run(json, r.block_id)
   }
   db.prepare(
-    'DELETE FROM block_views WHERE sort_by IS NULL AND group_property_id IS NULL AND hide_done = 0 AND show_path = 0 AND where_query IS NULL AND layout IS NULL AND card_picture IS NULL ' +
+    'DELETE FROM block_views WHERE sort_by IS NULL AND group_property_id IS NULL AND hide_done = 0 AND show_path = 0 AND where_query IS NULL AND layout IS NULL AND card_picture IS NULL AND numbered = 0 ' +
       "AND (show_fields IS NULL OR show_fields = '[]')",
   ).run()
 }

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type Dispatch, type 
 import { localShape, type LocalDepth, type LocalFocus, type LocalShape, type LocalWhy } from '../lib/graph-local.js'
 import type { GraphNames } from '../lib/graph-names.js'
 import { hiddenBy } from '../lib/graph-switches.js'
-import type { GraphShape } from '../lib/held-graph.js'
+import { withoutLines, type GraphShape } from '../lib/held-graph.js'
 import { persistedGraphState } from './useGraphSettings.js'
 import { present } from '@aleph/shared'
 
@@ -111,11 +111,13 @@ interface LocalShapeArgs {
   showOptions: boolean
   showUntagged: boolean
   showDays: boolean
+  /** The lines the card leaves out, by slot (docs/plans/graph-line-names.md). */
+  hidden: ReadonlySet<number>
 }
 
 /** The local graph's shape, and the focus gone; called after the badge's effect, in their order. */
 export function useLocalShape(args: LocalShapeArgs): LocalShape | null {
-  const { data, names, localOn, localFocus, setLocalFocus, localDepth, showTags, showOptions, showUntagged, showDays } = args
+  const { data, names, localOn, localFocus, setLocalFocus, localDepth, showTags, showOptions, showUntagged, showDays, hidden } = args
   // The local graph's shape (lib/graph-local.ts): walked again as the graph,
   // the focus, the depth or a switch changes. Null while the map shows: the
   // switch off, no focus picked, or the focus's node gone.
@@ -124,8 +126,10 @@ export function useLocalShape(args: LocalShapeArgs): LocalShape | null {
     const i = localFocus.slot < data.indexOf.length ? present(data.indexOf[localFocus.slot]) : -1
     if (i < 0) return null
     const v = { showTags, showOptions, showUntagged, showDays }
-    return localShape(data, i, localDepth, (j) => !hiddenBy(data, j, v))
-  }, [localOn, localFocus, localDepth, data, showTags, showOptions, showUntagged, showDays])
+    // By the lines that show: a node reached only through one left out is no neighbour.
+    const lines = hidden.size === 0 ? data : withoutLines(data, (slot) => hidden.has(slot))
+    return localShape(lines, i, localDepth, (j) => !hiddenBy(data, j, v))
+  }, [localOn, localFocus, localDepth, data, showTags, showOptions, showUntagged, showDays, hidden])
   // A focus whose node went, or whose slot another node took, leaves the
   // local graph for the map, the switch still on.
   useEffect(() => {

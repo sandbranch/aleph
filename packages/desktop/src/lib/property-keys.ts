@@ -1,5 +1,3 @@
-import type { FieldAddress } from '@aleph/shared'
-
 /**
  * Keys for one rendering of a block's Properties.
  *
@@ -36,16 +34,4 @@ export function fieldFocusKey(
   propertyId: string,
 ): string {
   return `field:${blockId}:${placementId ?? ''}:${propertyId}`
-}
-
-/**
- * A field's address, read from any rendering of it: `PropertyField`'s
- * container carries it. A value is written by address, since an empty tag
- * field has no row yet (docs/plans/p3-tag-changes-without-a-row-per-block.md);
- * a field that holds a value has one, so the id alone finds it when no
- * rendering is on screen.
- */
-export function fieldAddressOf(id: string): FieldAddress {
-  const el = document.querySelector<HTMLElement>(`.property-field-values[data-field-id="${CSS.escape(id)}"]`)
-  return { id, blockId: el?.dataset['fieldBlockId'] ?? '', propertyId: el?.dataset['fieldPropertyId'] || null }
 }

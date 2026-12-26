@@ -4,6 +4,7 @@ import { ACTION_GROUPS, formatKeys } from '../../lib/actions.js'
 import { ACTION_CATALOG, catalogAction } from '../../lib/action-catalog.js'
 import {
   bindKeys,
+  defaultKeys,
   effectiveKeys,
   globalHolder,
   keysOf,
@@ -13,7 +14,7 @@ import {
 } from '../../lib/keymap.js'
 import { captureKeyStatus } from '../../lib/ipc.js'
 import { useFeatures } from '../../lib/features.js'
-import { actionOff, goSection, sectionKeys } from '../../lib/sections.js'
+import { actionOff } from '../../lib/sections.js'
 import { SettingsGroup, SettingsPage, SettingsRow } from './SettingsLayout.js'
 import { Button } from '../buttons/Button.js'
 import { SYSTEM_NAME, THIS_COMPUTER } from '../../lib/platform.js'
@@ -23,7 +24,8 @@ import { SYSTEM_NAME, THIS_COMPUTER } from '../../lib/platform.js'
 // new ones: the next chord with Cmd, Ctrl or Option (or a key like Tab or
 // an arrow) is the action's; Backspace leaves it with none; Escape keeps
 // what it had. Keys another action had move here, and the line under the
-// list says so. Reset puts an action's default back, Reset all every one.
+// list says so. Reset puts an action's default back, taking it from an
+// action that has it since; Reset all puts back every one.
 // Settings' own key belongs to the app menu, which takes it first.
 // Quick capture's keys work in every app (W2): they need Cmd, Ctrl or
 // Option, or are an F key, and its row says when macOS or another app holds
@@ -36,6 +38,9 @@ import { SYSTEM_NAME, THIS_COMPUTER } from '../../lib/platform.js'
 /** The groups with actions keys can be given to: Settings' (`lib/settings-catalog.ts`) take none. */
 const GROUPS = ACTION_GROUPS.filter((g) => ACTION_CATALOG.some((a) => a.group === g))
 const nameOf = (id: string) => catalogAction(id)?.name ?? id
+/** The line that says `keys` left the action `took`, or null when they left none. */
+const tookFrom = (keys: string | undefined, took: string | null) =>
+  keys === undefined || took === null ? null : `${formatKeys(keys)} belonged to ${nameOf(took)}, which has no keys now.`
 
 /** The modifiers a key that works in every app needs, as this system writes them: "⌘, ⌃ or ⌥" on the Mac, "Ctrl or Alt" elsewhere. */
 const GLOBAL_MODIFIERS = (() => {
@@ -93,8 +98,7 @@ export function ShortcutsSection() {
         setNotice(`${formatKeys(keys)} belongs to ${nameOf(holder)}, which works in every app. ${nameOf(id)} keeps its keys.`)
         return
       }
-      const took = bindKeys(id, keys)
-      setNotice(took === null ? null : `${formatKeys(keys)} belonged to ${nameOf(took)}, which has no keys now.`)
+      setNotice(tookFrom(keys, bindKeys(id, keys)))
       setRecordingId(null)
     }
     window.addEventListener('keydown', onKeyDown, true)
@@ -128,8 +132,7 @@ export function ShortcutsSection() {
         >
           {ACTION_CATALOG.filter((a) => a.group === group && !actionOff(a.id, features)).map((a) => {
             const own = Object.hasOwn(keymap, a.id)
-            const section = goSection(a.id)
-            const keys = section !== null && !own ? sectionKeys(section, features) : effectiveKeys(a.id)
+            const keys = effectiveKeys(a.id)
             const recording = recordingId === a.id
             const global = isGlobalAction(a.id)
             const unheld = global && keys !== undefined && globalStatus !== null && globalStatus.keys === keys && !globalStatus.registered
@@ -147,7 +150,7 @@ export function ShortcutsSection() {
                 }
               >
                 {own && (
-                  <Button variant="ghost" onClick={() => bindKeys(a.id, undefined)}>
+                  <Button variant="ghost" onClick={() => { setNotice(tookFrom(defaultKeys(a.id), bindKeys(a.id, undefined))) }}>
                     Reset
                   </Button>
                 )}

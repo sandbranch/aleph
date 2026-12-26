@@ -36,6 +36,7 @@ export function compareNumbers(a: number, b: number): -1 | 0 | 1 {
 
 /** A number as its 15 significant digits say it, so `ROUND(1.005;2)` rounds what the spreadsheets show. */
 function decimalDigits(n: number): string {
+  if (Number.isInteger(n) && Math.abs(n) < 1e15) return String(n)
   return Number(n.toPrecision(15)).toString()
 }
 
@@ -59,6 +60,15 @@ export function formatNumber(n: number, mark: '.' | ','): string {
 
 const SPACES = '[ \\u00A0\\u202F]'
 
+/** The pattern of a number written in `mark`, made once for each mark: it carries no `g` flag, so `exec` keeps no state between calls. */
+function numberPattern(mark: '.' | ','): RegExp {
+  const other = mark === ',' ? '\\.' : ','
+  const m = mark === ',' ? ',' : '\\.'
+  return new RegExp(`^([+-]?)(\\d{1,3}(?:(${other}|${SPACES})\\d{3})(?:\\3\\d{3})*|\\d*)(?:${m}(\\d+))?$`, 'u')
+}
+
+const NUMBER_PATTERNS = { '.': numberPattern('.'), ',': numberPattern(',') }
+
 /**
  * A row's text read as a number, by the workspace's decimal mark; null when
  * it isn't one. A sign, digits, the mark and digits. The digits before the
@@ -67,10 +77,7 @@ const SPACES = '[ \\u00A0\\u202F]'
  */
 export function readNumber(text: string, mark: '.' | ','): number | null {
   const t = text.replace(/^[ \u00a0\u202f]+|[ \u00a0\u202f]+$/gu, '')
-  const other = mark === ',' ? '\\.' : ','
-  const m = mark === ',' ? ',' : '\\.'
-  const grouped = new RegExp(`^([+-]?)(\\d{1,3}(?:(${other}|${SPACES})\\d{3})(?:\\3\\d{3})*|\\d*)(?:${m}(\\d+))?$`, 'u')
-  const match = grouped.exec(t)
+  const match = NUMBER_PATTERNS[mark].exec(t)
   if (match === null) return null
   const [, sign, whole = '', , frac] = match
   if (whole === '' && frac === undefined) return null

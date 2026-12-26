@@ -1,4 +1,4 @@
-// A field given to any node by hand (Add field…, docs/plans/ad-hoc-keys.md,
+// A field given to any node by hand (Add property…, docs/plans/ad-hoc-keys.md,
 // backlog #3), with no tag behind it.
 //
 // The window holds such a field until its first value: `getEmptyField` gives

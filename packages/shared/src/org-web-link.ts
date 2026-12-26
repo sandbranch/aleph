@@ -8,6 +8,7 @@
 
 import { escapeOrgLabel, unescapeOrgLabel } from './org-label.js'
 import { present } from './present'
+import { LinkScan } from './text-scan.js'
 
 /** The schemes a web link starts with: the ones a click can open. */
 const SCHEMES = ['https://', 'http://']
@@ -23,26 +24,23 @@ export interface WebLinkMatch {
 
 /** `href` as it goes between `[[` and `]`. */
 export function escapeLinkTarget(href: string): string {
-  return href.replace(/(\\*)([[\]]|$)/gu, (_, bs: string, br: string) => bs + bs + (br === '' ? '' : '\\') + br)
+  // Each run of backslashes is tried from its start alone, as `unescapeLinkTarget` tries it.
+  return href.replace(/(?<!\\)(\\*)([[\]]|$)/gu, (_, bs: string, br: string) => bs + bs + (br === '' ? '' : '\\') + br)
 }
 
 /** The address `escapeLinkTarget` was given. */
 export function unescapeLinkTarget(target: string): string {
-  return target.replace(/(\\+)(?=[[\]]|$)/gu, (bs: string) => '\\'.repeat(Math.floor(bs.length / 2)))
+  // The lookbehind tries a run of backslashes from its start alone: from each place in it, a long run costs its square (#2022).
+  return target.replace(/(?<!\\)(\\+)(?=[[\]]|$)/gu, (bs: string) => '\\'.repeat(Math.floor(bs.length / 2)))
 }
 
-/** The web link starting at `i` in `s`, or null when there is none there. */
-export function readWebLinkAt(s: string, i: number): WebLinkMatch | null {
-  if (s[i] !== '[' || s[i + 1] !== '[') return null
-  const start = i + 2
-  const scheme = SCHEMES.find(sc => s.startsWith(sc, start))
-  if (scheme === undefined) return null
-  // The address ends at the first bracket no backslash escapes.
-  let j = start + scheme.length
+/** Where an address read from `from` stops: the first bracket no backslash escapes, or the text's end; -1 at a line break. */
+function addressStop(s: string, from: number): number {
+  let j = from
   let slashes = 0
   for (; j < s.length; j++) {
     const c = present(s[j])
-    if (c === '\n') return null
+    if (c === '\n') return -1
     if (c === '\\') {
       slashes++
       continue
@@ -50,15 +48,38 @@ export function readWebLinkAt(s: string, i: number): WebLinkMatch | null {
     if ((c === ']' || c === '[') && slashes % 2 === 0) break
     slashes = 0
   }
+  return j
+}
+
+/** Where a web link lies: its address up to `addressEnd`, and `end` past its closing `]]`. */
+export interface WebLinkBounds {
+  addressEnd: number
+  end: number
+}
+
+/** The bounds of the web link starting at `i` in `s`, its address and label unread; null when there is none there. */
+export function webLinkBounds(s: string, i: number, scan: LinkScan = new LinkScan(s)): WebLinkBounds | null {
+  if (s[i] !== '[' || s[i + 1] !== '[') return null
+  const start = i + 2
+  const scheme = SCHEMES.find((sc) => s.startsWith(sc, start))
+  if (scheme === undefined) return null
+  const j = addressStop(s, start + scheme.length)
   if (s[j] !== ']' || j === start + scheme.length) return null
-  const href = unescapeLinkTarget(s.slice(start, j))
-  if (s[j + 1] === ']') return { href, label: null, end: j + 2 }
+  if (s[j + 1] === ']') return { addressEnd: j, end: j + 2 }
   if (s[j + 1] !== '[') return null
-  const close = s.indexOf(']]', j + 2)
+  const close = scan.labelEnd(j + 2)
   if (close < 0) return null
-  const label = s.slice(j + 2, close)
-  if (label.includes('\n')) return null
-  return { href, label: unescapeOrgLabel(label), end: close + 2 }
+  const newline = scan.newline(j + 2)
+  return newline >= 0 && newline < close ? null : { addressEnd: j, end: close + 2 }
+}
+
+/** The web link starting at `i` in `s`, or null when there is none there. */
+export function readWebLinkAt(s: string, i: number, scan?: LinkScan): WebLinkMatch | null {
+  const bounds = webLinkBounds(s, i, scan)
+  if (bounds === null) return null
+  const { addressEnd, end } = bounds
+  const href = unescapeLinkTarget(s.slice(i + 2, addressEnd))
+  return { href, label: end === addressEnd + 2 ? null : unescapeOrgLabel(s.slice(addressEnd + 2, end - 2)), end }
 }
 
 /**

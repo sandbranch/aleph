@@ -33,6 +33,7 @@ import { builtLineOfColumn, builtLineSql } from '../services/built-rows.js'
 import { blockLabel } from '../services/code-blocks.js'
 import { deferredLabelsFrom } from '../services/labels.js'
 import { stripOrgLinks } from '../services/org-links.js'
+import { EmptyDates } from '../org-sync/empty-dates.js'
 
 /** A record's own key: a fact of its row, or a list of ids. */
 export type OwnValue = string | number | string[]
@@ -159,42 +160,21 @@ export interface SettingsRow {
   value: Record<string, string | number>
 }
 
-
-/** An id in a query's text: the shape every block id has. */
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g
-
 /** Reads the index in the document's form. Names are read afresh at each `begin`. */
 export class DocumentReader {
   private readonly tagIds = new Map<string, string>()
   private readonly columns = new Map<string, string[]>()
-  /** Each block's depth in the calendar, as asked, kept for a read. */
-  private calendar: Map<string, number | null> | null = null
-  /**
-   * The ids the search nodes' queries name, read once for a read: asked of
-   * every query's text a calendar block at a time, the 760 blocks a paste of
-   * three rows asked of at a million blocks cost 520 ms (EA15b part 20).
-   */
-  private queried: Set<string> | null = null
+  /** The calendar the files leave out, kept for a read. */
+  private dates: EmptyDates
 
-  constructor(private readonly db: Database) {}
+  constructor(private readonly db: Database) {
+    this.dates = new EmptyDates(db)
+  }
 
   /** A new read: the names a tag or a label reads, and the calendar, may have changed since the last. */
   begin(): void {
     this.tagIds.clear()
-    this.calendar = null
-    this.queried = null
-  }
-
-  /** Whether a search node's query names `id`, its text holding it, as `instr` read each query: ids are UUIDs. */
-  private namedByQuery(id: string): boolean {
-    if (this.queried === null) {
-      const ids = new Set<string>()
-      for (const text of statement(this.db, 'SELECT query_json FROM block_search_queries', { pluck: true }).all() as string[]) {
-        for (const m of text.matchAll(UUID)) ids.add(m[0])
-      }
-      this.queried = ids
-    }
-    return this.queried.has(id)
+    this.dates = new EmptyDates(this.db)
   }
 
   // --- blocks -----------------------------------------------------------------------
@@ -461,71 +441,32 @@ export class DocumentReader {
         ? statement(this.db, 'SELECT block_id, is_reference FROM placements WHERE parent_id IS NULL ORDER BY position, rowid').all()
         : statement(this.db, 'SELECT block_id, is_reference FROM placements WHERE parent_id = ? ORDER BY position, rowid').all(parent)
     ) as Array<{ block_id: string; is_reference: number }>
-    const depth = parent === DAYS_BLOCK_ID ? 0 : this.calendarDepth(parent)
-    if (depth !== null && depth < 3) rows = rows.filter(r => !this.emptyCalendar(r.block_id, depth + 1))
+    const level = this.listLevel(parent)
+    if (level !== null) rows = rows.filter(r => !this.emptyCalendar(r.block_id, level + 1))
     return rows.map(r => (r.is_reference === 1 ? { b: r.block_id, r: 1 } : { b: r.block_id }))
+  }
+
+  /** The level of a list that leaves out what the files leave out (`list`): 0 for the Calendar's, 1 a year's, 2 a month's; null for any other list. */
+  listLevel(parent: string): number | null {
+    const depth = parent === DAYS_BLOCK_ID ? 0 : this.calendarDepth(parent)
+    return depth !== null && depth < 3 ? depth : null
   }
 
   // --- the calendar the files leave out ----------------------------------------------
 
   /** Where `id` stands in the calendar: 1 for a year under it, 2 for a month, 3 for a day; null anywhere else. */
   calendarDepth(id: string): number | null {
-    // Walked up from the block, its places sought by its id: listing the
-    // Calendar's every year, month and day at each pass cost every write
-    // the workspace's days (EA13d, 5 ms a typed word at 100,000 blocks).
-    const cache = (this.calendar ??= new Map())
-    const known = cache.get(id)
-    if (known !== undefined) return known
-    // A block in two places of the calendar stands at the shallower.
-    const depth = statement(
-      this.db,
-      `SELECT CASE
-         WHEN EXISTS (SELECT 1 FROM placements p1 WHERE p1.block_id = @id AND p1.parent_id = @days) THEN 1
-         WHEN EXISTS (SELECT 1 FROM placements p2 CROSS JOIN placements p1 ON p1.block_id = p2.parent_id
-                      WHERE p2.block_id = @id AND p1.parent_id = @days) THEN 2
-         WHEN EXISTS (SELECT 1 FROM placements p3 CROSS JOIN placements p2 ON p2.block_id = p3.parent_id
-                      CROSS JOIN placements p1 ON p1.block_id = p2.parent_id WHERE p3.block_id = @id AND p1.parent_id = @days) THEN 3
-       END`,
-      { pluck: true },
-    ).get({ id, days: DAYS_BLOCK_ID }) as number | null
-    cache.set(id, depth)
-    return depth
+    return this.dates.depth(id)
   }
 
   /** A year, month or day the files leave out: the writer's calendar pruning (`@aleph/org`'s `isEmptyCalendarSubtree`). */
   private leftOutOfCalendar(id: string): boolean {
-    const depth = this.calendarDepth(id)
-    return depth !== null && this.emptyCalendar(id, depth)
+    return this.dates.leftOut(id)
   }
 
-  /**
-   * Whether a calendar block holds nothing worth writing: nothing links to
-   * it, it carries nothing of its own, it stands in one place, and below it
-   * a day holds no row.
-   */
+  /** Whether a calendar block holds nothing worth writing (`EmptyDates.empty`). */
   emptyCalendar(id: string, depth: number): boolean {
-    const held = statement(
-      this.db,
-      `SELECT EXISTS (SELECT 1 FROM block_links l JOIN blocks s ON s.id = l.source_id
-                       WHERE l.target = @id AND l.source_kind = 'block' AND l.kind = 'id'
-                         AND (s.kind IS NULL OR s.kind != '${CODE_KIND}') AND s.id NOT IN (SELECT block_id FROM trash))
-           OR EXISTS (SELECT 1 FROM block_trails WHERE from_id = @id OR to_id = @id)
-           OR EXISTS (SELECT 1 FROM block_property_values WHERE ref_block_id = @id)
-           OR EXISTS (SELECT 1 FROM blocks WHERE id = @id AND note != '')
-           OR (SELECT count(*) FROM placements WHERE block_id = @id AND parent_id IS NOT NULL) > 1
-           OR EXISTS (SELECT 1 FROM block_tags WHERE block_id = @id AND implied = 0)
-           OR EXISTS (SELECT 1 FROM block_properties bp JOIN block_property_values v ON v.property_id = bp.id WHERE bp.block_id = @id)
-           OR EXISTS (SELECT 1 FROM block_hidden_fields WHERE block_id = @id)
-           OR EXISTS (SELECT 1 FROM block_template_declines WHERE block_id = @id)
-           OR EXISTS (SELECT 1 FROM block_views WHERE block_id = @id)`,
-      { pluck: true },
-    ).get({ id }) as number
-    if (held === 1 || this.namedByQuery(id)) return false
-    const kids = statement(this.db, 'SELECT block_id FROM placements WHERE parent_id = ? AND block_id NOT IN (SELECT block_id FROM trash)', {
-      pluck: true,
-    }).all(id) as string[]
-    if (depth >= 3) return kids.length === 0
-    return kids.every(k => this.emptyCalendar(k, depth + 1))
+    return this.dates.empty(id, depth)
   }
 
   /** The calendar blocks above `id`, nearest first, up to the Calendar: whether one is written follows what is under it. */

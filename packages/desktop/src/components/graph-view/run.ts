@@ -10,8 +10,11 @@ import { GraphLayer } from '../../lib/graph-gl.js'
 import { buildGridAway } from '../../lib/graph-grid-worker.js'
 import type { NearPlaces } from '../../lib/graph-hit.js'
 import { GRAPH_ZOOM_MIN, type LabelSite } from '../../lib/graph-labels.js'
+import type { Glide } from '../../lib/graph-glide.js'
 import { GpuLayout } from '../../lib/graph-layout.js'
 import type { LocalShape, LocalWhy } from '../../lib/graph-local.js'
+import type { LinesLeftOut } from '../../hooks/useGraphLineFilter.js'
+import type { GraphLines } from '../../lib/graph-lines.js'
 import type { GraphNames } from '../../lib/graph-names.js'
 import { ColorChannels, cubicBezier, resolveGraphPaints, type GraphPaints } from '../../lib/graph-paints.js'
 import { isLocal, nodeRadius, ROOM_MOST } from '../../lib/graph-runs.js'
@@ -68,6 +71,8 @@ export interface RunHandIns {
   readonly shape: GraphShape
   readonly seeded: ReturnType<typeof seedPlaces>
   readonly names: GraphNames
+  /** What each line is, by edge slot (docs/plans/graph-line-names.md). */
+  readonly lines: GraphLines
   readonly containerRef: RefObject<HTMLDivElement>
   readonly canvasRef: RefObject<HTMLCanvasElement>
   readonly glCanvasRef: RefObject<HTMLCanvasElement>
@@ -92,6 +97,8 @@ export interface RunHandIns {
   readonly applyFocusRef: MutableRefObject<((i: number) => void) | null>
   readonly applySearchRef: MutableRefObject<((matches: Set<number>, searching: boolean) => void) | null>
   readonly applySwitchesRef: MutableRefObject<(() => void) | null>
+  /** The lines the card leaves out, by edge slot, and what applies a change of them to the scene. */
+  readonly linesRef: MutableRefObject<LinesLeftOut>
   readonly applyTintsRef: MutableRefObject<(() => void) | null>
   readonly applyTuningRef: MutableRefObject<((live?: boolean) => void) | null>
   readonly reflowRef: MutableRefObject<(() => void) | null>
@@ -128,6 +135,8 @@ interface RunScene {
   readonly mutedEdge: Uint8Array
   readonly optionEdge: Uint8Array
   readonly dayEdge: Uint8Array
+  /** 1 for a line the card leaves out: a property unticked, or Show properties off. */
+  readonly lineOff: Uint8Array
   /** The view's size, read live: the window may have been resized since the build. */
   readonly viewSize: () => { w: number; h: number }
   readonly isTag: (i: number) => boolean
@@ -229,6 +238,14 @@ interface RunState {
   settleHeld: Int32Array | null
   settleFree: Uint8Array | null
   settleTick: SettleTick | null
+  /**
+   * A whole movement's glide (lib/graph-glide.ts): the layout's places, its
+   * run's reads and then its finish's ticks, are the glide's targets, and the
+   * scene's places follow them a frame at a time. Null for places drawn as
+   * they land: reduced motion, a graph past the finish's full forces, a
+   * neighbourhood's settle.
+   */
+  glide: Glide | null
   /** How many nodes have a saved place. */
   savedCount: number
   /** When a whole layout began, for the badge; 0 for none. */
@@ -263,6 +280,11 @@ interface RunSlots {
   placeLabelsAway: () => void
   aroundNode: (i: number) => Region
   zoomOfNode: (i: number) => number
+  // What the lines say.
+  markLines: (again?: boolean) => void
+  settleMarks: () => void
+  advanceMarks: (now: number) => boolean
+  forgetMarks: () => void
   // The drag.
   savePlaces: (nodes: readonly number[], as?: SavedAs) => void
   pointOf: (e: { clientX: number; clientY: number }) => [number, number]
@@ -272,6 +294,7 @@ interface RunSlots {
   handleNodeClick: (i: number) => void
   applyHover: (h: number) => void
   advanceFades: (now: number) => boolean
+  showSwitched: () => void
   showTooltip: (i: number) => void
   setHovered: (i: number) => void
   // The camera.
@@ -293,8 +316,9 @@ interface RunSlots {
   // A neighbourhood's layout.
   holdLayout: () => void
   stopLocal: () => void
-  localRun: (freed: Map<number, number>, alpha: number, fast?: boolean) => void
-  applySettleTick: () => void
+  localRun: (freed: Map<number, number>, alpha: number, fast?: boolean, glides?: boolean) => void
+  applySettleTick: (now: number) => void
+  glideStep: (now: number) => boolean
   shownCount: () => number
 }
 
@@ -321,6 +345,10 @@ function unsetSlots(): RunSlots {
     placeLabelsAway: unset('placeLabelsAway'),
     aroundNode: unset('aroundNode'),
     zoomOfNode: unset('zoomOfNode'),
+    markLines: unset('markLines'),
+    settleMarks: unset('settleMarks'),
+    advanceMarks: unset('advanceMarks'),
+    forgetMarks: unset('forgetMarks'),
     savePlaces: unset('savePlaces'),
     pointOf: unset('pointOf'),
     hitAt: unset('hitAt'),
@@ -328,6 +356,7 @@ function unsetSlots(): RunSlots {
     handleNodeClick: unset('handleNodeClick'),
     applyHover: unset('applyHover'),
     advanceFades: unset('advanceFades'),
+    showSwitched: unset('showSwitched'),
     showTooltip: unset('showTooltip'),
     setHovered: unset('setHovered'),
     settleZoomFloor: unset('settleZoomFloor'),
@@ -347,6 +376,7 @@ function unsetSlots(): RunSlots {
     stopLocal: unset('stopLocal'),
     localRun: unset('localRun'),
     applySettleTick: unset('applySettleTick'),
+    glideStep: unset('glideStep'),
     shownCount: unset('shownCount'),
   }
 }
@@ -383,6 +413,7 @@ function startState(paints: GraphPaints, savedCount: number): RunState {
     settleHeld: null,
     settleFree: null,
     settleTick: null,
+    glide: null,
     savedCount,
     layoutBegan: 0,
     finishProgress: 0,
@@ -526,13 +557,17 @@ export function createRun(hand: RunHandIns): GraphRun | null {
   // A first layout in levels (EA14d, part 4): a node whose level hasn't
   // come (`waitingFor`) is out of the drawing, the hover, the labels and
   // the runs, and so are its edges.
+  const lineOff = new Uint8Array(m)
   function applyVisibility() {
+    const off = hand.linesRef.current.hidden
+    for (let e = 0; e < m; e++) lineOff[e] = Number(off.has(Number(shape.edgeSlots[e])))
     const { showTags, showOptions, showUntagged, showDays } = visibilityRef.current
     const waits = run.waitingFor
     for (let i = 0; i < n; i++) scene.hidden[i] = isHidden(i) || (waits !== null && waits[i] !== 0) ? 1 : 0
     const switched = localView === null
     for (let e = 0; e < m; e++) {
       scene.edgeHidden[e] =
+        lineOff[e] !== 0 ||
         (switched && scene.dashed[e] !== 0 && !showTags) ||
         (switched && optionEdge[e] !== 0 && !showOptions) ||
         (switched && mutedEdge[e] !== 0 && !showUntagged) ||
@@ -568,6 +603,7 @@ export function createRun(hand: RunHandIns): GraphRun | null {
     mutedEdge,
     optionEdge,
     dayEdge,
+    lineOff,
     viewSize,
     isTag,
     isHidden,

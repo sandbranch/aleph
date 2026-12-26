@@ -26,7 +26,7 @@
 // session's process (`rebuildHere`).
 
 import { utilityProcess } from 'electron'
-import { envWithClockOffset, type OpeningProgress } from '@aleph/shared'
+import { envWithClockOffset, type OpeningProgress, type UnreadFile } from '@aleph/shared'
 import type { CheckJob, Checked } from './check-job.js'
 import type { FoundFile, FoundJob } from './found-job.js'
 import type { ScanJob, Scanned } from './history/version-scan.js'
@@ -43,7 +43,7 @@ export type JobProgress = OpeningProgress
 
 export type JobResult =
   | { ok: true; opened?: OpenedByJob; take?: TakeImported; check?: Checked; scanned?: Scanned[]; saved?: SavedAway; found?: FoundFile[] }
-  | { ok: false; error: string }
+  | { ok: false; error: string; unreadFile?: UnreadFile }
 
 /** What the host sends the process: the one job it runs. */
 export interface JobRequest {

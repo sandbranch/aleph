@@ -3,6 +3,8 @@
 // palette shows them, a relaunch keeps them, and Reset all puts the
 // defaults back.
 
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { expect, test, type Page } from '@playwright/test'
 import { gotoSection, launchWith, type Workspace, workspaceText } from './workspace.js'
 import { drawer } from '../test-support/org-headings.js'
@@ -86,6 +88,43 @@ test('keys another action had move, and it says so', async () => {
     await page.getByLabel('Underline keys').click()
     await page.keyboard.press('Backspace')
     await expect(page.getByLabel('Underline keys')).toHaveText('None')
+  } finally {
+    await ws.close()
+  }
+})
+
+// A default can arrive on keys the person gave away before it: the settings then name Add tag alone (backlog #1735).
+test('keys given to Add tag before New tab had them are listed by Add tag alone, and Reset gives them back', async () => {
+  const ws = await launchWith(SOURCE)
+  const cmdT = process.platform === 'darwin' ? '⌘T' : 'Ctrl+T'
+  try {
+    const page = await ws.relaunch(async () => {
+      const file = join(ws.dir, '.aleph', 'settings.json')
+      const settings = existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as Record<string, unknown>) : {}
+      mkdirSync(join(ws.dir, '.aleph'), { recursive: true })
+      writeFileSync(file, JSON.stringify({ ...settings, shortcuts: { 'row.add-tag': 'Mod+T' } }), 'utf8')
+      await Promise.resolve()
+    })
+    await gotoSection(page, 'Notebook')
+    await page.locator('.block-editor-input', { hasText: /^one/ }).first().click()
+    await page.keyboard.press('ControlOrMeta+k')
+    await page.keyboard.type('new tab')
+    const newTab = page.locator('.palette-item', { has: page.getByText('New tab', { exact: true }) })
+    await expect(newTab).toBeVisible()
+    await expect(newTab.locator('.palette-item-keys')).toHaveCount(0)
+    await page.keyboard.press('ControlOrMeta+a')
+    await page.keyboard.type('add tag')
+    await expect(page.locator('.palette-item', { hasText: 'Add tag' }).locator('.palette-item-keys')).toHaveText(cmdT)
+    await page.keyboard.press('Escape')
+
+    await openShortcuts(page)
+    // Exact: "Open in new tab" is an action too.
+    const newTabKeys = page.getByLabel('New tab keys', { exact: true })
+    await expect(newTabKeys).toHaveText('None')
+    await page.locator('.settings-item', { has: newTabKeys }).getByRole('button', { name: 'Reset' }).click()
+    await expect(newTabKeys).toHaveText(cmdT)
+    await expect(page.getByLabel('Add tag keys')).toHaveText('None')
+    await expect(page.locator('.shortcut-notice')).toHaveText(`${cmdT} belonged to Add tag, which has no keys now.`)
   } finally {
     await ws.close()
   }

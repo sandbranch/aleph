@@ -251,6 +251,55 @@ GIT_EXEC_PATH="${real}" PATH="${real}:$PATH" exec "${GIT}" "$@"
     expect(commits(root)).toHaveLength(2)
   })
 
+  it('keeps a version whose one file is past what git may answer, naming none of its changes (#1322)', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const long = (label: string) => V1.replace('*** Rui\n', `*** Rui, ${label} ${'and a title that runs on '.repeat(60_000)}\n`)
+    const h = present(WorkspaceHistory.open(opts(root)))
+    try {
+      h.recordSync(files(long('first')), 'aleph')
+      clock += 60_000
+      process.env['ALEPH_GIT_MAX_OUTPUT'] = String(256 * 1024)
+      h.recordSync(files(long('second')), 'outside')
+      expect(errors.mock.calls.map(call => String(call[0]))).toEqual(['[history] the scan of a large version failed; the version names none of its changes:'])
+    } finally {
+      delete process.env['ALEPH_GIT_MAX_OUTPUT']
+      errors.mockRestore()
+    }
+    h.close()
+    expect(commits(root)).toHaveLength(2)
+    expect(commits(root)[0]).toContain('The files changed outside Aleph|Writer: outside')
+    expect(commits(root)[0]).not.toContain('Blocks:')
+    expect(createGit(GIT, join(root, HISTORY_REPO)).runSync(['cat-file', 'blob', 'main:home.org'])).toBe(homeOf(long('second')))
+  })
+
+  it('a version that could not be made says the next open takes it in, and it does (#1322)', () => {
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const noting = join(root, 'git')
+    const real = dirname(GIT)
+    // git, whose commits fail while the file `full` stands.
+    writeFileSync(noting, `#!/bin/sh\n[ "$1" = commit-tree ] && [ -e "${root}/full" ] && exit 1\nGIT_EXEC_PATH="${real}" PATH="${real}:$PATH" exec "${GIT}" "$@"\n`, { mode: 0o755 })
+    const h = present(WorkspaceHistory.open({ ...opts(root), gitPath: noting }))
+    try {
+      h.recordSync(files(V1), 'aleph')
+      writeFileSync(join(root, 'full'), '')
+      h.recordSync(files(V2), 'aleph')
+      h.close()
+      expect(errors.mock.calls.map(call => String(call[0]))).toEqual(['[history] a version was not kept; the next open takes it in:'])
+    } finally {
+      errors.mockRestore()
+    }
+    expect(commits(root)).toHaveLength(1)
+    rmSync(join(root, 'full'))
+    const home = present(homeOf(V2))
+    const copy = join(root, 'home-copy.org')
+    writeFileSync(copy, home)
+    const again = present(WorkspaceHistory.open(opts(root)))
+    again.catchUp(new Map([...files(V2)].map(([path, text]) => [path, blobId(text)])), path => (path === 'home.org' ? copy : null))
+    again.close()
+    expect(commits(root)).toHaveLength(2)
+    expect(commits(root)[0]).toContain('Blocks: ana')
+  })
+
   it('reads a node’s versions back, newest first, with the first version', async () => {
     const h = present(WorkspaceHistory.open(opts(root)))
     h.record(files(V1), 'aleph')

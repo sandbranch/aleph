@@ -359,6 +359,8 @@ export interface SnapshotView {
   show?: string[]
   /** A search's results each show their path above them, which a reader works out from the rows that hold each. */
   paths?: true
+  /** The rows show their numbers, and the rows under those carry on from them (docs/plans/numbered-rows.md). */
+  numbered?: true
 }
 
 /** The pictures and fields of a Cards list's cards, each by the id of a row the node holds. */

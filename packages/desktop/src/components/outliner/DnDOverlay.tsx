@@ -12,7 +12,8 @@ export function DnDOverlay({ state }: DnDOverlayProps) {
   if (!state.active) return null
   const { pointerX, pointerY, ghostLabel, ghostCount, target } = state
 
-  const indicator = target ? (
+  // A tab under the pointer is lit where it is (tab-drag.ts), with no line.
+  const indicator = target?.kind === 'placement' ? (
     <div
       className={[
         'outliner-dnd-indicator',

@@ -9,6 +9,7 @@ import type { MenuExtra } from '../BlockContextMenu.js'
 import { catalogAction } from '../../lib/action-catalog.js'
 import { eventMatches } from '../../lib/keymap.js'
 import { readActions } from '../../lib/action-registry.js'
+import { serializeEditorDOM } from '../../lib/editor-dom.js'
 import { type ViewAhead } from '../../contexts/DataVersion.js'
 import { useShownText } from '../../hooks/useShownText.js'
 
@@ -27,6 +28,27 @@ export const PROTECTED_IDS = ANCHOR_BLOCK_IDS
  */
 export function acrossSettings(a: Element | null, b: Element | null): boolean {
   return (a?.closest('.settings-row-children') ?? null) !== (b?.closest('.settings-row-children') ?? null)
+}
+
+/**
+ * The text each row in `under` holds in its editor, by block, as the editor
+ * holds it (`editAtKey` turns it into what a save stores): the rows under
+ * the row whose editor is `rowEl`, which a delete at the key takes away with it. Their
+ * lists can lag the typing just saved, and an undo shows these (#1967). A
+ * row with no editor open under it keeps its list's text.
+ */
+export function typedUnder(rowEl: Element | null, under: ReadonlyMap<string, readonly BlockWithPlacement[]> | undefined): Map<string, string> {
+  const editors = new Map<string, HTMLElement>()
+  for (const el of rowEl?.closest('.outline-item')?.querySelectorAll<HTMLElement>('.block-editor-input[data-block-id]') ?? []) {
+    if (el.isContentEditable && el.dataset.blockId !== undefined) editors.set(el.dataset.blockId, el)
+  }
+  const texts = new Map<string, string>()
+  for (const row of [...(under?.values() ?? [])].flat()) {
+    const el = editors.get(row.block.id)
+    if (el === undefined) continue
+    texts.set(row.block.id, serializeEditorDOM(el))
+  }
+  return texts
 }
 
 // The children of a row whose surface shows none, one array for every render.
@@ -97,6 +119,10 @@ export interface OutlineItemProps {
   // doesn't see two simultaneously-mounted shared layoutIds and visually
   // teleport the original row into the listing.
   disableMorph?: boolean | undefined
+  // Whether the list that draws the row numbers its rows (docs/plans/numbered-rows.md):
+  // only then does the row mount its `RowNumber`, so a list without numbers costs
+  // nothing for them (#2028).
+  numbered?: boolean | undefined
   // Extra content appended at the end of the row's `below` slot. Used by
   // the portal view to show an "add a child" affordance even when the row
   // would otherwise have nothing under it. Forces `below` to render.

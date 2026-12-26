@@ -296,6 +296,31 @@ describe('the line with the caret', () => {
     expect(scroller.scrollTop).toBe(0)
   })
 
+  it('is read after the row window’s own correction, so one shift moves the page once', async () => {
+    const el = row(900, 5)
+    inTheMode()
+    caretAt(el, 1)
+    key(el)
+    await changed(el)
+    runFrames()
+    // A row mounts above the view, 4 px taller than its estimate: the caret's
+    // row moves down, and the window owes the scroll the same 4 px (#2021).
+    el.dataset['top'] = String(904)
+    let owed = 4
+    followOutlineScroll(
+      scroller,
+      () => {},
+      () => {
+        scroller.scrollTop += owed
+        owed = 0
+      },
+    )
+    runFrames()
+    // The observer, late in the frame, corrects what is still owed.
+    scroller.scrollTop += owed
+    expect(caretMiddle(el, 1)).toBeCloseTo(AT, 5)
+  })
+
   it('moves the page through the row window’s path', async () => {
     const el = row(900, 5)
     const heard: number[] = []

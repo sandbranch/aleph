@@ -98,7 +98,14 @@ describe('the ops a script or a connection writes through (MB10, MA15)', () => {
     expect(parentOf(made('Step one'))).toBe(made('Plan'))
     run({ op: 'note', id: '$plan', note: 'the plan, in a line' }, named)
     expect(row(made('Plan')).note).toBe('the plan, in a line')
-    expect(() => run({ op: 'note', id: '$nowhere', note: 'x' }, named)).toThrow(/no row named \$nowhere/u)
+    expect(() => run({ op: 'note', id: '$nowhere', note: 'x' }, named)).toThrow(/no node named \$nowhere/u)
+  })
+
+  it('refuses an id it cannot tell in the words the MCP uses', () => {
+    const note = (ref: string) => () => run({ op: 'note', id: ref, note: 'x' })
+    expect(note(FILM.slice(0, 4))).toThrow(`“${FILM.slice(0, 4)}” is too short for an id: give 8 characters or more.`)
+    expect(note('ffffffff')).toThrow('no node has an id starting “ffffffff”.')
+    expect(note(FILM.slice(0, 8))).toThrow(`more than one node has an id starting “${FILM.slice(0, 8)}”: give more of it.`)
   })
 
   it("writes a row's note, a tag and its removal", () => {
@@ -120,7 +127,7 @@ describe('the ops a script or a connection writes through (MB10, MA15)', () => {
     expect(run({ op: 'unfield', id: FILM, field: 'director' })).toContain('1 value(s) gone')
     expect(valuesOf('director')).toEqual([])
     expect(run({ op: 'unfield', id: FILM, field: 'director' })).toContain('0 value(s) gone')
-    expect(() => run({ op: 'unfield', id: FILM, field: 'no such field' })).toThrow(/no field named/u)
+    expect(() => run({ op: 'unfield', id: FILM, field: 'no such field' })).toThrow(/no property named “no such field”/u)
   })
 
   it('ticks a row, with the day it closed when given, and unticks it', () => {
@@ -149,14 +156,14 @@ describe('the ops a script or a connection writes through (MB10, MA15)', () => {
       .all(def.id)
     expect(options).toEqual(['good', 'bad'])
     expect(db.prepare('SELECT COUNT(*) FROM tag_properties WHERE tag = ? AND property_id = ?').pluck().get('film', def.id)).toBe(1)
-    expect(() => run({ op: 'define', tag: 'film', field: 'rating' })).toThrow(/exists already/u)
+    expect(() => run({ op: 'define', tag: 'film', field: 'rating' })).toThrow(/a property named “rating” exists already/u)
     // A field defined with no word on it holds one value.
     run({ op: 'define', tag: 'film', field: 'mood' })
     expect(db.prepare("SELECT d.multi FROM property_definitions d JOIN blocks b ON b.id = d.id WHERE b.content = 'mood'").pluck().get()).toBe(0)
     expect(run({ op: 'definition', field: 'rating', multi: true, partOf: true })).toBe('rating: multi true, part of true')
     const after = db.prepare('SELECT multi, part_of AS partOf FROM property_definitions WHERE id = ?').get(def.id)
     expect(after).toEqual({ multi: 1, partOf: 1 })
-    expect(() => run({ op: 'definition', field: 'no such field' })).toThrow(/no field named/u)
+    expect(() => run({ op: 'definition', field: 'no such field' })).toThrow(/no property named “no such field”/u)
   })
 
   it('files a page in the Library by the time it was made, not by when it was added', () => {

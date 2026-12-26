@@ -34,6 +34,7 @@ function shapeOfSorts(): GraphShape {
     source,
     target,
     edgeKind: new Uint8Array(0),
+    edgeSlots: new Int32Array(0),
     firstNeighbour,
     neighbours,
     tags: ['recipe', 'status'],
@@ -135,6 +136,14 @@ describe('loadSwitches', () => {
   it('takes the switches a partial object holds, and the defaults for the rest', () => {
     localStorage.setItem(SWITCHES_KEY, JSON.stringify({ showTags: true, showDays: 'no', panelOpen: false, other: true }))
     expect(loadSwitches()).toEqual({ ...DEFAULT_SWITCHES, showTags: true, panelOpen: false })
+  })
+
+  it('ignores Show links kept off by an earlier version, and keeps Show properties off', () => {
+    localStorage.setItem(SWITCHES_KEY, JSON.stringify({ showLinks: false }))
+    expect(loadSwitches()).toEqual(DEFAULT_SWITCHES)
+    expect(DEFAULT_SWITCHES.showProperties).toBe(true)
+    localStorage.setItem(SWITCHES_KEY, JSON.stringify({ showProperties: false }))
+    expect(loadSwitches().showProperties).toBe(false)
   })
 
   it('hands out a copy, so a change leaves the defaults alone', () => {

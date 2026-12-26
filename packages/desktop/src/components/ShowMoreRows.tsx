@@ -10,12 +10,12 @@ import { Button } from './buttons/Button.js'
 // hover tints at once (motion rule 6). A stop for the arrows, pressed by
 // Enter or Space as any button is.
 
-export function ShowMoreRows({ stopKey, count, onShow }: { stopKey: string; count: number; onShow: () => void }) {
+export function ShowMoreRows({ stopKey, count, onShow, label }: { stopKey: string; count: number; onShow: () => void; label?: string | undefined }) {
   const ref = useRef<HTMLButtonElement>(null)
   useRowStop(stopKey, ref)
   return (
     <Button variant="text" ref={ref} className="references-load-more outline-show-more" data-row-stop onClick={onShow}>
-      Show {count.toLocaleString('en')} more
+      {label ?? `Show ${count.toLocaleString('en')} more`}
     </Button>
   )
 }

@@ -15,13 +15,18 @@ import {
   CODE_KIND,
   FORMULA_KIND,
   QUOTE_KIND,
+  numberRule,
+  viewLayout,
+  type Block,
   type BlockWithPlacement,
   type LinkPiece,
+  type NumberRule,
 } from '@aleph/shared'
 import { getBlock } from './block-reads.js'
 import { getChildren } from './child-rows.js'
 import { getSearchQuery } from './search-queries.js'
 import { readSearchResults } from './search.js'
+import { getBlockView } from './views.js'
 import type { Ctx } from './context.js'
 
 /** The formats a node exports to. */
@@ -38,8 +43,12 @@ export interface ExportedFile {
 
 /** The node as an export node: its title and every row under it. */
 export async function readExportNode(ctx: Ctx, blockId: string): Promise<ExportNode> {
-  const block = getBlock(ctx, blockId)
-  return { title: blockTitleText(block), rows: await rowsUnder(ctx, blockId, block.kind === 'search', [blockId]) }
+  const read = getBlock(ctx, blockId)
+  const view = getBlockView(ctx.db, blockId)
+  const block = view === null ? read : { ...read, view }
+  const list = listUnder(block, null, null)
+  const rows = block.kind === 'search' ? await searchRows(ctx, blockId, list) : rowsOf(ctx, getChildren(ctx, blockId), list, [blockId])
+  return { title: blockTitleText(block), rows }
 }
 
 /** A node written as a file of `format`, held in memory. */
@@ -61,44 +70,91 @@ export function fileSafe(title: string): string {
   return name === '' ? 'Untitled' : name
 }
 
-async function rowsUnder(ctx: Ctx, parentId: string, isSearch: boolean, path: readonly string[]): Promise<ExportRow[]> {
-  if (isSearch) return searchRows(ctx, parentId)
-  return rowsOf(ctx, getChildren(ctx, parentId), path)
-}
-
 /** A search node's results as the document view reads them: a head for each group, a paragraph for each result, its rows left closed. */
-async function searchRows(ctx: Ctx, blockId: string): Promise<ExportRow[]> {
+async function searchRows(ctx: Ctx, blockId: string, list: ExportList): Promise<ExportRow[]> {
   const query = getSearchQuery(ctx, blockId)
   if (query === null) return []
   const results = await readSearchResults(ctx, blockId, query)
   const out: ExportRow[] = []
   let rows = out
+  let place = 0
   for (const result of results) {
-    const row = rowOf(ctx, result, [], true)
     const group = result.view?.group
+    const headed = group != null && (result.view?.headed === true || rows === out)
     if (group == null) {
       rows = out
-    } else if (result.view?.headed === true || rows === out) {
+    } else if (headed) {
       const under: ExportRow[] = []
       out.push({ runs: [{ text: group.label }], children: under })
       rows = under
+      place = 0
     }
-    rows.push(row)
+    rows.push({ ...rowOf(ctx, result, { list, path: [], kids: [] }), ...numberOf(list, ++place) })
   }
   return out
 }
 
-function rowsOf(ctx: Ctx, items: readonly BlockWithPlacement[], path: readonly string[]): ExportRow[] {
-  return items.map((item) => rowOf(ctx, item, path, false))
+/** A node's rows as they are listed: their numbering (docs/plans/numbered-rows.md) and the document they stand in. */
+interface ExportList {
+  rule: NumberRule | null
+  /** The number of the row the list is under, which its rows carry on from. */
+  under: string | null
+  document: { search: boolean } | null
 }
 
-function rowOf(ctx: Ctx, item: BlockWithPlacement, path: readonly string[], closed: boolean): ExportRow {
+/** The list of the rows under `block`, itself listed in `above` under the number `number`. */
+function listUnder(block: Pick<Block, 'kind' | 'view'>, above: ExportList | null, number: string | null): ExportList {
+  const document = viewLayout(block.view) === 'document' ? { search: block.kind === 'search' } : (above?.document ?? null)
+  const rule = numberRule(block, document)
+  return { rule, under: rule?.inherit === true ? number : null, document }
+}
+
+/** The row's number at `place` in `list`, when the list shows one. */
+function numberOf(list: ExportList, place: number): Pick<ExportRow, 'number' | 'listed'> {
+  const { rule, under } = list
+  if (rule === null || (under === null && !rule.own)) return {}
+  return { number: under === null ? String(place) : `${under}.${place}`, ...(rule.headings ? {} : { listed: true as const }) }
+}
+
+/**
+ * The rows of a list. A list that numbers its rows is written in the order it
+ * shows them, each group under its head, its count again from 1; a document
+ * numbers its headings alone.
+ */
+function rowsOf(ctx: Ctx, items: readonly BlockWithPlacement[], list: ExportList, path: readonly string[]): ExportRow[] {
+  const numbers = list.rule !== null && (list.under !== null || list.rule.own)
+  const shown = numbers ? [...items].sort((a, b) => (a.view?.rank ?? 0) - (b.view?.rank ?? 0)) : items
+  const rows: ExportRow[] = []
+  let place = 0
+  for (const item of shown) {
+    const group = item.view?.group
+    if (numbers && group != null && item.view?.headed === true) {
+      rows.push({ runs: [{ text: group.label, marks: ['bold'] }], children: [] })
+      place = 0
+    }
+    const own = [...path, item.block.id]
+    const canOpen = own.length <= MAX_DEPTH && !path.includes(item.block.id) && item.block.kind !== 'search'
+    const kids = canOpen ? getChildren(ctx, item.block.id) : []
+    const counted = list.rule?.headings !== true || kids.length > 0
+    rows.push(rowOf(ctx, item, { list, path: own, kids }, counted ? ++place : null))
+  }
+  return rows
+}
+
+/** A row and, under it, `kids`; `place` is its place in a numbered list, null for a row that takes no number. */
+function rowOf(
+  ctx: Ctx,
+  item: BlockWithPlacement,
+  at: { list: ExportList; path: readonly string[]; kids: readonly BlockWithPlacement[] },
+  place: number | null = null,
+): ExportRow {
   const { block } = item
-  const own = [...path, block.id]
-  const canOpen = !closed && own.length <= MAX_DEPTH && !path.includes(block.id) && block.kind !== 'search'
-  const children = canOpen ? rowsOf(ctx, getChildren(ctx, block.id), own) : []
+  const { list, path, kids } = at
+  const number = place === null ? {} : numberOf(list, place)
+  const children = kids.length === 0 ? [] : rowsOf(ctx, kids, listUnder(block, list, number.number ?? null), path)
   const base: Pick<ExportRow, 'children'> & Partial<ExportRow> = {
     children,
+    ...number,
     ...(block.task === undefined ? {} : { task: block.task === 'done' ? ('done' as const) : ('open' as const) }),
     ...(block.note === undefined || block.note === '' ? {} : { note: block.note }),
   }

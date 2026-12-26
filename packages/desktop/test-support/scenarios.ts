@@ -17,6 +17,7 @@ import {
   present,
   textToContent,
   type BlockKind,
+  type NamedHere,
   type WorkspaceOp,
 } from '@aleph/shared'
 import { addTag, addTagToBlocks, removeTag, putTagBackOnBlocks, removeTagFromBlocks } from '../electron/main/services/tag-edits.js'
@@ -31,7 +32,8 @@ import { createLinkTarget, linkUnlinkedMention } from '../electron/main/services
 import { applyStepOps } from '../electron/main/services/connection-tools.js'
 import type { Ctx } from '../electron/main/services/context.js'
 import { dissolveLibraryNode, undissolveLibraryNode } from '../electron/main/services/library-dissolve.js'
-import { createPlacement } from '../electron/main/services/placement-edits.js'
+import { createPlacement, movePlacement } from '../electron/main/services/placement-edits.js'
+import { getOrCreateDate } from '../electron/main/services/calendar-dates.js'
 import { runMigrations, seedIfNeeded } from '../electron/main/db/index.js'
 import { applyRestoreReceipt, restoreVersion } from '../electron/main/history/restore.js'
 import { loadWorkspace } from '../electron/main/org-sync/load.js'
@@ -67,6 +69,7 @@ import { blockLabel } from '../electron/main/services/code-blocks.js'
 import { makeKeptPage } from '../electron/main/services/keep-page.js'
 import { namePlaceHere, setPlaceQuiet, stampMadeAt } from '../electron/main/services/places.js'
 import {
+  DAY,
   DETAIL,
   DIRECTOR,
   DONE,
@@ -90,14 +93,21 @@ import {
 
 const STUDIO = { lat: 41.15, lon: -8.61, accuracy: 0 }
 
+/** The id of the place a naming made. */
+function named(answer: NamedHere): string {
+  if (answer.kind !== 'made') throw new Error(`no place was made: ${answer.kind}`)
+  return answer.id
+}
+
 /** The cases no walk held, each named for its audit finding. */
 const GAP_SCENARIOS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: Check) => void]> = [
   [
     'after a place named, made quiet, and a row stamped with where it was made (audit W7, W9)',
     (ctx, check) => {
-      const studio = namePlaceHere(ctx, 'Studio', STUDIO, 100, null)
+      const studio = named(namePlaceHere(ctx, { name: 'Studio' }, STUDIO, 100, null))
       check('a place named')
-      const room = namePlaceHere(ctx, 'Back room', STUDIO, 20, studio)
+      // Outside the studio's reach, or naming would ask which place is meant.
+      const room = named(namePlaceHere(ctx, { name: 'Back room' }, { ...STUDIO, lat: STUDIO.lat + 0.01 }, 20, studio))
       check('a place named within it')
       setPlaceQuiet(ctx, studio, true)
       check('quiet')
@@ -774,6 +784,28 @@ const WALK_FINDS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: C
       check('the typed value taken out: the node lives in the other row’s field alone, under that label')
     },
   ],
+  // A value with no row of its own lives under the holder whose id sorts first outside its own subtree: a row under
+  // it that holds it is passed over until it moves out, and with no holder outside left the Library files it (#1993, #1994).
+  [
+    'after a value held by a row under it, its first holder cleared, that row moved out, and the last holder outside cleared (#1993)',
+    (ctx, check) => {
+      const field = (holder: string) => ({ id: fieldRowId(holder, DIRECTOR), blockId: holder, propertyId: DIRECTOR })
+      const first = addPropertyValue(ctx, field(STEP), 'Brief', null)
+      const brief = present(first.refBlockId)
+      const inside = createBlock(ctx, 'Part of the brief', null, brief, 'a0')
+      const insideValue = addPropertyValue(ctx, field(inside.block.id), 'Brief', brief).id
+      const detail = addPropertyValue(ctx, field(DETAIL), 'Brief', brief).id
+      check('a value held by its first holder, a row under it and another row')
+      removeValue(ctx, first.id, true)
+      check('its first holder cleared: the row under it is passed over, though its id sorts first')
+      movePlacement(ctx, inside.placement.id, DAY, 'zz')
+      check('that row moved to a day: the value lives under it now')
+      addPropertyValue(ctx, field(createBlock(ctx, 'Another part', null, brief, 'a1').block.id), 'Brief', brief)
+      removeValue(ctx, detail, true)
+      removeValue(ctx, insideValue, true)
+      check('the last holder outside cleared: the Library files it')
+    },
+  ],
   // A field's drawer writes the tags with a heading of their own before those with a switch alone, and a load
   // numbers them so, whatever order they came in. The join walk met a merge that numbered them otherwise (#1940).
   [
@@ -785,6 +817,33 @@ const WALK_FINDS: ReadonlyArray<readonly [name: string, run: (ctx: Ctx, check: C
       check('a heading on another tag, which the drawer writes first')
       setTagFieldSetting(ctx, STATUS, 'idea', { inverseName: 'Ideas' })
       check('the first given a heading too, after the other’s')
+    },
+  ],
+  // A day the files leave out, which a place in the Trash names, is in no record of what the files leave out: the next
+  // open keeps it for the row to go back to. A later save that left its month's file alone read it as written, so the
+  // trashed day after it named it as its neighbour (#1944, the walk's seed 1). A link to the empty day writes it with no
+  // write to the day, and the trash file has to hear it (#1944, the widened walk's seed 0).
+  [
+    'after a day’s one row trashed, the day after it trashed, a row elsewhere trashed, and a link to the empty day typed and taken away (#1944)',
+    (ctx, check) => {
+      const day = (d: number) => getOrCreateDate(ctx, 2026, 10, d).dayId
+      const rowOn = (d: number, text: string) => createBlock(ctx, text, null, day(d), 'a0').block.id
+      rowOn(3, 'Plan the week')
+      const errand = rowOn(4, 'Return the books')
+      rowOn(5, 'Review the notes')
+      const draft = createBlock(ctx, 'A draft', null, HOME, 'zz').block.id
+      const note = createBlock(ctx, 'A note', null, HOME, 'zz1').block.id
+      check('three days with a row each')
+      trashBlock(ctx, errand)
+      check('a day’s one row to the Trash: the files leave the day out, the Trash keeps its date')
+      trashBlock(ctx, day(5))
+      check('the day after it to the Trash, after the day before the empty one')
+      trashBlock(ctx, draft)
+      check('a row elsewhere to the Trash, its month’s file left alone: the day still after the day before the empty one')
+      updateBlock(ctx, note, `See [[id:${day(4)}][4 October]]`, null)
+      check('a link to the empty day: the files hold the day again, and the trashed day goes back after it')
+      updateBlock(ctx, note, 'A note', null)
+      check('the link taken away: the files leave the day out again')
     },
   ],
 ]

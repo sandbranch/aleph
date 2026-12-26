@@ -47,6 +47,7 @@ const writes = Object.entries(CHANNELS)
 
 /** The write and upkeep channels no shared walk reaches, each with what holds it instead. */
 const EXCUSED: Readonly<Record<string, string>> = {
+  take_values_back: 'an undo of the values a tag or a field filled: value-removal.test.ts',
   restore_names: 'an undo of other names: other-names.test.ts',
   get_or_create_tag_block: 'upkeep: a tag made to open it, held by tag-children.test.ts and clippings.test.ts',
   remove_schema_property: 'nothing in the window calls it (W8): the cleanup removes the channel',

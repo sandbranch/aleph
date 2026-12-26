@@ -33,11 +33,26 @@ export function formatTrashPlace(place: TrashPlace, label: (id: string) => strin
   return line
 }
 
-const LINK_ID = /\[\[id:([^\]]+)\]/gu
+/**
+ * What each `[[id:…]` of `raw` names, in order: the characters up to the next
+ * `]`, at least one. Once no `]` is left there is nothing more to find, so a
+ * line of openers that never close is read once (#2029).
+ */
+function linkIds(raw: string): string[] {
+  const ids: string[] = []
+  let at = raw.indexOf('[[id:')
+  while (at >= 0) {
+    const close = raw.indexOf(']', at + 5)
+    if (close < 0) break
+    if (close > at + 5) ids.push(raw.slice(at + 5, close).trim())
+    at = raw.indexOf('[[id:', close > at + 5 ? close + 1 : at + 1)
+  }
+  return ids
+}
 
 /** A place as `formatTrashPlace` writes it, or null when it names no parent. */
 export function parseTrashPlace(raw: string): TrashPlace | null {
-  const ids = [...raw.matchAll(LINK_ID)].map(m => present(m[1]).trim())
+  const ids = linkIds(raw)
   if (ids.length === 0) return null
   return { parentId: present(ids[0]), afterId: ids[1] ?? null, reference: /\sreference$/u.test(raw.trim()) }
 }

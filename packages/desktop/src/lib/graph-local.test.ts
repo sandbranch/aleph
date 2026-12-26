@@ -4,7 +4,7 @@
 // left out. And where its nodes start.
 
 import { describe, expect, it } from 'vitest'
-import { adjacency, type GraphShape } from './held-graph'
+import { adjacency, withoutLines, type GraphShape } from './held-graph'
 import { BUSY_MOST, localShape, seedLocal } from './graph-local'
 import { present } from '@aleph/shared'
 
@@ -32,6 +32,7 @@ function shapeFrom(n: number, edges: Edge[]): GraphShape {
     source,
     target,
     edgeKind: Uint8Array.from(edges, e => e[2]),
+    edgeSlots: Int32Array.from(edges, (_, e) => e),
     firstNeighbour,
     neighbours,
     tags: [],
@@ -186,5 +187,18 @@ describe('seedLocal', () => {
     // A focus that stood nowhere starts at the origin.
     const fresh = seedLocal(local, () => null, slot => slot, 40)
     expect([fresh.x[local.focus], fresh.y[local.focus]]).toEqual([0, 0])
+  })
+})
+
+// docs/plans/graph-line-names.md: the walk goes by the lines the card shows.
+describe('withoutLines', () => {
+  it('leaves a node reached only through a line left out no neighbour, every node in place', () => {
+    const whole = shapeFrom(4, [[0, 1, 1], [1, 2, 1], [0, 3, 1]])
+    const less = withoutLines(whole, slot => slot === 1)
+    expect(Array.from(less.edgeSlots)).toEqual([0, 2])
+    expect(less.slots).toBe(whole.slots)
+    expect(less.degree).toBe(whole.degree)
+    expect(Array.from(localShape(less, 0, 2, () => true).whole)).toEqual([0, 1, 3])
+    expect(Array.from(localShape(whole, 0, 2, () => true).whole)).toEqual([0, 1, 2, 3])
   })
 })

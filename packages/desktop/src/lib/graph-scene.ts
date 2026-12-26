@@ -4,6 +4,7 @@
 // GraphView fills it and keeps it current; `paintGraph` (graph-canvas.ts)
 // draws it, and `nodeAt` (graph-hit.ts) reads it for the pointer.
 
+import { noFades, type GraphFades } from './graph-fades.js'
 import { LABEL_REF_PX, labelScreenPx, nodeScreenScale } from './graph-labels.js'
 
 export interface GraphCamera {
@@ -26,6 +27,22 @@ export interface RaisedState {
   t: number
 }
 
+/** What a line says once its fields are read (docs/plans/graph-line-names.md). */
+export interface LineMark {
+  /** The fields' names, from the block that holds them, and from the value, each as wide as it is at LABEL_REF_PX. */
+  own: string
+  ownWidth: number
+  other: string
+  otherWidth: number
+  /** Whether the last frame found room for the name. */
+  room: boolean
+  /** The fades, 0 to 1: the arrowhead's since its line was read, the name's as it finds room and loses it. */
+  head: number
+  name: number
+  /** On its way out while its line stays: Show properties went off on a line a link joins too. */
+  leaving?: boolean
+}
+
 export interface GraphScene {
   // Nodes.
   count: number
@@ -36,7 +53,7 @@ export interface GraphScene {
   r: Float64Array
   /** 1 for a tag node (a ring), 0 for a block (a disc). */
   tag: Uint8Array
-  /** Hidden by a switch: not drawn, not hit. */
+  /** Hidden by a switch: not hit, and not drawn once its fade out is over (`fades`). */
   hidden: Uint8Array
   /** The label's lines, wrapped at LABEL_REF_PX. */
   lines: string[][]
@@ -86,12 +103,18 @@ export interface GraphScene {
   /** What the highlight raised above the veils, by index. */
   raisedNodes: Map<number, RaisedState>
   raisedEdges: Map<number, RaisedState>
+  /** The node whose highlight rose last, -1 before any: a line lifted from its value's end reads from there. */
+  litNode: number
+  /** What the lines lifted, and those on screen zoomed in, say: by index, each once its fields are read. */
+  lineMarks: Map<number, LineMark>
   /** The node under the pointer, or -1: a hovered tag ring thickens. */
   hoveredNode: number
   /** "Show in graph"'s node for a few seconds, the local graph's focus while it shows; -1 for none. Its ring and label in the accent. */
   focusedNode: number
   /** The search's matches, or null while not searching. */
   matches: Set<number> | null
+  /** What a switch just showed, fading in, and what it hid, drawn while it fades out (lib/graph-fades.ts). */
+  fades: GraphFades
   /** The tuning panel's values. */
   fadeZoom: number
   nodeSize: number
@@ -127,8 +150,11 @@ export function createScene(count: number, edgeCount: number, fadeZoom: number):
     stopAHi: new Uint16Array(edgeCount),
     stopBHi: new Uint16Array(edgeCount),
     dim: 0,
+    fades: noFades(count, edgeCount),
     raisedNodes: new Map(),
     raisedEdges: new Map(),
+    litNode: -1,
+    lineMarks: new Map(),
     hoveredNode: -1,
     focusedNode: -1,
     matches: null,

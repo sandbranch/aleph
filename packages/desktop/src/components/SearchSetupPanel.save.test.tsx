@@ -22,6 +22,7 @@ import { present, type PropertyDefinition, type SearchQuery } from '@aleph/share
 import { CollapseProvider } from '../contexts/CollapseContext.js'
 import { DataVersionProvider } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
+import { preloadSearchPanel } from '../hooks/search-panel-read.js'
 import { SearchSetupPanel } from './SearchSetupPanel.js'
 
 const BLOCK_ID = '00000000-0000-4000-a000-0000000000ff'
@@ -216,6 +217,52 @@ describe('SearchSetupPanel — the save path', () => {
     const children = (present(saved[0]).filter as { children: Array<Record<string, unknown>> }).children
     expect(children).toHaveLength(2)
     expect(present(children[1]).key).toBe('Score')
+  })
+})
+
+describe('SearchSetupPanel — read ahead of its page', () => {
+  /** What the page does before it opens a search node: the panel's read, at the versions it was made. */
+  async function readAhead(versionOf: (topic: string) => number = () => 0) {
+    // The read's definitions answer; the panel's own hook is left pending, as in the save cases.
+    defsCall = 1
+    await preloadSearchPanel(BLOCK_ID, present(query), versionOf)
+    defsCall = 0
+  }
+
+  it('draws its clauses in its first render, and writes nothing on open', async () => {
+    await readAhead()
+    render(<SearchSetupPanel blockId={BLOCK_ID} />, { wrapper })
+    expect(document.querySelectorAll('.search-clause-row')).toHaveLength(2)
+    expect(screen.getByDisplayValue('Rating')).toBeTruthy()
+    expect(screen.queryByText(/No filters yet/)).toBeNull()
+    await flushSave()
+    expect(saved).toEqual([])
+  })
+
+  it('names properties by key when a panel read ahead is edited', async () => {
+    await readAhead()
+    render(<SearchSetupPanel blockId={BLOCK_ID} />, { wrapper })
+    await switchCombinator()
+    await flushSave()
+    const children = (present(saved[0]).filter as { kind: string; children: Array<Record<string, unknown>> }).children
+    expect(present(children[1]).key).toBe('Rating')
+    expect(present(children[1]).propertyId).toBeUndefined()
+  })
+
+  it('reads again when a write moved the query since it was read ahead', async () => {
+    await readAhead((topic) => (topic === `search:${BLOCK_ID}` ? 1 : 0))
+    query = { filter: { kind: 'all', children: [{ kind: 'tag', op: 'has-any', tags: ['album'] }] } }
+    await openPanel()
+    expect(document.querySelectorAll('.search-clause-row')).toHaveLength(1)
+  })
+
+  it('holds nothing for a later mount, so an edit is never read over', async () => {
+    await readAhead()
+    const first = render(<SearchSetupPanel blockId={BLOCK_ID} />, { wrapper })
+    first.unmount()
+    query = { filter: { kind: 'all', children: [{ kind: 'tag', op: 'has-any', tags: ['album'] }] } }
+    await openPanel()
+    expect(document.querySelectorAll('.search-clause-row')).toHaveLength(1)
   })
 })
 

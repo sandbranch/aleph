@@ -268,9 +268,10 @@ describe('files changed outside Aleph, read in the jobs process', () => {
     expect(error.mock.calls.filter(call => APART.test(String(call[0])))).toEqual([])
   })
 
-  it('a file only touched is recorded again, and one removed is taken as gone, with no text read', async () => {
+  it('a file only touched is recorded again, and one removed is reported gone and keeps its rows, with no text read', async () => {
     const jobs = hostHere()
     const s = await started(jobs.host)
+    const log = vi.spyOn(console, 'log')
     const before = present(readOrgFileRecords(ctxOf(s).db).get('home.org'))
     // Written again with the text it holds: its time moves, its blob stays.
     writeFileSync(org, home())
@@ -279,12 +280,13 @@ describe('files changed outside Aleph, read in the jobs process', () => {
     expect(jobs.answers[0]).toMatchObject([{ path: 'home.org', state: 'same' }])
     expect(present(readOrgFileRecords(ctxOf(s).db).get('home.org')).blob).toBe(before.blob)
     expect(heard).toHaveLength(0)
-    // The Library's month removed: its page goes from the index.
+    // The Library's month removed: absence carries no edit, so its page stays, and so does its record (#2019).
     rmSync(month)
-    await until(() => heard.length > 0)
+    await until(() => log.mock.calls.some(call => String(call[0]).includes(`${MONTH} is gone from the folder`)))
     expect(jobs.answers.at(-1)).toMatchObject([{ path: MONTH, state: 'gone' }])
-    expect(contentOf(s, PAGE)).toBeUndefined()
-    expect(readOrgFileRecords(ctxOf(s).db).has(MONTH)).toBe(false)
+    expect(contentOf(s, PAGE)).toBeDefined()
+    expect(readOrgFileRecords(ctxOf(s).db).has(MONTH)).toBe(true)
+    expect(heard).toHaveLength(0)
     expect(stagedLeft()).toEqual([])
   })
 

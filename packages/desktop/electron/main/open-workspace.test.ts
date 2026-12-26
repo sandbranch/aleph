@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path'
 import type { Database } from 'better-sqlite3'
 import { DB_FILENAME, INDEX_VERSION, openDatabase } from './db/index.js'
 import { formatOrgTimestamp } from '@aleph/org'
-import { DEFAULT_WORKSPACE_SETTINGS, hostTimeZone, present } from '@aleph/shared'
+import { DEFAULT_WORKSPACE_SETTINGS, LIBRARY_BLOCK_ID, hostTimeZone, present } from '@aleph/shared'
 import { loadWorkspace } from './org-sync/load.js'
 import { blobId, markIndexDirty, readOrgFileRecords, readOrgFileState, recordIndexZone } from './org-file-state.js'
 import { keptIndexZone, openWorkspaceIndex, writeWorkspaceFiles, type OpenOptions } from './open-workspace.js'
@@ -28,7 +28,6 @@ import { LastWritten, lastWrittenDir, type FolderChanges, type FolderTexts } fro
 import { LABELS_NOTE_FILE, renderLabelsNote, writeLabelsNote } from './labels-note.js'
 import { holderLabels } from '../../test-support/org-text.js'
 import { readEverything, refuseList, refuseReads } from '../../test-support/unreadable-files.js'
-import { download, evict, placeholderOf } from '../../test-support/icloud-placeholders.js'
 import { downloadReads, forgetDataless, isMadeDataless, makeDataless } from '../../test-support/dataless-files.js'
 import { askCloudForFile, downloadByReading, isOnlineOnly } from './platform.js'
 
@@ -448,6 +447,29 @@ describe('opening a workspace', () => {
     })
   })
 
+  // A rebuild runs at every load-version raise: its rows stay, and the open's write puts the file back (#2019, decision 11).
+  it('a rebuild reads Aleph’s copy of a recorded file the folder lacks, and writes it back', () => {
+    withDirs((dir, org) => {
+      const PAGE = 'b6000000-0000-4000-a000-000000000006'
+      const ROW = 'b7000000-0000-4000-a000-000000000007'
+      const at = (id: string, created: string) => `:PROPERTIES:\n:ID: ${id}\n:CREATED: [${created}]\n:END:\n`
+      writeFolderText(
+        dirname(org),
+        `${ORG}** Library\n${at(LIBRARY_BLOCK_ID, '2026-09-29 Tue 09:00')}*** A page of October\n${at(PAGE, '2026-10-05 Mon 09:00')}**** Buy oat milk\n${at(ROW, '2026-10-05 Mon 09:00')}`,
+      )
+      const month = join(dirname(org), 'library', '2026-10.org')
+      expect(readFileSync(month, 'utf8')).toContain('Buy oat milk')
+      open(dir, org, options()).db.close()
+      rmSync(month)
+      const { db, path } = open(dir, org, options({ rebuild: true }))
+      expect(path).toBe('rebuilt')
+      expect(contentOf(db, PAGE)).toBe('A page of October')
+      expect(contentOf(db, ROW)).toBe('Buy oat milk')
+      expect(existsSync(month) && readFileSync(month, 'utf8').includes('Buy oat milk')).toBe(true)
+      db.close()
+    })
+  })
+
   it('rebuilds when asked, whatever the record says', () => {
     withDirs((dir, org) => {
       open(dir, org, options()).db.close()
@@ -687,65 +709,7 @@ describe('opening a workspace', () => {
     })
   })
 
-  // #1363 (docs/plans/icloud-placeholders.md): a file iCloud keeps online only (macOS 13's hidden `.<name>.icloud`
-  // in its place) is unread, as #1345 built it: its rows stay, and a rebuild asks iCloud for it.
-  it('keeps the index’s rows of a home.org iCloud keeps online only, and names it unread', () => {
-    withDirs((dir, org) => {
-      open(dir, org, options()).db.close()
-      evict(org)
-      const opened = openWorkspaceIndex(dir, dirname(org), options())
-      if (!opened.ok) throw opened.error
-      expect(opened.path).toBe('kept')
-      expect(contentOf(opened.db, NOTE)).toBe('A note worth keeping')
-      expect(opened.unread).toEqual(new Map([['home.org', 'CLOUD_ONLY']]))
-      opened.db.close()
-      expect(existsSync(org)).toBe(false)
-    })
-  })
-
-  it('a rebuild asks iCloud for the file and waits for it', () => {
-    withDirs((dir, org) => {
-      open(dir, org, options()).db.close()
-      evict(org)
-      vi.mocked(askCloudForFile).mockImplementation((file) => {
-        download(file)
-      })
-      const opened = openWorkspaceIndex(dir, dirname(org), options({ rebuild: true, cloudWaitMs: 5_000 }))
-      if (!opened.ok) throw opened.error
-      expect(opened.path).toBe('rebuilt')
-      expect(contentOf(opened.db, NOTE)).toBe('A note worth keeping')
-      expect(askCloudForFile).toHaveBeenCalledExactlyOnceWith(org)
-      opened.db.close()
-    })
-  })
-
-  it('a rebuild refuses once its wait for iCloud is out', () => {
-    withDirs((dir, org) => {
-      open(dir, org, options()).db.close()
-      evict(org)
-      expect(openWorkspaceIndex(dir, dirname(org), options({ rebuild: true, cloudWaitMs: 1_000 }))).toMatchObject({ ok: false, error: { code: 'CLOUD_ONLY' } })
-      expect(askCloudForFile).toHaveBeenCalledExactlyOnceWith(org)
-      download(org)
-    })
-  })
-
-  it('holds back an edit the index holds for a file iCloud keeps online only, and writes nothing beside its placeholder', () => {
-    withDirs((dir, org) => {
-      const first = open(dir, org, options()).db
-      updateBlock(marking(first), NOTE, 'Typed a second before the crash', null)
-      first.close()
-      evict(org)
-      const opened = openWorkspaceIndex(dir, dirname(org), options())
-      if (!opened.ok) throw opened.error
-      expect(opened.path).toBe('recovered')
-      expect(opened.db.prepare('SELECT path FROM org_files_ahead').pluck().all()).toEqual(['home.org'])
-      opened.db.close()
-      expect(existsSync(org)).toBe(false)
-      expect(existsSync(placeholderOf(org))).toBe(true)
-      download(org)
-      expect(readFileSync(org, 'utf8')).not.toContain('Typed a second before the crash')
-    })
-  })
+  // #1363 and #1942: a file a sync service keeps online only by a placeholder in its place is in open-placeholders.test.ts.
 
   it('a kept open that falls through to a rebuild reads a file whose bytes are online only, and names it unread no more (#1399)', () => {
     withDirs((dir, org) => {

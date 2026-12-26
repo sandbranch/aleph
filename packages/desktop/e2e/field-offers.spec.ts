@@ -104,7 +104,7 @@ type Recorder = Window & { __offerStop?: () => Frame[] }
 /**
  * Starts a record of every frame and every change to the page: how many
  * field chips show, and how many marks. A chip shows once its box has
- * height and the body holding it is opaque; the tray's own "+ Add field" is
+ * height and the body holding it is opaque; the tray's own "+ Add property" is
  * no field's chip. A change is read as it lands, before the frame paints it.
  */
 async function recordFrames(page: Page) {
@@ -117,7 +117,7 @@ async function recordFrames(page: Page) {
       return el.getBoundingClientRect().height > 0 && (body === null || Number(getComputedStyle(body).opacity) > 0)
     }
     const read = () => {
-      const chips = [...document.querySelectorAll('.property-tray .dashed-add-button')].filter((c) => !c.textContent.includes('Add field') && shown(c))
+      const chips = [...document.querySelectorAll('.property-tray .dashed-add-button')].filter((c) => !c.textContent.includes('Add property') && shown(c))
       const marks = [...document.querySelectorAll('.property-tray .field-offer-mark')].filter(shown)
       frames.push({ chips: chips.length, marks: marks.length })
     }

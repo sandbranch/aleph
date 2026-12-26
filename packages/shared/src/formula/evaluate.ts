@@ -38,6 +38,7 @@
 // the row's typed text when the world has it (`FormulaWorld.typedText`).
 
 import type {
+  ComparisonOp,
   FormulaAncestorNode,
   FormulaBinaryOp,
   FormulaLinkNode,
@@ -53,14 +54,14 @@ import type {
   FormulaWorld,
   ParsedFormula,
 } from '../types/formula.js'
-import type { Arg, FormulaCall, Scalar } from './call.js'
+import type { Arg, FormulaCall, List, Scalar } from './call.js'
 import { toNumber } from './coerce.js'
 import { arity, FORMULA_FUNCTIONS } from './functions.js'
 import { approxAdd, approxSub } from './numbers.js'
 import { LIST_WORDS, parseFormula } from './parse.js'
 import { isBuiltInField, sourceKey, valuesKey } from './sources.js'
-import { asFormulaList, columnList, fromFormulaList, lengthOf, listOf, listSummary, PerItem, perItem, pick, scalar } from './spread.js'
-import { bool, compareValues, dayNumber, EMPTY, ERRORS, fromDayNumber, holds, num, text, toText, type ErrorValue } from './values.js'
+import { asFormulaList, columnList, fromFormulaList, lengthOf, listOf, listSummary, maskList, PerItem, perItem, pick, scalar } from './spread.js'
+import { bool, compareValues, dayNumber, EMPTY, ERRORS, fromDayNumber, holds, num, text, toText, turnedRound, type ErrorValue } from './values.js'
 
 type FieldNode = Extract<FormulaNode, { kind: 'field' }>
 /** A property read: the property's id, a built-in column's among them (D16), and whether it reads one node's own (`[@`). */
@@ -106,7 +107,6 @@ class Evaluation {
   readonly values = new Set<string>()
   readonly rows = new Set<string>()
   above = false
-  readonly fields = new Set<string>()
   readonly fieldsAcross = new Set<string>()
   clock = false
   /** The names in scope where the evaluation stands, the innermost first. */
@@ -485,7 +485,6 @@ class Evaluation {
   }
 
   private ownField(owner: string, field: string): Scalar {
-    this.fields.add(`${owner} ${field}`)
     return scalar(this.world.field(owner, field), false)
   }
 
@@ -499,7 +498,6 @@ class Evaluation {
   private ownValues(owner: string, field: string): Arg {
     const column = isBuiltInField(field) ? null : (this.world.across?.(valuesKey(owner, field), null) ?? null)
     if (column === null || column.length < 2) return this.ownField(owner, field)
-    this.fields.add(`${owner} ${field}`)
     return columnList(column, null)
   }
 
@@ -540,14 +538,14 @@ class Evaluation {
     const a = this.spread(node.left)
     if (a.kind === 'scalar' && a.v.kind === 'error') return scalar(a.v)
     const b = this.spread(node.right)
-    return perItem([a, b], (x, y) => scalar(this.binaryOf(node.op, x, y)))
+    return compared(node.op, a, b) ?? perItem([a, b], (x, y) => scalar(this.binaryOf(node.op, x, y)))
   }
 
   private binaryOf(op: FormulaBinaryOp, a: Scalar, b: Scalar): FormulaValue {
     if (a.v.kind === 'error') return a.v
     if (b.v.kind === 'error') return b.v
     if (op === '&') return text(toText(a.v, this.options.decimalMark) + toText(b.v, this.options.decimalMark))
-    if (op === '=' || op === '<>' || op === '<' || op === '>' || op === '<=' || op === '>=') {
+    if (isComparison(op)) {
       const c = compareValues(a.v, b.v)
       return typeof c === 'number' ? bool(holds(op, c)) : c
     }
@@ -587,6 +585,31 @@ class Evaluation {
     }
     return ERRORS.wrongType
   }
+}
+
+/** Whether an operator compares its two sides. */
+function isComparison(op: FormulaBinaryOp): op is ComparisonOp {
+  return op === '=' || op === '<>' || op === '<' || op === '>' || op === '<=' || op === '>='
+}
+
+/**
+ * A comparison of a list with one value that is no error, read at once from
+ * the list's column (backlog #1713): its truths with no item made, the
+ * operator turned round when the value stands on the left. Null when it is
+ * no such comparison, or the column needs an item read on its own.
+ */
+function compared(op: FormulaBinaryOp, a: Arg, b: Arg): Arg | null {
+  if (!isComparison(op)) return null
+  if (a.kind === 'list' && b.kind === 'scalar') return maskOf(a, op, b.v)
+  if (a.kind === 'scalar' && b.kind === 'list') return maskOf(b, turnedRound(op), a.v)
+  return null
+}
+
+/** `list op value` as a mask list, when the list's column can answer it. */
+function maskOf(list: List, op: ComparisonOp, value: FormulaValue): Arg | null {
+  if (value.kind === 'error') return null
+  const mask = list.column?.compare?.(op, value) ?? null
+  return mask === null ? null : maskList(mask)
 }
 
 /** What a property's brackets read: the property they link, and whether one node's own. */
@@ -645,7 +668,6 @@ export function evaluateFormula(parsed: ParsedFormula, world: FormulaWorld, opti
       values: ev.values,
       rows: ev.rows,
       above: ev.above,
-      fields: ev.fields,
       fieldsAcross: ev.fieldsAcross,
       clock: ev.clock,
     },

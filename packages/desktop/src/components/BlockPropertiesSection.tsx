@@ -171,7 +171,7 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
     ctx.requestFocus(fieldFocusKey(p.blockId, placementId, p.propertyId))
   }, [addProperty, open, ctx, placementId])
 
-  // + Add field (docs/plans/ad-hoc-keys.md): any field on this node, its
+  // + Add property (docs/plans/ad-hoc-keys.md): any field on this node, its
   // picker under the button. A field given here and left empty goes when the
   // section unmounts (the user's answer of 2026-12-20).
   const [addFieldButton, setAddFieldButton] = useState<HTMLElement | null>(null)
@@ -183,7 +183,7 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
     <div className="outline-item block-properties-item">
       <DisclosureToggle expanded={!collapsed} onToggle={toggle} label="Properties" />
       <CollapsibleBody open={!collapsed} className="outline-item-children outline-item-children--fade" waiting={fieldOffers.waiting}>
-          {/* The tray: the fields a tag gives that wait empty, as chips, then + Add field. */}
+          {/* The tray: the fields a tag gives that wait empty, as chips, then + Add property. */}
           <div className="property-tray dashed-add-row">
               {trayFields.map((f) => (
                 <DashedAddButton
@@ -199,9 +199,9 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
               ))}
               <DashedAddButton
                 onClick={(e) => { setAddFieldButton(addFieldButton === null ? e.currentTarget : null) }}
-                title="Add a field to this node"
+                title="Add a property to this node"
               >
-                + Add field
+                + Add property
               </DashedAddButton>
           </div>
           {addFieldButton && (
@@ -283,8 +283,8 @@ export function BlockPropertiesSection({ blockId, placementId, onHoist, ancestor
                           onNextCell: () => { toValue(p) },
                         }}
                         menuExtras={unbindingTags.map(tag => ({
-                          label: `Add to ${displayTagName(tag)} fields`,
-                          content: <>Add to <TagName tag={tag} /> fields</>,
+                          label: `Add to ${displayTagName(tag)} properties`,
+                          content: <>Add to <TagName tag={tag} /> properties</>,
                           onSelect: () => { void recordAddToTagFields(tag, { propertyId: defBlock.block.id }) },
                         }))}
                         // After the name, so the bullets and names keep their

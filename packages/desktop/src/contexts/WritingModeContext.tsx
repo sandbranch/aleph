@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react'
 
 // Writing mode (docs/plans/writing-mode.md): whether this window shows its
 // node alone. It is a view state the person sets for as long as the window is
@@ -45,6 +45,21 @@ export function useWritingModeState(): WritingMode {
 /** Whether the window is in the mode; out of it where no provider stands (a test, quick capture). */
 export function useWritingMode(): WritingMode {
   return useContext(WritingModeContext)
+}
+
+/**
+ * Ends the mode, if the window is in it: for what has to show and the mode
+ * hides, such as the side pane (backlog #1979) and a field just added
+ * (backlog #2071). The answer stays the same function, and reads the mode as
+ * it is when called, so it can follow an await.
+ */
+export function useEndWritingMode(): () => void {
+  const mode = useWritingMode()
+  const latest = useRef(mode)
+  latest.current = mode
+  return useCallback(() => {
+    if (latest.current.on) latest.current.set(false)
+  }, [])
 }
 
 /**

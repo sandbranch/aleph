@@ -22,8 +22,8 @@ const TWO_FIELDS =
 const org = (ws: Workspace) => workspaceText(ws.dir)
 
 const keys = (page: Page) => page.locator('.property-table-key .clone-pill')
-// The tray's chips: since 2026-12-20 the tray ends with + Add field, which is no field waiting (backlog #3, step 1).
-const tray = (page: Page) => page.locator('.property-tray .dashed-add-button').filter({ hasNotText: /^\+ Add field$/ })
+// The tray's chips: since 2026-12-20 the tray ends with + Add property, which is no field waiting (backlog #3, step 1).
+const tray = (page: Page) => page.locator('.property-tray .dashed-add-button').filter({ hasNotText: /^\+ Add property$/ })
 
 /** The tagged block, opened so its Properties show. A relaunch keeps it open. */
 async function openTask(page: Page) {

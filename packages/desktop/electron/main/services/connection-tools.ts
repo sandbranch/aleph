@@ -41,7 +41,7 @@ import { searchAll } from './global-search.js'
 import { tagCarrierCounts } from './kept-counts.js'
 import { getBlockReferences } from './references.js'
 import { bareKeys } from './adhoc-properties.js'
-import { makingDrawnCopies, rowsWithDrawn } from './connection-drawn.js'
+import { makingDrawnCopies, rowsWithDrawn, type Called } from './connection-drawn.js'
 import { fieldWriteStep } from './connection-field-step.js'
 import { buildAncestorPaths, pathParentId } from './ancestor-paths.js'
 import { stripOrgLinks } from './org-links.js'
@@ -650,7 +650,7 @@ function nodesAsOps(ctx: Ctx, given: unknown[], where: { parent: string; at: 'fi
   return ids
 }
 
-type Handler = (ctx: Ctx, app: string, x: Args) => ToolAnswer | Promise<ToolAnswer>
+type Handler = (ctx: Ctx, app: string, x: Args) => Called<ToolAnswer>
 
 const pageOfDay = (ctx: Ctx, date: string, depth = 2): ToolAnswer => ({ text: json({ date, text: dayText(date), rows: rowsUnder(ctx, { date }, depth) }) })
 
@@ -884,7 +884,7 @@ const tickTool =
     return write(ctx, app, `${name === 'tick' ? 'ticked' : 'unticked'} ${labelOf(ctx, id)}`, { redo: [{ op: 'task', id, state: next }], undo: [{ op: 'task', id, state }] })
   }
 
-async function addSearchNode(ctx: Ctx, app: string, x: Args): Promise<ToolAnswer> {
+function addSearchNode(ctx: Ctx, app: string, x: Args): () => Promise<ToolAnswer> {
   // The search is read first: a refused one writes nothing, the day included.
   const filter = queryFromApp(ctx, x['query'])
   const parentRef = str(x, 'parent')
@@ -897,16 +897,16 @@ async function addSearchNode(ctx: Ctx, app: string, x: Args): Promise<ToolAnswer
   const made: WorkspaceOp[] = [{ op: 'add', parent, text: title, id, at, query }]
   const label = `search node “${title === '' ? 'Untitled search' : title}” under ${labelOf(ctx, parent)}`
   const step = write(ctx, app, label, { redo: [{ op: 'bring-back', id }], undo: [{ op: 'take-away', id }], first: made }).step
-  return { text: json({ parent: parentOf(ctx, parent), ...(await searchPage(ctx, id, 0, 20)) }), step }
+  return async () => ({ text: json({ parent: parentOf(ctx, parent), ...(await searchPage(ctx, id, 0, 20)) }), step })
 }
 
-async function editSearchNode(ctx: Ctx, app: string, x: Args): Promise<ToolAnswer> {
+function editSearchNode(ctx: Ctx, app: string, x: Args): () => Promise<ToolAnswer> {
   const id = idRef(ctx, str(x, 'id'))
   if (!isSearchNode(ctx, id)) throw noSearchNode(id)
   const filter = queryFromApp(ctx, x['query'])
   const before = getSearchQuery(ctx, id) ?? { filter: null }
   const step = write(ctx, app, `the search of ${labelOf(ctx, id)}`, { redo: [{ op: 'query', id, query: { filter } }], undo: [{ op: 'query', id, query: before }] }).step
-  return { text: json(await searchPage(ctx, id, 0, 20)), step }
+  return async () => ({ text: json(await searchPage(ctx, id, 0, 20)), step })
 }
 
 /** One handler for each tool a connection can call. */

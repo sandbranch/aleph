@@ -7,10 +7,15 @@ import { withBareKeys, type PropertyDefinition } from '@aleph/shared'
 import { useDataVersion } from '../contexts/DataVersion.js'
 import { localDataService } from '../services/local-data-service.js'
 
-/** `definitions` and the bare keys no definition names, read again as the workspace changes. */
-export function useSearchFields(definitions: readonly PropertyDefinition[]): PropertyDefinition[] {
+/**
+ * `definitions` and the bare keys no definition names, read again as the
+ * workspace changes. Until both reads answer (`loaded` is the definitions'),
+ * the fields read ahead of the panel, so its first frame names its clauses'
+ * properties.
+ */
+export function useSearchFields(definitions: readonly PropertyDefinition[], loaded: boolean, readAhead?: PropertyDefinition[]): PropertyDefinition[] {
   const { version } = useDataVersion()
-  const [keys, setKeys] = useState<readonly string[]>([])
+  const [keys, setKeys] = useState<readonly string[] | null>(null)
   useEffect(() => {
     let cancelled = false
     void localDataService.getBareKeys().then((next) => {
@@ -20,5 +25,6 @@ export function useSearchFields(definitions: readonly PropertyDefinition[]): Pro
       cancelled = true
     }
   }, [version, definitions])
-  return useMemo(() => withBareKeys(definitions, keys), [definitions, keys])
+  const fields = useMemo(() => withBareKeys(definitions, keys ?? []), [definitions, keys])
+  return readAhead !== undefined && (!loaded || keys === null) ? readAhead : fields
 }

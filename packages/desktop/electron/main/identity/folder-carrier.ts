@@ -61,7 +61,6 @@
 import { rmSync, type Dirent } from 'node:fs'
 import { join } from 'node:path'
 import {
-  CLOUD_ONLY_CODE,
   now,
   ONLINE_ONLY_CODE,
   type DeviceHolder,
@@ -69,6 +68,7 @@ import {
   type DeviceRemoval,
   type DeviceRequest,
   type PublicKeyHex,
+  placeholderOfEntry,
   type Statement,
 } from '@aleph/shared'
 import { isListWord, requestWordOf } from '@aleph/identity'
@@ -94,8 +94,8 @@ const IDENTITY = 'identity'
 const REQUESTS = 'requests'
 const APPROVALS = 'approvals'
 const KEY = /^[0-9a-f]{64}$/
-/** A document's file, or iCloud's placeholder of one kept online only (`.<name>.icloud`). */
-const DOCUMENT_NAME = /^\.?([0-9a-f]{64})\.json(?:\.icloud)?$/
+/** A document's file name, matched against the name a sync service's placeholder stands for (`placeholderOfEntry`, #1942). */
+const DOCUMENT_NAME = /^([0-9a-f]{64})\.json$/u
 
 /** Whether a value is a key as the folder's names write one. The type comes first: a regular expression's test prints a list as text. */
 const isKey = (value: unknown): value is PublicKeyHex => typeof value === 'string' && KEY.test(value)
@@ -261,7 +261,7 @@ function examine<T>(path: string, check: Check<T>, budget: Budget | null): Exami
     remember(path, { stamp: at.stamp, document: null, away: null, askedAt: 0 })
     return { is: 'none' }
   }
-  if (at.kind === 'placeholder') return away(path, at.stamp, CLOUD_ONLY_CODE, known, budget)
+  if (at.kind === 'placeholder') return away(path, at.stamp, at.code, known, budget)
   if (known?.stamp === at.stamp) return known.away === null ? answer(known.document) : away(path, at.stamp, known.away, known, budget)
   if (at.noBlocks) {
     if (!allowed(budget, 'asks')) return { is: 'later' }
@@ -315,7 +315,7 @@ function documentsIn<T>(dir: string, check: (key: PublicKeyHex) => Check<T>, bud
   const found: T[] = []
   const seen = new Set<PublicKeyHex>()
   listIn(dir, resume, budget, (entry) => {
-    const key = DOCUMENT_NAME.exec(entry.name)?.[1]
+    const key = DOCUMENT_NAME.exec(placeholderOfEntry(entry.name)?.name ?? entry.name)?.[1]
     if (key === undefined || seen.has(key)) return true
     const examined = examine(join(dir, `${key}.json`), check(key), budget)
     // Left for later, the entry is met first by the next pass. A path away is no document in this one.

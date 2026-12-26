@@ -75,6 +75,9 @@ describe('the trash keys', () => {
     // A label that says "after" or ends in "reference" is a label.
     expect(parseTrashPlace(`[[id:${HOME}][notes after reference]]`)).toEqual({ parentId: HOME, afterId: null, reference: false })
     expect(parseTrashPlace('nothing here')).toBeNull()
+    // A link that names nothing is passed over, and one that never closes names nothing (#2029).
+    expect(parseTrashPlace(`[[id:] [[id:${HOME}] after [[id:${A}`)).toEqual({ parentId: HOME, afterId: null, reference: false })
+    expect(parseTrashPlace('[[id:[[id:')).toBeNull()
   })
 })
 

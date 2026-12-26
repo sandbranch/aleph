@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useMemo, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useInSidePane } from './SidePaneContext.js'
 
 /**
  * What can be done to the whole selection, registered by the shell that
@@ -77,6 +78,18 @@ export function useSelectionContext() {
   return useContext(SelectionContext)
 }
 
+/** The outlines outside the side pane that hold a selection now, each by its anchor. */
+const selecting = new Set<object>()
+
+/**
+ * Whether the window's page has rows selected, for a listener that stands
+ * outside every outline (writing mode's Escape). The page's elements can't
+ * say: a selected row scrolled far away has none.
+ */
+export function pageHasSelection(): boolean {
+  return selecting.size > 0
+}
+
 // Holds the set of row keys in the active selection. Scoped per Outliner
 // instance — selection clears naturally when the provider unmounts (e.g.
 // switching sections).
@@ -86,6 +99,16 @@ export function SelectionProvider({ children }: { children: ReactNode }) {
   const viaKeyboardRef = useRef(false)
   const actionsRef = useRef<SelectionActions | null>(null)
   const endRef = useRef<SelectionEnd>('dismissed')
+
+  const inSidePane = useInSidePane()
+  const holds = selectedIds.size > 0 && !inSidePane
+  useLayoutEffect(() => {
+    if (!holds) return
+    selecting.add(anchorRef)
+    return () => {
+      selecting.delete(anchorRef)
+    }
+  }, [holds])
 
   const setSelectedIds = useCallback((ids: Set<string>, end: SelectionEnd = 'dismissed', by?: 'keyboard' | 'mouse') => {
     endRef.current = end

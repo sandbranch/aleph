@@ -32,8 +32,8 @@ import type { RenderedTrash } from './org-sync/trash-render.js'
 /** The file, in the index's folder in app data: never in the workspace folder, which syncs. */
 const KEPT = 'trash-render.json'
 
-/** The kept file's shape: one of another shape is dropped. */
-const VERSION = 1
+/** The kept file's shape: one of another shape is dropped. 3 since it holds both the dates it read (#1944) and the places it names (#1983). */
+const VERSION = 3
 
 /** Where the session whose index lives in `indexDir` keeps the trash file's last render. */
 export function keptTrashPath(indexDir: string): string {
@@ -58,6 +58,9 @@ interface KeptTrash {
   held: string[]
   trashed: string[]
   reads: string[]
+  /** `RenderedTrash.dates` as pairs (#1944): each year, month and day the render read, and whether the file carried it. */
+  dates: Array<[string, boolean]>
+  places: RenderedTrash['places']
 }
 
 /** The stamp of `db` now, beside the trash file's `record`; null while it holds an edit the files lack, or no record of them. */
@@ -104,7 +107,16 @@ export function keepTrash(db: Database, path: string, trash: RenderedTrash | nul
     rmSync(path, { force: true })
     return
   }
-  const kept: KeptTrash = { v: VERSION, stamp, entries: trash.entries, held: [...trash.held], trashed: [...trash.trashed], reads: [...trash.reads] }
+  const kept: KeptTrash = {
+    v: VERSION,
+    stamp,
+    entries: trash.entries,
+    held: [...trash.held],
+    trashed: [...trash.trashed],
+    reads: [...trash.reads],
+    dates: [...trash.dates],
+    places: trash.places,
+  }
   mkdirSync(dirname(path), { recursive: true })
   const tmp = `${path}.tmp`
   try {
@@ -142,5 +154,13 @@ export function takeKeptTrash(db: Database, path: string, record: FileRecord | n
   if (kept.v !== VERSION || now === null || !sameStamp(kept.stamp, now)) return null
   const text = kept.entries.map((e) => e.text).join('')
   if (!recorded(now, text)) return null
-  return { text, held: new Set(kept.held), trashed: new Set(kept.trashed), reads: new Set(kept.reads), entries: kept.entries }
+  return {
+    text,
+    held: new Set(kept.held),
+    trashed: new Set(kept.trashed),
+    reads: new Set(kept.reads),
+    dates: new Map(kept.dates),
+    places: kept.places,
+    entries: kept.entries,
+  }
 }

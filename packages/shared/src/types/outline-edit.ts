@@ -6,9 +6,37 @@
 // edit found it, or when a write would break an invariant, and the window
 // puts its lists back.
 
-import type { BlockKind, BlockWithPlacement, RelabelReceipt, RemovedRow, TaskFieldSnapshot, TaskState, TaskStateChange } from './block.js'
+import type { BlockKind, BlockWithPlacement, RemovedRow, TaskFieldSnapshot, TaskState, TaskStateChange } from './block.js'
 import type { RowFacts } from './row-facts.js'
 import type { SearchQuery } from './search.js'
+
+/**
+ * What a rename's relabel changed (docs/plans/clones-pills-links.md, item 7),
+ * so undo puts back exactly that: the labels that followed the name, and the
+ * other name the new main name took. Recomputing the relabel backwards would
+ * also take a label the user wrote as the new name, and leave the other name
+ * dropped.
+ */
+export interface RelabelReceipt {
+  /** The renamed block. */
+  blockId: string
+  /** Its text the labels followed to: the step this receipt belongs to. */
+  content: string
+  /** Other blocks whose text a mention's label changed in: before and after. */
+  texts: Array<{ id: string; before: string; after: string }>
+  /** Property values whose label changed: before and after. */
+  values: Array<{ id: string; before: string; after: string }>
+  /** Trails whose question's end (`:FROM:` or `:TO:`) changed its label: before and after. */
+  trails: Array<{ id: string; end: 'from' | 'to'; before: string; after: string }>
+  /** The renamed block's other names column, when the rename dropped one. */
+  names: { before: string | null; after: string | null } | null
+  /**
+   * The text the labels still read when the write took them from a typing
+   * that had not ended (backlog #1854). Its undo makes them wait again from
+   * this text, and follow the block's text once the edit ends.
+   */
+  typedFrom?: string
+}
 
 /** Where a placement stands: its parent (null for the roots) and its position there. */
 export interface OutlineSlot {

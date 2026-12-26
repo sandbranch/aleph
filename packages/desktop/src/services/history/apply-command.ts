@@ -177,11 +177,9 @@ const HANDLERS: Handlers = {
   },
   addTag: async (svc, cmd, dir) => {
     if (dir === 'undo') {
-      // The values its fields' defaults wrote (FD4) go first.
-      for (const id of cmd.receipt?.defaulted ?? [])
-        await svc.removePropertyValue(id).catch(() => {
-          /* why: each alone, so one gone already doesn't keep the rest. */
-        })
+      // The values its fields' defaults wrote (FD4) go first, with the nodes made for them.
+      const defaulted = cmd.receipt?.defaulted ?? []
+      if (defaulted.length > 0) await svc.takeValuesBack(defaulted)
       await svc.removeTag(cmd.blockId, cmd.tag)
       // What the tag made goes with it: the Template's rows for good, as
       // an undo takes a made row (take-away.ts), then the tag's block if
@@ -222,10 +220,8 @@ const HANDLERS: Handlers = {
       // And the rows the block kept out stay out: the tag came back, as it was.
       if ((added?.undeclined?.length ?? 0) > 0) await svc.restoreTemplateDeclines(cmd.blockId, present(present(added).undeclined))
       // Nor any default: the fields kept their values when it came off.
-      for (const id of added?.defaulted ?? [])
-        await svc.removePropertyValue(id).catch(() => {
-          /* why: each alone, so one gone already doesn't keep the rest. */
-        })
+      const defaulted = added?.defaulted ?? []
+      if (defaulted.length > 0) await svc.takeValuesBack(defaulted)
       // The box the tag took, back as it was: re-tagging gives an
       // unticked one (T9).
       if (cmd.boxes && cmd.boxes.length > 0) {
@@ -275,10 +271,7 @@ const HANDLERS: Handlers = {
   },
   fillFieldDefault: async (svc, cmd, dir) => {
     if (dir === 'undo') {
-      for (const id of cmd.written)
-        await svc.removePropertyValue(id).catch(() => {
-          /* why: each alone, so one gone already doesn't keep the rest. */
-        })
+      await svc.takeValuesBack(cmd.written)
     } else {
       cmd.written = await svc.fillFieldDefault(cmd.propertyId)
     }

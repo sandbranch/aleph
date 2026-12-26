@@ -26,8 +26,8 @@ ${drawer(DUNE)}`
 /** The groups, in order; an entry the row doesn't offer is left out. */
 const GROUPS: string[][] = [
   ['Edit label'],
-  // Icon… since 2026-12-16 (a node's icon), Add field… since 2026-12-20 (backlog #3).
-  ['Add tag', 'Add field…', 'Add note', 'Edit note', 'Add checkbox', 'Remove checkbox', 'Attach file…', 'Other names…', 'Icon…'],
+  // Icon… since 2026-12-16 (a node's icon), Add property… since 2026-12-20 (backlog #3).
+  ['Add tag', 'Add property…', 'Add note', 'Edit note', 'Add checkbox', 'Remove checkbox', 'Attach file…', 'Other names…', 'Icon…'],
   ['Turn into search node', 'Turn into plain block', 'Turn into code block', 'Turn into text', 'Language…'],
   ['Move to…', 'Bring back on…', 'Duplicate', 'Put under a new row', 'Unwrap'],
   ['View…', 'Open in new tab', 'Open to the side', 'Open in main view', 'Pin to sidebar', 'Unpin from sidebar', 'Show in graph', 'Connect…', 'History', 'Copy link'],

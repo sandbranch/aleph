@@ -35,3 +35,10 @@ export const ANCHOR_LABELS: Readonly<Record<string, string>> = {
   [FAVORITES_BLOCK_ID]: 'Favorites',
 }
 
+
+/**
+ * A position that asks the main process to put a placement after every row of
+ * its new parent (`positionAfterLast`), for a caller that doesn't hold the
+ * list: a row dropped on a tab. No order key is empty.
+ */
+export const LAST_POSITION = ''

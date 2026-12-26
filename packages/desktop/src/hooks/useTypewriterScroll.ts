@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef } from 'react'
 import { beforeWritingModeChange, useWritingMode } from '../contexts/WritingModeContext.js'
 import { caretRect } from '../lib/caret-lines.js'
 import { tokenMs } from '../lib/css-tokens.js'
-import { scrollOutlineTo } from '../lib/outline-scroll.js'
+import { scrollOutlineTo, settleOutline } from '../lib/outline-scroll.js'
 
 // Writing mode's typewriter scrolling (docs/plans/writing-mode.md, part 2).
 // The line with the caret sits at 45% of the window's height, and the page
@@ -18,9 +18,10 @@ import { scrollOutlineTo } from '../lib/outline-scroll.js'
 // frame), so it reads the caret after a row's landing and the drawn caret's
 // own measure, both asked for earlier in that frame; and the page's column
 // changing size (a row made or gone) measures again after that frame's
-// layout, before it paints. It reads the caret's box and nothing else, and
+// layout, before it paints. It reads the caret's box, and
 // moves the scroll through `scrollOutlineTo`, so a row window on the page
-// keeps the move in its own corrections.
+// keeps the move in its own corrections. The window's corrections come first
+// (`settleOutline`): two answers to one shift moved the line twice.
 
 /** How far down the window the caret's line sits, as a share of its height. */
 export const TYPEWRITER_LINE = 0.45
@@ -138,6 +139,7 @@ function settle(scroller: HTMLElement, find: () => number | null, y: number): ()
     for (const type of TAKEOVERS) document.removeEventListener(type, stop, true)
   }
   const step = () => {
+    settleOutline(scroller)
     keep()
     if (performance.now() < until) raf = requestAnimationFrame(step)
     else stop()
@@ -176,6 +178,7 @@ function holdTheLine(): () => void {
     if (!follow) return
     const scroller = pageScroller()
     if (scroller === null) return
+    settleOutline(scroller)
     const line = caretLineIn(scroller)
     if (line !== null) {
       const top = scrollToPlace(scroller.scrollTop, line, typewriterY(window.innerHeight))

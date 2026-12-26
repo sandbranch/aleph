@@ -16,9 +16,8 @@ import { useSelectionContext } from '../../contexts/SelectionContext.js'
 import { useCollapseContext } from '../../contexts/CollapseContext.js'
 import { useOutlinerContext } from '../../contexts/OutlinerContext.js'
 import { useDataVersion } from '../../contexts/DataVersion.js'
-import { localDataService, rawLocalDataService } from '../../services/local-data-service.js'
+import { localDataService } from '../../services/local-data-service.js'
 import { chromeInset } from '../../lib/chrome.js'
-import { fieldAddressOf } from '../../lib/property-keys.js'
 import { edgeScrollDelta, outlineScroller } from '../../lib/edge-scroll.js'
 import { focusedRowKey, focusRowAtEnd, landingEditor, pageRows, rangeKeys, ringsFixed, ringsFrame, topMostSelected, widenedSelection } from '../../lib/selection-rows.js'
 import { ROW_FOCUSABLE, RowsModel, listsCalendar, type KnownRow, type VisibleRow } from '../../lib/visible-rows.js'
@@ -499,16 +498,10 @@ export function useSelectionActions(
         // the whole multi-row delete reverses in a single Cmd+Z.
         await outlinerCtxRef.current.runWithBlurSuppressed(async () => {
           await historyStore.batch('selection-delete', async () => {
-            // Capture pre-state for value rows before we delete them — the
-            // recorded service can't read it on its own.
-            for (const valueId of valueIds) {
-              const meta = readValuePreState(model, valueId)
-              if (meta) {
-                await recordRemovePropertyValue(valueId, fieldAddressOf(meta.propertyId), meta.value, meta.refBlockId)
-              } else {
-                await rawLocalDataService.removePropertyValue(valueId)
-              }
-            }
+            // The main process answers each removal with the value as it held
+            // it, for the undo: a row the window leaves out has no element to
+            // read it from (backlog #2000).
+            for (const valueId of valueIds) await recordRemovePropertyValue(valueId)
             // Each parent's rows read once: Select All on a long page makes
             // a selection of hundreds under one parent.
             const positions = new Map<string, Map<string, string>>()
@@ -1222,18 +1215,6 @@ export function useSelectionActions(
   }, [containerRef, model, actionsRef, setSelectedIds, anchorRef])
 
   return confirmDialog
-}
-
-// Read pre-state for a value row from the model. The selection delete path
-// needs to know each value's propertyId / value text / refBlockId so the
-// inverse can re-add it; we don't have a getValueById API.
-function readValuePreState(
-  model: RowsModel,
-  valueId: string,
-): { propertyId: string; value: string; refBlockId: string | null } | null {
-  const row = model.valueRow(valueId)
-  if (row === null || row.propertyId === null) return null
-  return { propertyId: row.propertyId, value: contentToPlainText(row.content), refBlockId: row.blockId }
 }
 
 // Keyboard shortcuts for the outliner. All operate on currently-rendered

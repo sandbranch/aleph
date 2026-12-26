@@ -198,7 +198,10 @@ export function useSearchResults(
     items,
   )
 
-  return { items, loading: answered !== undefined ? false : loading }
+  // Whether this list is still to be answered: true from the render that asks
+  // for it, where `loading` follows in the effect.
+  const pending = query !== null && list.key !== listKey && answered === undefined
+  return { items, loading: answered !== undefined ? false : loading, pending }
 }
 
 /**

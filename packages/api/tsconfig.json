@@ -4,8 +4,7 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "bundler",
-    "outDir": "./dist",
-    "rootDir": "./src",
+    "noEmit": true,
     "declaration": false,
     "declarationMap": false
   },

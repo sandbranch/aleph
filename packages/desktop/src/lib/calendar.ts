@@ -14,6 +14,15 @@ export function calendarLevelAt(depth: number): CalendarLevel | null {
   return depth === 1 ? 'year' : depth === 2 ? 'month' : depth === 3 ? 'day' : null
 }
 
+/**
+ * How deep the page `hoistedBlockId` sits under its view's root: 0 the root's
+ * own page, and in the Calendar 1 a year, 2 a month, 3 a day, and more inside
+ * a day. `hoistStack` holds the nodes above the page, the root among them or not.
+ */
+export function pageDepth(hoistedBlockId: string, hoistStack: readonly string[], rootId: string): number {
+  return hoistedBlockId === rootId ? 0 : hoistStack.filter((id) => id !== rootId).length + 1
+}
+
 /** A row's calendar level, from where it sits. `ancestors` run root → parent. */
 function calendarLevelOf(ancestors: readonly AncestorEntry[]): CalendarLevel | null {
   const days = ancestors.findIndex((a) => a.blockId === DAYS_BLOCK_ID)

@@ -8,16 +8,20 @@
 // scroll by hand move nothing until the next key; the first and last rows
 // reach the line; going out keeps the line where it stands on screen. Part 3,
 // dimming: every row but the caret's, and the title, take 35% of their ink in
-// both themes and stay readable; the dimming passes from row to row over `quick`;
+// both themes and stay readable; the dimming passes from row to row over `slow`;
 // a scroll by hand, selected rows, a drag and a caret in no row lift it, and a
 // key (or a click into a row) brings it back; a menu open for the row keeps it;
 // Increase Contrast (Playwright's `contrast: 'more'` emulation, which sets
-// `prefers-contrast`) and reduced motion change it.
+// `prefers-contrast`) and reduced motion change it. What the mode hides
+// (backlog #1979): a tag's required field leaves the caret in the row, a typed
+// `::` stays text, Escape lets selected rows go before it leaves, and opening
+// something in the side pane ends the mode.
 
 import { expect, test } from '@playwright/test'
 import type { Page } from 'playwright'
-import { gotoSection, launchWith, ONE_PROPERTY_ONE_TAG, type Workspace } from './workspace.js'
-import { editorWithText } from './rows.js'
+import { gotoSection, launchWith, ONE_PROPERTY_ONE_TAG, type Workspace, workspaceText } from './workspace.js'
+import { lineNow, offNow, PAGE, startLineFrames, stopLineFrames, worst } from './line-frames.js'
+import { clickAtEnd, editorWithText } from './rows.js'
 import { colourDistance, mainColour, pixelsIn, type Rgb } from './ink.js'
 import { drawer } from '../test-support/org-headings.js'
 
@@ -184,19 +188,19 @@ test('the View menu item toggles it and its tick follows, and a relaunch opens o
     const item = () =>
       ws.app.evaluate(({ Menu }) => {
         const it = Menu.getApplicationMenu()?.getMenuItemById('writing-mode')
-        return it === null || it === undefined ? null : { label: it.label, checked: it.checked }
+        return it === null || it === undefined ? null : { label: it.label, checked: it.checked, enabled: it.enabled }
       })
-    expect(await item()).toEqual({ label: 'Writing Mode', checked: false })
+    await expect.poll(item).toEqual({ label: 'Writing Mode', checked: false, enabled: true })
     await ws.app.evaluate(({ Menu }) => {
       Menu.getApplicationMenu()?.getMenuItemById('writing-mode')?.click()
     })
     await expect(page.locator(MODE)).toHaveCount(1)
-    await expect.poll(item).toEqual({ label: 'Writing Mode', checked: true })
+    await expect.poll(item).toEqual({ label: 'Writing Mode', checked: true, enabled: true })
     await ws.app.evaluate(({ Menu }) => {
       Menu.getApplicationMenu()?.getMenuItemById('writing-mode')?.click()
     })
     await expect(page.locator(MODE)).toHaveCount(0)
-    await expect.poll(item).toEqual({ label: 'Writing Mode', checked: false })
+    await expect.poll(item).toEqual({ label: 'Writing Mode', checked: false, enabled: true })
 
     await runAction(page, 'Start writing mode')
     await expect(page.locator(MODE)).toHaveCount(1)
@@ -250,122 +254,15 @@ function longPage(n: number): string {
   return out
 }
 
-const PAGE = '.app-main:not(.app-main--side)'
 const PARAGRAPH =
   'The tide came in over the flats while the boats swung on their chains, and the harbour master walked the quay counting hulls against the list he kept in his coat, '.repeat(
     3,
   )
 
-/** One painted frame: where the caret's line stood, and where it ought to. */
-interface LineFrame {
-  /** The caret line's middle, in client pixels; null with no caret in the page. */
-  mid: number | null
-  /** 45% of the window's height. */
-  at: number
-  scroll: number
-}
-
-declare global {
-  interface Window {
-    /** The frames `startLineFrames` has read so far. */
-    lineFrames?: LineFrame[]
-    stopLineFrames?: () => void
-  }
-}
-
-/**
- * Starts reading every painted frame: a 1 px probe changes width on every
- * animation frame, and a ResizeObserver made last reads the caret's line once
- * the frame's layout is done, just before it paints. The line is read as the
- * app reads it: the character after the caret, else the one before, else the
- * empty row's own box.
- */
-async function startLineFrames(page: Page): Promise<void> {
-  await page.evaluate((selector) => {
-    const frames: LineFrame[] = []
-    const side = (node: Node, offset: number, after: boolean): DOMRect | null => {
-      const r = document.createRange()
-      if (node.nodeType === Node.TEXT_NODE) {
-        const length = (node as Text).length
-        if (after ? offset >= length : offset <= 0) return null
-        r.setStart(node, after ? offset : offset - 1)
-        r.setEnd(node, after ? offset + 1 : offset)
-      } else {
-        const child = node.childNodes[after ? offset : offset - 1]
-        if (child === undefined) return null
-        r.selectNode(child)
-      }
-      const rects = [...r.getClientRects()].filter((b) => b.height > 0)
-      return (after ? rects[0] : rects[rects.length - 1]) ?? null
-    }
-    const read = (): LineFrame => {
-      const main = document.querySelector<HTMLElement>(selector)
-      const el = document.activeElement
-      const sel = window.getSelection()
-      const at = window.innerHeight * 0.45
-      const scroll = main?.scrollTop ?? 0
-      if (!(el instanceof HTMLElement) || !el.isContentEditable || main === null || !main.contains(el) || !sel?.focusNode || !el.contains(sel.focusNode))
-        return { mid: null, at, scroll }
-      const box = side(sel.focusNode, sel.focusOffset, true) ?? side(sel.focusNode, sel.focusOffset, false) ?? el.getBoundingClientRect()
-      return { mid: box.top + box.height / 2, at, scroll }
-    }
-    let going = true
-    const probe = document.createElement('div')
-    probe.style.cssText = 'position:fixed;left:-50px;top:0;width:1px;height:1px;pointer-events:none'
-    document.body.appendChild(probe)
-    const ro = new ResizeObserver(() => {
-      if (going) frames.push(read())
-    })
-    ro.observe(probe)
-    const flip = () => {
-      if (!going) return
-      probe.style.width = probe.style.width === '1px' ? '2px' : '1px'
-      requestAnimationFrame(flip)
-    }
-    requestAnimationFrame(flip)
-    window.lineFrames = frames
-    window.stopLineFrames = () => {
-      going = false
-      ro.disconnect()
-      probe.remove()
-    }
-  }, PAGE)
-}
-
-/** The frames read since `startLineFrames`, the reading stopped. */
-async function stopLineFrames(page: Page): Promise<LineFrame[]> {
-  return page.evaluate(() => {
-    window.stopLineFrames?.()
-    return window.lineFrames ?? []
-  })
-}
-
-/** How far the caret's line stood from its height in the frames that had one, at most, and how many frames had one. */
-function worst(frames: LineFrame[]): { off: number; frames: number } {
-  const lined = frames.filter((f) => f.mid !== null)
-  return { off: Math.max(0, ...lined.map((f) => Math.abs((f.mid ?? 0) - f.at))), frames: lined.length }
-}
-
-/** The caret's line now, one frame read. */
-async function lineNow(page: Page): Promise<LineFrame> {
-  await startLineFrames(page)
-  await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  const frames = await stopLineFrames(page)
-  return frames[frames.length - 1] ?? { mid: null, at: 0, scroll: 0 }
-}
-
-/** How far the caret's line stands from 45% of the window's height, once the page is still. */
-async function offNow(page: Page): Promise<number> {
-  const f = await lineNow(page)
-  return f.mid === null ? Infinity : Math.abs(f.mid - f.at)
-}
-
 /** A click at the end of `text`'s row, where the caret goes. */
 async function clickEnd(page: Page, text: string): Promise<void> {
   const row = page.locator(`${PAGE} .block-editor-input`, { hasText: new RegExp(`^${text}$`) }).first()
-  const box = await row.boundingBox()
-  if (box === null) throw new Error(`no row ${text}`)
-  await row.click({ position: { x: box.width - 2, y: box.height / 2 } })
+  await clickAtEnd(row)
   await expect(row).toBeFocused()
 }
 
@@ -402,6 +299,7 @@ async function reach(page: Page, text: string, from: 'top' | 'end'): Promise<voi
     async (el, [want, fromEnd]) => {
       const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
       const find = () => [...el.querySelectorAll('.block-editor-input')].find((e) => e.textContent === want)
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true })) // a hand takes over: a page just out of the mode holds its line
       el.scrollTo({ top: fromEnd ? el.scrollHeight : 0 })
       for (let i = 0; i < 600 && find() === undefined; i++) {
         await settle()
@@ -523,11 +421,56 @@ test('on a page of 1,200 rows, Enters in its middle and at its end keep the line
     await expect(page.locator(`${PAGE} .block-editor-input`, { hasText: /^Line 1$/ })).toBeVisible()
 
     await runAction(page, 'Leave writing mode')
+    await expect(page.locator(MODE)).toHaveCount(0) // the palette goes first, by up to 40 ms
     await reach(page, 'Row 1200', 'end')
     await writeFrom(page, 'Row 1200')
     const end = await twentyEnters(page)
     expect(end.frames).toBeGreaterThan(20)
     expect(end.off).toBeLessThanOrEqual(1)
+  } finally {
+    await ws.close()
+  }
+})
+
+/** From now on each of the window's list reads runs in its turn, and its answer comes `ms` after. */
+async function answerListsLate(ws: Workspace, ms: number): Promise<void> {
+  await ws.app.evaluate(({ ipcMain }, ms) => {
+    const handlers: unknown = Reflect.get(ipcMain, '_invokeHandlers')
+    for (const name of ['aleph:invoke', 'aleph:invoke_many']) {
+      const real: unknown = handlers instanceof Map ? handlers.get(name) : undefined
+      if (typeof real !== 'function') throw new Error(`no handler for ${name}`)
+      ipcMain.removeHandler(name)
+      ipcMain.handle(name, async (...call: unknown[]) => {
+        const out: unknown = await Reflect.apply(real, undefined, call)
+        if (JSON.stringify(call.slice(1)).includes('read_children_windows')) await new Promise((resolve) => setTimeout(resolve, ms))
+        return out
+      })
+    }
+  }, ms)
+}
+
+// A list read back, and the lists under rows it brought the window had not
+// shown, land together. An Enter made between the two reads was not in the
+// first: the landing took its row away, the caret fell to the page, and the
+// focus keeper put it in a row further down (backlog #1966).
+test('with the lists’ answers late, each line typed after an Enter in a long page’s middle stays in its own row', async () => {
+  test.setTimeout(90_000)
+  const ws = await launchWith(longPage(1_200))
+  const { page } = ws
+  try {
+    await openLongPage(ws)
+    await reach(page, 'Row 600', 'top')
+    await writeFrom(page, 'Row 600')
+    await answerListsLate(ws, 150)
+    for (let i = 1; i <= 12; i++) {
+      await page.keyboard.press('Enter')
+      await page.keyboard.type(`Line ${i}`, { delay: 15 })
+    }
+    await expect(page.locator(`${PAGE} .block-editor-input:focus`)).toHaveText('Line 12')
+    await page.waitForTimeout(500)
+    const texts = await page.locator(`${PAGE} .block-editor-input`).allTextContents()
+    const from = texts.indexOf('Line 1')
+    expect(texts.slice(from, from + 13)).toEqual([...Array.from({ length: 12 }, (_, i) => `Line ${i + 1}`), 'Row 601'])
   } finally {
     await ws.close()
   }
@@ -654,7 +597,7 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
-test('the dimming passes from one row to the next over quick, and a title with the caret is the one lit', async () => {
+test('the dimming passes from one row to the next over slow, and a title with the caret is the one lit', async () => {
   const ws = await launchWith(NODE_PAGE)
   const { page } = ws
   try {
@@ -664,7 +607,7 @@ test('the dimming passes from one row to the next over quick, and a title with t
     await expect.poll(() => inkOf(page, 'Mooring 7')).toBeCloseTo(0.35, 2)
     await page.keyboard.press('ArrowDown')
     await expect(editorWithText(page, 'Mooring 7')).toBeFocused()
-    expect(await transitionOf(page, 'Mooring 7')).toBe('0.12s')
+    expect(await transitionOf(page, 'Mooring 7')).toBe('0.28s')
     await expect.poll(() => inkOf(page, 'Mooring 7')).toBe(1)
     await expect.poll(() => inkOf(page, 'Mooring 6')).toBeCloseTo(0.35, 2)
     // Only the caret's row is lit.
@@ -681,7 +624,7 @@ test('the dimming passes from one row to the next over quick, and a title with t
   }
 })
 
-test('a scroll by hand lifts the dimming over base, a key brings it back, and a click into a row does not lift it', async () => {
+test('a scroll by hand lifts the dimming over slow, a key brings it back, and a click into a row does not lift it', async () => {
   const ws = await launchWith(NODE_PAGE)
   const { page } = ws
   try {
@@ -704,7 +647,7 @@ test('a scroll by hand lifts the dimming over base, a key brings it back, and a 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(0, 120)
     await expect.poll(() => inkOf(page, 'Mooring 6')).toBe(1)
-    expect(await transitionOf(page, 'Mooring 6')).toBe('0.18s')
+    expect(await transitionOf(page, 'Mooring 6')).toBe('0.28s')
     await page.keyboard.type('x')
     await expect.poll(() => inkOf(page, 'Mooring 6')).toBeCloseTo(0.35, 2)
     expect(await inkOf(page, 'Mooring 7x')).toBe(1)
@@ -840,6 +783,217 @@ test('under reduced motion the dimming changes all at once', async () => {
     )
     expect(frame[0]).toBeCloseTo(0.35, 2)
     expect(frame[1]).toBe(1)
+  } finally {
+    await ws.close()
+  }
+})
+
+// ── What the mode hides (backlog #1979) ──────────────────────────────────────
+
+const DEPTH = 'wm130000-0000-4000-f000-000000000001'
+const QUAY = 'wm130000-0000-4000-f000-000000000002'
+/** A page with rows, a link row, and a tag, #berth, that requires a depth. */
+const WITH_FIELDS = `* Root
+${drawer('00000000-0000-0000-0000-000000000001')}** Home
+${drawer('00000000-0000-0000-0000-000000000008')}*** Harbour log
+${drawer(NODE_ID)}**** North pontoon
+${drawer(rowId(1))}**** South pontoon
+${drawer(rowId(2))}**** See [[id:${QUAY}][The old quay]]
+${drawer(rowId(3))}*** The old quay
+${drawer(QUAY)}**** Bollards
+${drawer(rowId(4))}**** Ladders
+${drawer(rowId(5))}** Tags
+${drawer('00000000-0000-0000-0000-000000000004')}*** berth
+**** Fields
+:PROPERTIES:
+:KIND: fields
+:REQUIRED: depth
+:END:
+***** [[ref:${DEPTH}][depth]]
+** Properties
+${drawer('00000000-0000-0000-0000-000000000005')}*** depth
+:PROPERTIES:
+:ID: ${DEPTH}
+:TYPE: free
+:MULTI: false
+:END:
+`
+
+/** The text of the row or title with the caret; null when the caret is in neither. */
+async function caretText(page: Page): Promise<string | null> {
+  return page.evaluate(() => {
+    const el = document.activeElement
+    return el instanceof HTMLElement && el.isContentEditable ? el.innerText.replace(/[\u200B\u00A0]/g, ' ').trim() : null
+  })
+}
+
+/** `#berth` typed where the caret is, and picked. */
+async function typeBerth(page: Page): Promise<void> {
+  await page.keyboard.type(' #ber')
+  await expect(page.locator('.mention-autocomplete-item', { hasText: /^berth$/ })).toBeVisible()
+  await page.keyboard.press('Enter')
+}
+
+const HINT = `${PAGE} .property-field-required-hint`
+const SELECTED = `${PAGE} .outline-item-row.is-selected`
+
+test('a tag with a required field leaves the caret in the row, and the field says Required afterwards', async () => {
+  const ws = await launchWith(WITH_FIELDS)
+  const { page } = ws
+  try {
+    await openNode(page)
+    await writeFrom(page, 'North pontoon')
+    await typeBerth(page)
+    await expect.poll(() => workspaceText(ws.dir)).toMatch(/North pontoon\s+:berth:/)
+    await page.waitForTimeout(500)
+    await page.keyboard.type('at dawn')
+    expect(await caretText(page)).toMatch(/^North pontoon\s*at dawn$/)
+
+    // Out: the row shows the field, still empty, and the caret has not gone to it.
+    await runAction(page, 'Leave writing mode')
+    await expect(page.locator(HINT)).toHaveCount(1)
+    await page.waitForTimeout(500)
+    expect(await caretText(page)).toMatch(/^North pontoon\s*at dawn$/)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('a tag with a required field typed in the title leaves the caret there', async () => {
+  const ws = await launchWith(WITH_FIELDS)
+  const { page } = ws
+  try {
+    await openNode(page)
+    await runAction(page, 'Start writing mode')
+    await expect(page.locator(MODE)).toHaveCount(1)
+    await page.locator(`${PAGE} .hoist-title`).first().click()
+    await page.keyboard.press('ControlOrMeta+ArrowRight')
+    await typeBerth(page)
+    await expect.poll(() => workspaceText(ws.dir)).toMatch(/Harbour log\s+:berth:/)
+    await page.waitForTimeout(500)
+    await runAction(page, 'Leave writing mode')
+    await expect(page.locator(HINT)).toHaveCount(1)
+    await page.waitForTimeout(500)
+    expect(await page.evaluate(() => document.activeElement?.closest('.property-table') !== null)).toBe(false)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('name:: typed in a row stays the row’s text, in the mode and after it', async () => {
+  const ws = await launchWith(WITH_FIELDS)
+  const { page } = ws
+  try {
+    await openNode(page)
+    await writeFrom(page, 'North pontoon')
+    await page.keyboard.press('Enter')
+    await page.keyboard.type('When:: Friday', { delay: 40 })
+    expect(await caretText(page)).toBe('When:: Friday')
+    await expect.poll(() => workspaceText(ws.dir)).toMatch(/^\*{4} When:: Friday$/m)
+    await runAction(page, 'Leave writing mode')
+    await expect(editorWithText(page, 'When:: Friday')).toBeVisible()
+    await expect(page.locator(`${PAGE} .property-table-row`)).toHaveCount(0)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('with rows selected Escape lets them go, and the next leaves the mode', async () => {
+  const ws = await launchWith(WITH_FIELDS)
+  const { page } = ws
+  const twice = async (from: string) => {
+    await clickEnd(page, from)
+    await page.keyboard.press('Shift+ArrowDown')
+    await expect(page.locator(SELECTED).first()).toBeVisible()
+    // The outline settles a lost focus 60 ms on (`useFocusKeeper`): a selection let go sooner gives the caret back.
+    await page.waitForTimeout(150)
+    await page.keyboard.press('Escape')
+    await expect(page.locator(SELECTED)).toHaveCount(0)
+    await page.waitForTimeout(200)
+    await expect(page.locator(MODE)).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(page.locator(MODE)).toHaveCount(0)
+  }
+  try {
+    await openNode(page)
+    await writeFrom(page, 'North pontoon')
+    await twice('North pontoon')
+    // The same on a page reached by a link in the mode, whose outline came after it.
+    await runAction(page, 'Start writing mode')
+    await page.locator(`${PAGE} .inline-link`, { hasText: 'The old quay' }).click()
+    await expect(page.locator(`${PAGE} .hoist-title`)).toHaveText(['The old quay'])
+    await expect(page.locator(MODE)).toHaveCount(1)
+    await twice('Bollards')
+  } finally {
+    await ws.close()
+  }
+})
+
+test('Escape lets go of selected rows scrolled out of view, and the mode stays', async () => {
+  test.setTimeout(90_000)
+  const ws = await launchWith(longPage(1_200))
+  const { page } = ws
+  try {
+    await openLongPage(ws)
+    await writeFrom(page, 'Row 3')
+    await editorWithText(page, 'Row 5').click({ modifiers: ['ControlOrMeta'] })
+    await editorWithText(page, 'Row 6').click({ modifiers: ['ControlOrMeta'] })
+    // Row 3 had the caret, so it was taken with them, and its row stays mounted wherever the page goes.
+    await editorWithText(page, 'Row 3').click({ modifiers: ['ControlOrMeta'] })
+    await expect(page.locator(SELECTED)).toHaveCount(2)
+    await page.locator(PAGE).evaluate((el) => {
+      el.scrollTo({ top: el.scrollHeight })
+    })
+    await expect(page.locator(SELECTED)).toHaveCount(0)
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(300)
+    await expect(page.locator(MODE)).toHaveCount(1)
+    await page.keyboard.press('Escape')
+    await expect(page.locator(MODE)).toHaveCount(0)
+  } finally {
+    await ws.close()
+  }
+})
+
+test('opening a node or Connect… in the side pane ends the mode, so it shows', async () => {
+  const ws = await launchWith(WITH_FIELDS)
+  const { page } = ws
+  const pane = page.locator('.side-pane')
+  const shows = async () => {
+    await expect(page.locator(MODE)).toHaveCount(0)
+    await expect(pane).toHaveCSS('opacity', '1')
+    await expect(pane).not.toHaveAttribute('inert', /.*/)
+    // The column makes room for it, and its rows end left of it.
+    const paneLeft = (await pane.boundingBox())?.x ?? 0
+    const right = async () => {
+      const box = await editorWithText(page, 'North pontoon').boundingBox()
+      return box === null ? Infinity : box.x + box.width
+    }
+    await expect.poll(right).toBeLessThanOrEqual(paneLeft)
+  }
+  const fromMenu = async (name: string) => {
+    await editorWithText(page, 'North pontoon').click({ button: 'right' })
+    await page.locator('.block-context-menu .block-context-menu-item', { hasText: name }).click()
+  }
+  try {
+    await openNode(page)
+    // No pane yet: Shift+click on a link makes it.
+    await writeFrom(page, 'North pontoon')
+    await page.locator(`${PAGE} .inline-link`, { hasText: 'The old quay' }).click({ modifiers: ['Shift'] })
+    await expect(pane.locator('.hoist-title')).toHaveText(['The old quay'])
+    await shows()
+
+    // The pane is there, faded out: the row's menu brings its node up in it.
+    await writeFrom(page, 'North pontoon')
+    await expect(pane).toHaveCSS('opacity', '0')
+    await fromMenu('Open to the side')
+    await expect(pane.locator('.side-pane-tab.is-active .hoist-title')).toHaveText(['North pontoon'])
+    await shows()
+
+    await writeFrom(page, 'North pontoon')
+    await fromMenu('Connect…')
+    await expect(pane.locator('.side-pane-tab.is-active .helper-pane')).toBeVisible()
+    await shows()
   } finally {
     await ws.close()
   }

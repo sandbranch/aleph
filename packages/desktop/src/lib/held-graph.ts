@@ -119,6 +119,8 @@ export interface GraphShape {
   source: Int32Array
   target: Int32Array
   edgeKind: Uint8Array
+  /** Each edge's slot. */
+  edgeSlots: Int32Array
   /** Each node's neighbours, once each: `neighbours` from `firstNeighbour[i]` up to `firstNeighbour[i + 1]`. */
   firstNeighbour: Int32Array
   neighbours: Int32Array
@@ -149,15 +151,17 @@ export function shapeOf(held: HeldGraph): GraphShape {
   }
   const ends: number[] = []
   const kinds: number[] = []
+  const at: number[] = []
   for (let slot = 0; slot < held.edgeSlots; slot++) {
-    const at = slot * GRAPH_EDGE_WORDS
-    const k = Number(held.edges[at + 2])
+    const w = slot * GRAPH_EDGE_WORDS
+    const k = Number(held.edges[w + 2])
     if (k === 0) continue
-    const s = indexOf[Number(held.edges[at])] ?? -1
-    const t = indexOf[Number(held.edges[at + 1])] ?? -1
+    const s = indexOf[Number(held.edges[w])] ?? -1
+    const t = indexOf[Number(held.edges[w + 1])] ?? -1
     if (s < 0 || t < 0) continue
     ends.push(s, t)
     kinds.push(k)
+    at.push(slot)
   }
   const { source, target } = edgeColumns(ends)
   const { degree, firstNeighbour, neighbours } = adjacency(n, source, target)
@@ -173,9 +177,33 @@ export function shapeOf(held: HeldGraph): GraphShape {
     source,
     target,
     edgeKind: Uint8Array.from(kinds),
+    edgeSlots: Int32Array.from(at),
     firstNeighbour,
     neighbours,
     tags: [...held.tags],
+  }
+}
+
+/**
+ * The shape without the lines `hides` names by slot, for a walk that goes by
+ * the lines that show. Every node stays, at its index and of its size.
+ */
+export function withoutLines(shape: GraphShape, hides: (slot: number) => boolean): GraphShape {
+  const kept: number[] = []
+  shape.edgeSlots.forEach((slot, e) => {
+    if (!hides(slot)) kept.push(e)
+  })
+  const source = Int32Array.from(kept, (e) => Number(shape.source[e]))
+  const target = Int32Array.from(kept, (e) => Number(shape.target[e]))
+  const { firstNeighbour, neighbours } = adjacency(shape.slots.length, source, target)
+  return {
+    ...shape,
+    source,
+    target,
+    edgeKind: Uint8Array.from(kept, (e) => Number(shape.edgeKind[e])),
+    edgeSlots: Int32Array.from(kept, (e) => Number(shape.edgeSlots[e])),
+    firstNeighbour,
+    neighbours,
   }
 }
 

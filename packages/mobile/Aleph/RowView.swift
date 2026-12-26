@@ -71,8 +71,12 @@ struct RowView: View {
             VStack(alignment: .leading, spacing: 0) {
                 // Its path above it, lined up with its text, when it is a result of a search that shows paths (backlog #1778).
                 if let crumbs = resultPath {
-                    ResultPathLine(crumbs: crumbs)
-                        .padding(.leading, TypeScale.textStart(column: column))
+                    HStack(spacing: 0) {
+                        // Past the row's number, so the path lines up with its text.
+                        if let number = row.number { RowNumberView(number: number).hidden().frame(height: 0).padding(.trailing, 6) }
+                        ResultPathLine(crumbs: crumbs)
+                    }
+                    .padding(.leading, TypeScale.textStart(column: column))
                 } else if row.relation {
                     // A page's relation entry: its path in the page's own style, drawn as the row comes on screen (backlog #1801).
                     PagePath(id: row.node, place: row.place)
@@ -94,10 +98,14 @@ struct RowView: View {
     /// from its Template (`DrawnTemplate`), which is no node's until the Mac makes its copy.
     private var opensPage: Bool { !pending && !row.drawn }
 
-    /// The row's line: the bullet, a task's box, the text, the note and, while open, the fields.
+    /// The row's line: the bullet, its number, a task's box, the text, the note and, while open, the fields.
     private var rowLine: some View {
         HStack(alignment: .top, spacing: 0) {
             bullet
+            if let number = row.number {
+                RowNumberView(number: number, besideCode: node.kind == "code")
+                    .padding(.trailing, 6)
+            }
             if let task = node.task {
                 TaskBox(done: task == "done")
                     .frame(height: line)
@@ -232,7 +240,7 @@ struct RowView: View {
     /// What VoiceOver says for the row (`Spoken`): its text, then its kind, tags, task count, the values
     /// its search shows and its note.
     private var spoken: String {
-        Spoken.label(
+        (row.number.map { "\($0.text), " } ?? "") + Spoken.label(
             text: Spoken.text(of: shown, isTag: graph.derived.tagOf[shownId] != nil, calendarName: graph.derived.calendar[shownId]?.name),
             kind: Spoken.kind(glyph), tags: shown.tags, count: row.drawn ? nil : graph.derived.taskCounts[shownId],
             details: card == nil ? resultDetails : nil, note: node.note

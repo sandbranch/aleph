@@ -19,6 +19,7 @@ import {
   type CaptureDraft,
   type ClearedTemplateMark,
   type FormulaSlotShape,
+  type GraphLineFilter,
   type GraphPlaces,
   type HiddenBlockField,
   type KeepTrailRequest,
@@ -39,6 +40,7 @@ import * as blockReads from '../services/block-reads.js'
 import * as calendarDates from '../services/calendar-dates.js'
 import * as tips from '../services/tips.js'
 import * as formulaKept from '../services/formula-kept.js'
+import * as formulaLink from '../services/formula-link.js'
 import * as formulaCandidates from '../services/formula-candidates.js'
 import { formulaFieldAnswer, type FormulaFieldOf } from '../services/formula-field-candidates.js'
 import * as tagEdits from '../services/tag-edits.js'
@@ -85,6 +87,7 @@ import * as nodeSources from '../services/node-sources.js'
 import * as fieldFormula from '../services/field-formula.js'
 import * as graphFind from '../services/graph-find.js'
 import * as graphKept from '../services/graph-kept.js'
+import * as graphLines from '../services/graph-lines.js'
 import { saveGraphPlaces } from '../services/graph-place-saves.js'
 import { changeSeq, everythingSeq } from './graph-changed.js'
 import * as assetWidths from '../services/asset-widths.js'
@@ -92,6 +95,7 @@ import * as trash from '../services/trash.js'
 import * as valueRemoval from '../services/value-removal.js'
 import * as selectionFields from '../services/selection-fields.js'
 import * as trashView from '../services/trash-view.js'
+import * as weekReviews from '../services/week-review.js'
 import * as tagContainers from '../services/tag-containers.js'
 import * as tagColors from '../services/tag-colors.js'
 import * as nodeLooks from '../services/node-looks.js'
@@ -219,6 +223,8 @@ const UNCHECKED: Record<string, Handler> = {
   list_calendar_days: (c) => calendarBlocks.calendarDays(c),
   // Each id's value as a link to it yields it, a formula's kept (FX2).
   read_formula_values: (c, x) => formulaKept.readFormulaValues(c, a<string[]>(x, 'ids')),
+  // The formula a link names, asked as the pointer rests on the link (#1493).
+  read_link_formula: (c, x) => formulaLink.readLinkFormula(c, a(x, 'id')),
   // A page of a list formula's items: its nodes' ids, or its plain values (FX6).
   read_formula_items: (c, x) => formulaKept.readFormulaItems(c, a(x, 'id'), a<number>(x, 'from'), a<number>(x, 'count')),
   // The nodes a label names whose text holds a formula, with its values (#1641).
@@ -303,7 +309,7 @@ const UNCHECKED: Record<string, Handler> = {
   },
   get_missing_required_props: (c, x) => tagSchema.getMissingRequiredProps(c, a(x, 'blockId'), a(x, 'tag')),
   get_block_properties: (c, x) => blockProperties.getBlockProperties(c, a(x, 'blockId')),
-  // A field given by hand, before its first value (Add field…, docs/plans/ad-hoc-keys.md).
+  // A field given by hand, before its first value (Add property…, docs/plans/ad-hoc-keys.md).
   get_empty_field: (c, x) => blockProperties.getEmptyField(c, a(x, 'blockId'), a(x, 'propertyId')),
   // The named sections under a block's Properties (inverse relations).
   get_inverse_relations: (c, x) => entriesWindow.readInverseRelationsKept(c, a(x, 'blockId'), a(x, 'limit'), (x as { withMade?: boolean }).withMade === true),
@@ -336,6 +342,9 @@ const UNCHECKED: Record<string, Handler> = {
     selectionFields.undoSetFieldOnBlocks(c, a<SetFieldReceipt>(x, 'receipt'))
   },
   remove_property_value: (c, x) => valueRemoval.removeValue(c, a(x, 'valueId'), a<boolean | undefined>(x, 'trashNode') === true),
+  take_values_back: (c, x) => {
+    valueRemoval.takeValuesBack(c, a<string[]>(x, 'valueIds'))
+  },
   restore_removed_value: (c, x) => valueRemoval.restoreRemovedValue(c, a(x, 'field'), a(x, 'value'), a(x, 'refBlockId'), a(x, 'trashed')),
   hide_block_field: (c, x) =>
     valueRemoval.hideBlockField(c, a(x, 'blockId'), a<string | null>(x, 'propertyId'), a<string | null | undefined>(x, 'key') ?? null),
@@ -397,6 +406,7 @@ const UNCHECKED: Record<string, Handler> = {
   get_made_in: (c, x) => places.madeIn(c, a(x, 'id')),
   get_place_chains: (c, x) => places.placeChains(c, a<string[]>(x, 'ids')),
   get_named_places: (c) => places.namedPlaces(c),
+  get_place_removal: (c, x) => places.placeRemoval(c, a(x, 'id')),
   // The Map's pins (docs/plans/map-section.md, part 2): all, or those a change set named.
   map_pins: (c, x) => placePins.readPins(c, (x as { ids?: string[] } | undefined)?.ids),
   set_place_quiet: (c, x) => {
@@ -520,6 +530,8 @@ const UNCHECKED: Record<string, Handler> = {
   // --- graph ----------------------------------------------------------------
   open_graph: (c) => graphKept.openGraph(c, changeSeq()),
   graph_names: (c, x) => graphKept.graphNames(c, a<number[]>(x, 'slots')),
+  graph_lines: (c, x) => graphLines.graphLines(c, a<number[]>(x, 'slots')),
+  graph_lines_whole: (c, x) => graphLines.graphLinesWhole(c, a<GraphLineFilter>(x, 'filter')),
   graph_slots: (c, x) => graphKept.graphSlots(c, a<string[]>(x, 'ids')),
   find_graph_nodes: (c, x) => graphFind.findGraphNodes(c, a(x, 'query')),
   get_graph_membership: (c, x) => graphKept.getGraphMembership(c, a(x, 'ids')),
@@ -579,6 +591,10 @@ const UNCHECKED: Record<string, Handler> = {
   get_record_activity: (c) => c.activity?.isRecording() ?? false,
   set_record_activity: (c, x) => c.activity?.setRecording(a<boolean>(x, 'on')),
   list_recent_nodes: (c, x) => sidebar.recentNodes(c, a<number>(x, 'limit')),
+
+  // --- the weekly review (docs/plans/weekly-review.md) ----------------------
+  week_review: (c, x) => weekReviews.weekReview(c, a(x, 'week')),
+  week_review_group: (c, x) => weekReviews.weekReviewGroup(c, a(x, 'week'), a(x, 'list'), a(x, 'tag')),
 
   // --- a node's history (H2, docs/plans/history.md) ---------------------------
   // Always the live workspace's, history open or not (`ipc/index.ts`).

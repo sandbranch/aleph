@@ -288,6 +288,39 @@ describe('check, the time a gesture takes (decision 10)', () => {
   })
 })
 
+describe('check, a scope held to a time of its own (backlog #173)', () => {
+  const days = 'ipc:list_calendar_days'
+  /** A gesture whose days read took `ms` of wall time and ran `syncMs` of it. */
+  const read = (ms: number, syncMs?: number): MeasuredRun => {
+    const m = made('open, index kept', { answer: 900, hold: 400 })
+    m.main.scopes = { [days]: { count: 1, ms, ...(syncMs === undefined ? {} : { syncMs }) } }
+    return m
+  }
+  const held = budgets({ 'open, index kept': budget({ waits: { answer: 'A launch, made up.', hold: 'A launch, made up.' }, holds: { [days]: TARGET_MS } }) })
+  const at = (m: MeasuredRun, size: 'small' | 'grown') => run(`budget-${size}`, size === 'small' ? 10_000 : 28_000, [m])
+
+  it('reads the time the scope ran and never its wait, in a gesture that waits too', () => {
+    const r = check(held, at(read(900, 1), 'small'), at(read(1300, TARGET_MS), 'grown'))
+    expect(r.failures).toEqual([])
+    const over = check(held, at(read(900, 1), 'small'), at(read(1300, TARGET_MS + 1), 'grown'))
+    expect(rulesOf(over)).toEqual(['time'])
+    expect(present(over.failures[0]).message).toContain(days)
+    expect(present(over.failures[0]).message).toContain('grown')
+  })
+
+  it('fails a run that read no synchronous time, and notes a scope no run ran', () => {
+    expect(rulesOf(check(held, at(read(900), 'small'), at(read(900, 1), 'grown')))).toEqual(['time'])
+    const none = check(held, at(made('open, index kept'), 'small'), at(made('open, index kept'), 'grown'))
+    expect(none.failures).toEqual([])
+    expect(none.notes.some(n => n.includes(days) && n.includes('holds'))).toBe(true)
+  })
+
+  it('is kept by the file `--set` writes', () => {
+    const b = budgetsFrom(at(read(900, 1), 'small'), at(read(900, 1), 'grown'), held)
+    expect(present(b.gestures['open, index kept']).holds).toEqual({ [days]: TARGET_MS })
+  })
+})
+
 describe('the memory line to a million (decision 11)', () => {
   it('carries each process\'s highest live heap through the two sizes, and fails past the ceiling or with none read', () => {
     const small = run('budget-small', 10_000, [made('Home', { live: { main: 16, window: 150 } }), made('relaunch', { live: { main: 26, window: 184 } })])

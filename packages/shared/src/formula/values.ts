@@ -3,7 +3,7 @@
 // spreadsheets use (numbers before text before booleans, text without
 // regard to case).
 
-import type { FormulaErrorCode, FormulaValue, FormulaWhy } from '../types/formula.js'
+import type { ComparisonOp, FormulaErrorCode, FormulaValue, FormulaWhy } from '../types/formula.js'
 import { compareNumbers, formatNumber } from './numbers.js'
 
 export type ErrorValue = Extract<FormulaValue, { kind: 'error' }>
@@ -188,8 +188,66 @@ export function compareValues(x: FormulaValue, y: FormulaValue): -1 | 0 | 1 | Er
   return a.kind === 'number' ? -1 : 1
 }
 
-/** A comparison operator of the formula language, as a criterion and the evaluator read it. */
-export type ComparisonOp = '=' | '<>' | '<' | '>' | '<=' | '>='
+export type { ComparisonOp } from '../types/formula.js'
+
+/**
+ * What a column holds of an item without making it (`FormulaColumn.compare`,
+ * backlog #1713): a number, nothing, text whose words are never read, a date
+ * as its day's number. Any other item (a truth, a link, an error, a formula's
+ * result) is read on its own.
+ */
+export type HeldItem = 'number' | 'empty' | 'text' | 'date'
+
+/** The one value a column's items are compared with, read once: a number (a truth as 1 or 0), or a date as its day's number. */
+export interface HeldOperand {
+  readonly date: boolean
+  readonly n: number
+}
+
+/** `v` as a column compares its items with it; null for text, an empty value or an error, which the items' own reading answers. */
+export function heldOperand(v: FormulaValue): HeldOperand | null {
+  if (v.kind === 'number') return { date: false, n: v.value }
+  if (v.kind === 'boolean') return { date: false, n: v.value ? 1 : 0 }
+  if (v.kind !== 'date') return null
+  const n = dayNumber(v)
+  return Number.isFinite(n) ? { date: true, n } : null
+}
+
+/**
+ * An item a column holds (`n` its number or its day's number) compared with
+ * the operand, -1, 0 or 1, as `compareValues` compares the item with the
+ * value: an empty item as 0, or before a date; text after a number. Null
+ * where `compareValues` gives an error (a date against a number, a number or
+ * text against a date), which the item's own reading gives.
+ */
+export function compareHeld(item: HeldItem, n: number, to: HeldOperand): -1 | 0 | 1 | null {
+  switch (item) {
+    case 'number':
+      return to.date ? null : compareNumbers(n, to.n)
+    case 'empty':
+      return to.date ? -1 : compareNumbers(0, to.n)
+    case 'text':
+      return to.date ? null : 1
+    case 'date':
+      return to.date ? compareNumbers(n, to.n) : null
+  }
+}
+
+/** The operator that holds of `b` and `a` when `op` holds of `a` and `b`: `5 < list` is `list > 5`. */
+export function turnedRound(op: ComparisonOp): ComparisonOp {
+  switch (op) {
+    case '<':
+      return '>'
+    case '>':
+      return '<'
+    case '<=':
+      return '>='
+    case '>=':
+      return '<='
+    default:
+      return op
+  }
+}
 
 /** Whether `c`, a comparison's -1, 0 or 1, satisfies `op`. */
 export function holds(op: ComparisonOp, c: -1 | 0 | 1): boolean {

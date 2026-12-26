@@ -6,17 +6,21 @@ import { expect } from 'vitest'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { hostTimeZone } from '@aleph/shared'
+import { hostTimeZone, present } from '@aleph/shared'
 import { openDatabase } from '../electron/main/db/index.js'
 import { loadWorkspace } from '../electron/main/org-sync/load.js'
 import { renderWorkspace } from '../electron/main/org-sync/sync.js'
 import { renderTrash } from '../electron/main/org-sync/trash-render.js'
+import type { WorkspaceTexts } from '../electron/main/org-sync/reload-types.js'
+import { droppedBy, readLocalState } from '../electron/main/local-state.js'
+import { nameDropped } from '../electron/main/document/triggers.js'
 import { throughFolder } from '../electron/main/org-sync/test-support.js'
 import type { Ctx } from '../electron/main/services/context.js'
 import { WorkspaceDocument } from '../electron/main/document/document.js'
 import { differences, documentState, indexState } from '../electron/main/document/test-support.js'
 import { SOURCE } from './writer-workspace.js'
 import { listRowsApart } from './list-rows.js'
+import { actAs } from './seeded-sources.js'
 
 export interface Device {
   ctx: Ctx
@@ -100,6 +104,8 @@ async function devicesUnder(
   try {
     for (const [i, name] of ['a', 'b'].entries()) {
       const dir = join(root, name)
+      // In a seeded walk, its device id and its peer come from its own stream.
+      actAs(name)
       const db = openDatabase(dir)
       if (text !== null) loadWorkspace(db, text, { zone })
       const clock = { now: Date.UTC(2026, 10, 5, 12) }
@@ -119,6 +125,23 @@ async function devicesUnder(
       d.ctx.db.close()
     }
   }
+}
+
+/** `d` closed, `between` run, and opened again on the same index and app data. */
+export function reopened(d: Device, between: () => void = () => {}): void {
+  const folder = d.doc.folder.folder
+  d.doc.close()
+  between()
+  d.doc = new WorkspaceDocument(d.ctx.db, {
+    dir: present(d.dir),
+    folder,
+    zone: hostTimeZone(),
+    later: () => {},
+    now: () => d.clock.now,
+    writes: () => d.role.writes,
+  })
+  d.doc.open()
+  d.doc.settle()
 }
 
 /** What `d` wrote reaches its document and its log. */
@@ -164,3 +187,45 @@ export function loadsAsSaved(db: Ctx['db']): string[] {
     rmSync(root, { recursive: true, force: true })
   }
 }
+
+let builds = 0
+
+/** What `d` would write now: its files' text and its trash file's, as a rebuild reads them. */
+export function savedTexts(d: Device): WorkspaceTexts {
+  const saved = renderWorkspace(d.ctx.db)
+  return { text: saved.text, trash: renderTrash(d.ctx.db, saved.written).text }
+}
+
+/**
+ * `d`'s index built again from `texts`, as a rebuild loads the folder, the
+ * document reading it whole, or read into it with `intoIndex`: what the old
+ * index held that the new one lacks is named for the record (`droppedBy`,
+ * `nameDropped`), as the session names a rebuild's drops (#2031). `written`
+ * keeps the names to Aleph's last write, as a rebuild that can't vouch for
+ * the old index does (`lastWriteIds`).
+ */
+export function rebuiltFrom(
+  d: Device,
+  texts: WorkspaceTexts,
+  { intoIndex = false, written = null }: { intoIndex?: boolean; written?: ReadonlySet<string> | null } = {},
+): void {
+  const old = d.ctx.db
+  const was = present(readLocalState(old))
+  const db = openDatabase(join(present(d.dir), `rebuilt-${String(builds++)}`))
+  loadWorkspace(db, texts.text, { zone: hostTimeZone(), trash: texts.trash })
+  d.doc.flush()
+  d.ctx = { ...d.ctx, db }
+  d.doc.reopened(db, intoIndex)
+  nameDropped(db, droppedBy(db, was, written))
+  old.close()
+  settled(d)
+}
+
+/** The blocks `d`'s record keeps that its index holds no row of. */
+export function recordsOnly(d: Device): string[] {
+  const held = new Set(d.ctx.db.prepare('SELECT id FROM blocks').pluck().all() as string[])
+  return Object.keys(documentState(d.doc.store).blocks).filter((id) => !held.has(id))
+}
+
+/** Whether `d`'s index holds a row of `id`. */
+export const indexHolds = (d: Device, id: string) => d.ctx.db.prepare('SELECT 1 FROM blocks WHERE id = ?').get(id) !== undefined

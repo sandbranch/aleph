@@ -202,8 +202,6 @@ describe('links and lists', () => {
       expect(value(`=SUM(${L('list')}[Total])`, invoices)).toBe('#NAME? unknown-field')
       expect(value('=SUM(CHILDREN[Total])', onInvoice)).toBe('#NAME? unknown-field')
       expect(value('=IFERROR([@Unit price];1)', onInvoice)).toBe('1')
-      const { reads } = run('=[@Price]', onInvoice)
-      expect(reads.fields.size).toBe(0)
     })
   })
 
@@ -394,12 +392,11 @@ describe('functions', () => {
 })
 
 describe('what an evaluation read', () => {
-  it('names the values, lists, fields and clock it read', () => {
+  it('names the values, lists and clock it read', () => {
     const { reads } = run(`=SUM(${L('expenses')})+${L('income')}+SUM(ABOVE)-[@${L('f')}]`, budget)
     expect([...reads.values].sort()).toEqual(['expenses', 'income'])
     expect([...reads.rows]).toEqual(['expenses'])
     expect(reads.above).toBe(true)
-    expect([...reads.fields]).toEqual(['total f'])
     expect(reads.clock).toBe(false)
     expect(run('=TODAY()').reads.clock).toBe(true)
   })

@@ -342,9 +342,16 @@
   color: var(--ink-muted);
 }
 
-/* A row whose control is not its label's: the depth's segmented control. */
+/* A row whose control is not its label's: the depth's segmented control, the
+   value that opens the picker of properties. */
 .graph-control-row--still {
   cursor: default;
+}
+
+/* The value that opens the picker of properties reads as its row's label
+   does: the card's caption size, on the label's line. */
+.graph-control-row .settings-row-value {
+  font-size: var(--type-caption-size);
 }
 
 /* The local graph's focus, named under its switch (EA14e), or the hint

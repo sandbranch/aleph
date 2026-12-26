@@ -31,17 +31,15 @@ import { ANCHOR_BLOCK_IDS, LIBRARY_BLOCK_ID, RELATED_CONFIG, plainInline, type R
 import type { Ctx } from './context.js'
 import { getBlockRows } from './result-rows.js'
 import { isCalendarBlock } from './calendar-blocks.js'
-import { extractInlineLinkTargets, renderInlineLinks } from './graph.js'
+import { renderInlineLinks } from './graph.js'
 import { fieldAboveArm, fieldHolders, rowsAboveArm } from './node-places.js'
 import { unlinkedAmong } from './unlinked-mentions.js'
 import { completeRows } from './complete-rows.js'
 import { buildAncestorPaths, pathParentId } from './ancestor-paths.js'
 import { statement } from '../db/statements.js'
+import { SOLE_LINK, levelIds, readFrame, readLevelIds, type RelatedFrame } from './related-frame.js'
 
 const live = 'NOT IN (SELECT block_id FROM trash)'
-
-/** A row whose whole text is one link stands for its target, as an embed does. */
-const SOLE_LINK = /^\s*\[\[id:([0-9a-fA-F-]{36})\](?:\[(?:[^\]]|\](?!\]))*\])?\]\s*$/
 
 /** A row whose whole text is one file (a pasted image, a PDF): no words to be near. */
 const SOLE_FILE = /^\s*\[\[file:[^\]]+\](?:\[(?:[^\]]|\](?!\]))*\])?\]\s*$/
@@ -50,32 +48,10 @@ const SOLE_FILE = /^\s*\[\[file:[^\]]+\](?:\[(?:[^\]]|\](?!\]))*\])?\]\s*$/
  * The page's descendants, a level a list, `depth` levels down, each block
  * once (a block placed twice is counted where it is first reached). A child
  * that is one link stands for its target, whose children count from there
- * within what is left of the depth. The Trash is left out.
+ * within what is left of the depth. The Trash is left out (`related-frame.ts`).
  */
 export function subtreeLevels(ctx: Ctx, blockId: string, depth: number = RELATED_CONFIG.subtreeMaxDepth): string[][] {
-  const children = ctx.db.prepare(
-    `SELECT p.block_id AS id, b.content AS content FROM placements p JOIN blocks b ON b.id = p.block_id
-       WHERE p.parent_id = ? AND p.block_id ${live} ORDER BY p.position`,
-  )
-  const seen = new Set<string>([blockId])
-  const levels: string[][] = []
-  let frontier = [blockId]
-  for (let d = 0; d < depth && frontier.length > 0; d++) {
-    const level: string[] = []
-    for (const parent of frontier) {
-      for (const row of children.all(parent) as Array<{ id: string; content: string }>) {
-        const link = SOLE_LINK.exec(row.content)
-        const id = link?.[1] ?? row.id
-        if (seen.has(id)) continue
-        seen.add(id)
-        level.push(id)
-      }
-    }
-    if (level.length === 0) break
-    levels.push(level)
-    frontier = level
-  }
-  return levels
+  return readLevelIds(ctx.db, blockId, depth)
 }
 
 /**
@@ -98,21 +74,21 @@ export function ancestorsOf(ctx: Ctx, blockId: string): Set<string> {
   return new Set(rows)
 }
 
-/** What the page already has: itself, its tree, its siblings, its links and its fields' both ways. */
-export function tiedTo(ctx: Ctx, blockId: string): Set<string> {
+/** What the page already has, and how many blocks that is. */
+export interface Tied {
+  has(blockId: string): boolean
+  readonly size: number
+}
+
+/**
+ * What the page already has: itself, its tree, its siblings, its links and
+ * its fields' both ways. Its tree and its rows' links come from its frame
+ * (`related-frame.ts`), kept by change for a long page; the rest is read here.
+ */
+export function tiedTo(ctx: Ctx, blockId: string, frame: RelatedFrame = readFrame(ctx.db, blockId, RELATED_CONFIG.subtreeMaxDepth)): Tied {
   const { db } = ctx
   const tied = new Set<string>([blockId])
   for (const id of ancestorsOf(ctx, blockId)) tied.add(id)
-  const below = db
-    .prepare(
-      `WITH RECURSIVE down(id) AS (
-         SELECT block_id FROM placements WHERE parent_id = ?
-         UNION SELECT p.block_id FROM placements p JOIN down ON p.parent_id = down.id
-       ) SELECT id FROM down`,
-    )
-    .pluck()
-    .all(blockId) as string[]
-  for (const id of below) tied.add(id)
   // Siblings by the page's own places in the outline: the Library's filing
   // is Aleph's, and every node there stands beside every other.
   const siblings = db
@@ -124,11 +100,7 @@ export function tiedTo(ctx: Ctx, blockId: string): Set<string> {
     .all(blockId, LIBRARY_BLOCK_ID) as string[]
   for (const id of siblings) tied.add(id)
   // Its links, and its rows' (an embed among them): connections it has.
-  const contentOf = db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
-  for (const holder of [blockId, ...below]) {
-    const content = (contentOf.get(holder) as string | undefined) ?? ''
-    for (const id of extractInlineLinkTargets(content)) tied.add(id)
-  }
+  for (const id of frame.linked.keys()) tied.add(id)
   const linkingHere = db
     .prepare("SELECT source_id FROM block_links WHERE target = ? AND kind = 'id' AND source_kind = 'block'")
     .pluck()
@@ -143,7 +115,10 @@ export function tiedTo(ctx: Ctx, blockId: string): Set<string> {
     .all(blockId) as string[]
   for (const id of values) tied.add(id)
   for (const id of fieldHolders(db, blockId)) tied.add(id)
-  return tied
+  // Its tree, which a long page keeps: counted once with what the reads above found outside it.
+  let outside = 0
+  for (const id of tied) if (!frame.below.has(id)) outside++
+  return { has: (id) => tied.has(id) || frame.below.has(id), size: frame.below.size + outside }
 }
 
 /**
@@ -191,11 +166,13 @@ function listedThrough(
 export function enoughQueryText(ctx: Ctx, blockId: string, levels: string[][], min: number): boolean {
   const contentOf = ctx.db.prepare('SELECT content FROM blocks WHERE id = ?').pluck()
   let total = 0
-  for (const id of [blockId, ...levels.flat()]) {
-    const content = contentOf.get(id) as string | undefined
-    if (content === undefined || SOLE_FILE.test(content)) continue
-    total += plainInline(renderInlineLinks(content)).trim().length
-    if (total >= min) return true
+  for (const ids of [[blockId], ...levels]) {
+    for (const id of ids) {
+      const content = contentOf.get(id) as string | undefined
+      if (content === undefined || SOLE_FILE.test(content)) continue
+      total += plainInline(renderInlineLinks(content)).trim().length
+      if (total >= min) return true
+    }
   }
   return total >= min
 }
@@ -245,11 +222,13 @@ export async function getRelated(ctx: Ctx, blockId: string, config: RelatedTunab
   })
   const indexing = status !== null && (status.indexing || status.indexed < status.total)
 
-  const levels = subtreeLevels(ctx, blockId, config.subtreeMaxDepth)
+  // A long page's tree and its rows' links, kept as the writes come (`related-frame.ts`).
+  const frame = ctx.related?.read(ctx.db, blockId, config.subtreeMaxDepth) ?? readFrame(ctx.db, blockId, config.subtreeMaxDepth)
+  const levels = levelIds(frame)
   // A page of a few words asks for nothing: its vector sits near everything.
   if (!enoughQueryText(ctx, blockId, levels, config.minQueryChars)) return { entries: [], indexing }
 
-  const tied = tiedTo(ctx, blockId)
+  const tied = tiedTo(ctx, blockId, frame)
   const unlinked = unlinkedAmong(ctx, blockId)
   const through = new Map<string, boolean>()
   // The nearest are often the page's own rows, so the read reaches past
@@ -264,7 +243,8 @@ export async function getRelated(ctx: Ctx, blockId: string, config: RelatedTunab
   const climbed = new Map<string, string>()
   const listed = new Set<string>()
   for (const hit of hits) {
-    if (hit.score < config.minScore) continue
+    // The page's own rows are most of the nearest: left out before the climb, they cost no read.
+    if (hit.score < config.minScore || tied.has(hit.blockId)) continue
     // A row inside a tagged item stands for the item it belongs to, once
     // however many of its rows matched; the rules below run on the item.
     let target = climbed.get(hit.blockId)
@@ -272,7 +252,7 @@ export async function getRelated(ctx: Ctx, blockId: string, config: RelatedTunab
       target = nearestTagged(ctx, hit.blockId) ?? hit.blockId
       climbed.set(hit.blockId, target)
     }
-    if (listed.has(target) || tied.has(target) || tied.has(hit.blockId)) continue
+    if (listed.has(target) || tied.has(target)) continue
     let shown = through.get(target)
     if (shown === undefined) {
       shown = listedThrough(ctx, blockId, target, unlinked)

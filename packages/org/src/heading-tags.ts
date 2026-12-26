@@ -24,7 +24,7 @@ const TAG_CHAR = /^[\p{Alphabetic}\p{Nd}\p{Nl}\p{No}_@#%-]+$/u
 export function parseHeadingTags(text: string): { content: string; tags: string[] } {
   // Spaces after the tags go with them. The spaces left at the text's end are
   // the caller's to drop, after it has read the keyword (`readHeadingLine`).
-  const trimmed = text.replace(/\s+$/u, '')
+  const trimmed = text.trimEnd()
   const run = /[ \t](:[^\s]+:)$/u.exec(trimmed)
   if (run !== null) {
     const at = run.index

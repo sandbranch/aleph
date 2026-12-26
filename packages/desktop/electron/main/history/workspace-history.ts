@@ -65,7 +65,7 @@ import { blobId } from '../org-file-state.js'
 import { SETTINGS_DIR } from '../workspace-settings.js'
 import { writeWhole, type FolderChanges, type FolderTexts } from '../workspace-folder.js'
 import { createGit, type Git } from './git.js'
-import { parseBatch, scanChanged, type ScanFile, type Scanned } from './version-scan.js'
+import { parseBatch, runVersionScan, scanVersion, type ScanCall, type ScanFile, type Scanned } from './version-scan.js'
 import type { HistoryEntry, HistoryPort } from '../services/context.js'
 
 export const HISTORY_REPO = 'history.git'
@@ -154,8 +154,8 @@ export interface HistoryOptions {
   readIn?: () => void
   /**
    * The scan of a large version's changed files, in the jobs process
-   * (EA15b part 2e, `./version-scan.ts`); without it, or when it fails, the
-   * commit scans them itself.
+   * (EA15b part 2e, `./version-scan.ts`); without it the commit scans them
+   * itself, and when it fails twice the version names none of its changes.
    */
   scan?: (files: ScanFile[]) => Promise<Scanned[]>
   now?: () => number
@@ -193,13 +193,8 @@ interface MoveCall {
 
 type PlanStep = GitCall | TextsCall | ScanCall | MoveCall
 
-/** The scan of a version's changed files, asked of the jobs process: answered as JSON, or '' for the commit to scan them. */
-interface ScanCall {
-  scan: ScanFile[]
-}
-
-/** A version whose changed files' new texts pass this many characters has them scanned in the jobs process. */
-const SCAN_JOB_CHARS = 1024 * 1024
+/** A version that could not be made: the files hold what it would have, and the next open's catch-up commits it. */
+const NOT_KEPT = '[history] a version was not kept; the next open takes it in:'
 
 /** A version's files: each one's blob, by its path in the folder. */
 type Tree = Map<string, string>
@@ -411,7 +406,7 @@ export class WorkspaceHistory implements HistoryPort {
     this.queue(item, 'history-commit', async () => {
       const made = await this.drive(this.plan(asked, writer, item.at, join(this.opts.dir, TEXT.background)))
       if (made !== null) await this.upkeep()
-    }, '[history] a version was not kept:')
+    }, NOT_KEPT)
   }
 
   /**
@@ -471,7 +466,7 @@ export class WorkspaceHistory implements HistoryPort {
     this.queue(item, 'history-commit', async () => {
       const made = await this.drive(present(item.plan)(join(this.opts.dir, TEXT.background)))
       if (made !== null) await this.upkeep()
-    }, '[history] a version was not kept:')
+    }, NOT_KEPT)
   }
 
   /** The catch-up's commit, from HEAD as it stands when it runs; nothing when HEAD holds every blob. */
@@ -508,7 +503,7 @@ export class WorkspaceHistory implements HistoryPort {
       } catch (err) {
         // A background commit moved the branch first: plan again from it.
         this.head = null
-        if (attempt === 1) console.error('[history] a version was not kept:', err)
+        if (attempt === 1) console.error(NOT_KEPT, err)
       }
     }
   }
@@ -704,7 +699,7 @@ export class WorkspaceHistory implements HistoryPort {
         try {
           this.driveSync(item.plan(join(this.opts.dir, TEXT.close)))
         } catch (err) {
-          console.error('[history] a version was not kept:', err)
+          console.error(NOT_KEPT, err)
         }
         continue
       }
@@ -805,7 +800,6 @@ export class WorkspaceHistory implements HistoryPort {
     const texts = new Map<string, string>()
     // And the files whose text the repository holds already, which it reads from there.
     const stored = 'stored' in asked ? asked.stored : undefined
-    const held = new Set<string>()
     const after: Tree = new Map('all' in asked ? [] : before)
     for (const [path, text] of 'all' in asked ? asked.all : asked.changes) {
       if (text === null) {
@@ -816,8 +810,8 @@ export class WorkspaceHistory implements HistoryPort {
       const blob = named ?? blobId(text)
       after.set(path, blob)
       // One the repository holds already, under the blob named for it, is not written again.
-      if (named !== undefined && stored?.has(path) === true) held.add(path)
-      else if (before.get(path) !== blob) texts.set(path, text)
+      if (named !== undefined && stored?.has(path) === true) continue
+      if (before.get(path) !== blob) texts.set(path, text)
     }
     if (sameTree(before, after)) {
       this.head = { commit: head, tree: before }
@@ -858,29 +852,19 @@ export class WorkspaceHistory implements HistoryPort {
     if (head !== '') {
       const changed = [...new Set([...before.keys(), ...after.keys()])].filter(path => before.get(path) !== after.get(path))
       const files: ScanFile[] = changed.map(path => ({ path, before: before.get(path) ?? null, after: after.get(path) ?? null }))
-      // A large version's scan is the jobs process's, which reads both texts from the repo.
-      let scanned: Scanned[] | null = null
-      let chars = 0
-      // A file stored by the jobs process was large enough to be read there: its scan is too.
-      for (const path of changed) chars += held.has(path) ? SCAN_JOB_CHARS : (texts.get(path)?.length ?? 0)
-      if (chars >= SCAN_JOB_CHARS) {
-        const answer = yield { scan: files }
-        if (answer !== '') scanned = JSON.parse(answer) as Scanned[]
-      }
-      if (scanned === null) {
-        // The texts before, and those the repository alone holds, read from it in one call.
-        const ids = [...changed.filter(path => before.has(path)).map(path => present(before.get(path))), ...changed.filter(path => held.has(path)).map(path => present(after.get(path)))]
-        const was = ids.length === 0 ? new Map<string, string>() : parseBatch(yield { args: ['cat-file', '--batch'], input: `${ids.join('\n')}\n` })
-        for (const [path, text] of texts) was.set(present(after.get(path)), text)
-        scanned = scanChanged(files, was)
-      }
-      for (const s of scanned) {
-        for (const id of s.blocks) blocks.add(id)
-        for (const id of s.pages) pages.add(id)
-        if (s.blocks.length === 0 && s.pages.length === 0) continue
-        // Above the file's node, the nodes of the files above it.
-        if (s.node !== '') pages.add(s.node)
-        for (const id of yield* this.above(s.path, after, texts)) pages.add(id)
+      try {
+        for (const s of yield* scanVersion(files, texts)) {
+          for (const id of s.blocks) blocks.add(id)
+          for (const id of s.pages) pages.add(id)
+          if (s.blocks.length === 0 && s.pages.length === 0) continue
+          // Above the file's node, the nodes of the files above it.
+          if (s.node !== '') pages.add(s.node)
+          for (const id of yield* this.above(s.path, after, texts)) pages.add(id)
+        }
+      } catch (err) { // why: the files are what a version keeps; the list of what it changed only finds it from a block (#1322).
+        console.error('[history] the scan of a large version failed; the version names none of its changes:', err)
+        blocks.clear()
+        pages.clear()
       }
       pages.delete('')
     }
@@ -1054,19 +1038,22 @@ export class WorkspaceHistory implements HistoryPort {
     if (head !== '') this.opts.bundled(head)
   }
 
-  /** A large version's scan, in the jobs process and again there on a failure (EA15b part 12, E87); with no jobs host (tests) the commit scans itself. */
-  private async scanOut(request: Extract<PlanStep, { scan: unknown }>['scan'], stop: () => never): Promise<string> {
-    if (this.opts.scan === undefined) return ''
-    let out = ''
-    for (let tries = 0; tries < 2 && out === ''; tries++) {
-      try {
-        out = JSON.stringify(await this.opts.scan(request))
-      } catch (err) {
-        if (!this.closed) console.error(`[history] the scan of a large version failed in the jobs process; ${tries === 0 ? 'it runs again there' : 'the version names none of its changes'}:`, err)
-      }
-      if (this.closed) stop()
+  /** A large version's scan, in the jobs process and again there on a failure (EA15b part 12, E87); in place with no jobs host (tests). */
+  private async scanOut(files: ScanFile[]): Promise<string> {
+    const { scan } = this.opts
+    if (scan === undefined) return this.scanHere(files)
+    try {
+      return JSON.stringify(await scan(files))
+    } catch (err) {
+      if (this.closed) throw err
+      console.error('[history] the scan of a large version failed in the jobs process; it runs again there:', err)
+      return JSON.stringify(await scan(files))
     }
-    return out === '' ? '[]' : out
+  }
+
+  /** The same scan, in place and in the same bounded calls (#1322): a commit that holds its process has no job to ask. */
+  private scanHere(files: ScanFile[]): string {
+    return JSON.stringify(runVersionScan({ kind: 'scan', gitPath: this.opts.gitPath, repo: join(this.opts.dir, HISTORY_REPO), files }))
   }
 
   /**
@@ -1092,10 +1079,6 @@ export class WorkspaceHistory implements HistoryPort {
         step = plan.next('')
         continue
       }
-      if ('scan' in step.value) {
-        step = plan.next(await this.scanOut(step.value.scan, stop))
-        continue
-      }
       if ('move' in step.value) {
         // A background write close overtook leaves close's in place.
         if (this.closed) stop()
@@ -1103,11 +1086,11 @@ export class WorkspaceHistory implements HistoryPort {
         step = plan.next('')
         continue
       }
-      const { args, input, date } = step.value
+      const call = step.value
       let out: string
       try {
-        out = await git.run(args, input, date)
-      } catch (err) { // why: a failed git call is thrown into the plan, which handles the calls it expects to fail and throws the rest out of drive.
+        out = 'scan' in call ? await this.scanOut(call.scan) : await git.run(call.args, call.input, call.date)
+      } catch (err) { // why: a failed git call or scan is thrown into the plan, which handles the calls it expects to fail and throws the rest out of drive.
         if (this.closed) stop()
         step = plan.throw(err)
         continue
@@ -1127,21 +1110,16 @@ export class WorkspaceHistory implements HistoryPort {
         step = plan.next('')
         continue
       }
-      // Holding the process already: the commit scans its files itself.
-      if ('scan' in step.value) {
-        step = plan.next('')
-        continue
-      }
       if ('move' in step.value) {
         moveInto(step.value.move.from, step.value.move.to)
         step = plan.next('')
         continue
       }
-      const { args, input, date } = step.value
+      const call = step.value
       let out: string
       try {
-        out = this.git.runSync(args, input, date)
-      } catch (err) { // why: a failed git call is thrown into the plan, which handles the calls it expects to fail and throws the rest out of driveSync.
+        out = 'scan' in call ? this.scanHere(call.scan) : this.git.runSync(call.args, call.input, call.date)
+      } catch (err) { // why: a failed git call or scan is thrown into the plan, which handles the calls it expects to fail and throws the rest out of driveSync.
         step = plan.throw(err)
         continue
       }

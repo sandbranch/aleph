@@ -37,7 +37,11 @@ export async function waitForGraph(page: Page): Promise<GraphSnapshot> {
   return graphScene(page)
 }
 
-/** Waits for the layout to come to rest: two reads apart agree. */
+/**
+ * Waits for the layout to come to rest: no movement under way, and two reads
+ * apart agree. The reads alone could agree while a run's last steps barely
+ * moved the nodes, before its finish spread them again (#2066).
+ */
 export async function waitForSettled(page: Page): Promise<GraphSnapshot> {
   let last = await waitForGraph(page)
   for (let i = 0; i < 40; i++) {
@@ -48,7 +52,7 @@ export async function waitForSettled(page: Page): Promise<GraphSnapshot> {
       return was === undefined || Math.hypot(n.x - was.x, n.y - was.y) > 0.5
     })
     last = next
-    if (!moved) return next
+    if (!moved && !next.settling) return next
   }
   return last
 }

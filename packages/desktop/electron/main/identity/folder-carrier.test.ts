@@ -8,6 +8,7 @@ import { makeDeviceStatement, makeHolder, makeRemoval, makeRequest, publicKeyOf,
 import { ASK_BUDGET, folderCarrier, NAME_BUDGET, READ_BUDGET } from './folder-carrier'
 import { FILE_LIMIT } from './folder-file'
 import { closeScans, keptScans } from './folder-scan'
+import { placeholderOf } from '../../../test-support/icloud-placeholders.js'
 
 // What the carrier asks of the system about files kept online only: iCloud is
 // never really asked, and each judgement of a file's flags is counted.
@@ -245,6 +246,24 @@ describe('the folder carrier', () => {
     expect(carrier.listRecords(PERSON)).toEqual([])
     expect(carrier.listPersons()).toEqual([PERSON])
   })
+
+  // A document under iCloud's placeholder (macOS 13) or Nextcloud's (#1942) is away: examined at its own path, never
+  // read, and asked for only from iCloud. A hidden `.<key>.json` with no suffix is no placeholder, and no document.
+  for (const service of ['iCloud', 'Nextcloud'] as const) {
+    it(`takes a record under ${service}’s placeholder as away, ${service === 'iCloud' ? 'asks iCloud for it' : 'asks no one for it'}, and a stray hidden .<key>.json as no document`, async () => {
+      const ws = workspace()
+      const path = at(ws, PERSON, 'devices', `${DEVICE}.json`)
+      mkdirSync(join(path, '..'), { recursive: true })
+      writeFileSync(placeholderOf(path, service), ' ')
+      plant(ws, [PERSON, 'devices', `.${ELSEWHERE}.json`], JSON.stringify(record))
+      expect(folderCarrier(ws).listRecords(PERSON)).toEqual([])
+      expect(files.examined).toContain(path)
+      expect(files.examined.some((examined) => examined.includes(ELSEWHERE))).toBe(false)
+      expect(files.read).toEqual([])
+      await new Promise((settle) => setTimeout(settle, 0))
+      expect(system.asked).toEqual(service === 'iCloud' ? [path] : [])
+    })
+  }
 
   it(`reads at most ${READ_BUDGET} files a pass that it has not read at their present stat, and reads one again once it changes`, () => {
     const ws = workspace()

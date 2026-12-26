@@ -18,7 +18,8 @@ import { closingOfLabel,
   hasFigure,
   linkPieces,
   previewSiteOf,
-  readWebLinkAt,
+  webLinkBounds,
+  LinkScan,
   writeInline,
   type Emphasis,
   type InlinePiece,
@@ -134,8 +135,9 @@ export function linkifyTextToHtml(text: string): string {
 
 /** Whether `text` holds a web link in its Org form: a paste of one lands live. */
 export function hasWebLink(text: string): boolean {
+  const scan = new LinkScan(text)
   for (let i = text.indexOf('[[http'); i >= 0; i = text.indexOf('[[http', i + 1)) {
-    if (readWebLinkAt(text, i) !== null) return true
+    if (webLinkBounds(text, i, scan) !== null) return true
   }
   return false
 }

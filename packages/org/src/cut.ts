@@ -22,7 +22,7 @@
 // hashes V8 keeps: at 106 MB, 5 ms where a scan takes 90.
 
 import { datedIdOfHeading, present } from '@aleph/shared'
-import type { SubtreeCache, WriteTrace } from './serialize-types.js'
+import type { HeldRun, SubtreeCache, WriteTrace } from './serialize-types.js'
 
 const STAR = 42
 const SPACE = 32
@@ -181,6 +181,8 @@ function nextHeading(text: string, from: number): number {
 export interface CutSource {
   /** `HeadingCut.copyInto`: false when the subtree of `blockId` under `parentId` doesn't stand. */
   copyInto(into: Headings, blockId: string, parentId: string, start: number, level: number): boolean
+  /** `HeadingCut.copyRange`: the headings of a run (#1977); a source without runs has none. */
+  copyRange?(into: Headings, run: HeldRun, start: number, level: number): boolean
 }
 
 /**
@@ -194,6 +196,8 @@ export class CutTrace implements WriteTrace {
   /** A subtree's parent, or a heading's: '' marks a heading rendered in full, null a placement line. */
   private readonly under: Array<string | null> = []
   private readonly levels: number[] = []
+  /** The runs taken whole, by their entry's place in the lists above. */
+  private readonly runs = new Map<number, HeldRun>()
   private written: readonly string[] | null = null
 
   heading(index: number, blockId: string | null, level: number, full: boolean): void {
@@ -210,8 +214,27 @@ export class CutTrace implements WriteTrace {
     this.levels.push(level)
   }
 
+  run(index: number, run: HeldRun, level: number): void {
+    this.runs.set(this.at.length, run)
+    this.at.push(-1 - index)
+    this.ids.push(null)
+    this.under.push(null)
+    this.levels.push(level)
+  }
+
   parts(parts: readonly string[]): void {
     this.written = parts
+  }
+
+  /** The headings of entry `e`, a subtree or a run taken whole at `start`, copied from `last`; false when it doesn't hold them. */
+  private copyTaken(e: number, out: Headings, start: number, last: CutSource | null): boolean {
+    if (last === null) return false
+    const level = present(this.levels[e])
+    const run = this.runs.get(e)
+    if (run !== undefined) return last.copyRange?.(out, run, start, level) === true
+    const blockId = this.ids[e]
+    const parentId = this.under[e]
+    return typeof blockId === 'string' && typeof parentId === 'string' && last.copyInto(out, blockId, parentId, start, level)
   }
 
   /**
@@ -237,10 +260,8 @@ export class CutTrace implements WriteTrace {
         out.levels.push(present(this.levels[e]))
         out.ids.push(this.ids[e] ?? null)
         out.full.push(this.under[e] === '')
-      } else {
-        const blockId = this.ids[e]
-        const parentId = this.under[e]
-        if (last === null || typeof blockId !== 'string' || typeof parentId !== 'string' || !last.copyInto(out, blockId, parentId, present(offsets[-1 - index]), present(this.levels[e]))) return null
+      } else if (!this.copyTaken(e, out, present(offsets[-1 - index]), last)) {
+        return null
       }
     }
     // Each heading where it says: its stars, and a space after them.
@@ -433,11 +454,16 @@ export class HeadingCut implements SubtreeCache, CutSource {
 
   /** The one level-1 heading of `id`; -1 with none, or with two or more. */
   topIndex(id: string): number {
+    return this.only(id, i => this.ups[i] === -1)
+  }
+
+  /** The one heading of `id` that `test` takes; -1 with none, or with two or more. */
+  private only(id: string, test: (i: number) => boolean): number {
     const at = this.byBlock.get(id)
     if (at === undefined) return -1
     let found = -1
     for (const i of typeof at === 'number' ? [at] : at) {
-      if (this.ups[i] !== -1) continue
+      if (!test(i)) continue
       if (found !== -1) return -1
       found = i
     }
@@ -515,15 +541,84 @@ export class HeadingCut implements SubtreeCache, CutSource {
   copyInto(into: Headings, blockId: string, parentId: string, start: number, level: number): boolean {
     const i = this.find(blockId, parentId)
     if (i === -1) return false
-    const delta = level - present(this.levels[i])
-    const first = present(this.starts[i])
-    const end = present(this.ends[i])
-    for (let k = i; k < this.starts.length && (k === i || present(this.starts[k]) < end); k++) {
-      into.starts.push(start + (present(this.starts[k]) - first) + delta * (k - i))
+    this.pushRange(into, i, i + this.subtreeSize(i), start, level)
+    return true
+  }
+
+  /** Headings `from` up to `to` added to `into`, as a render wrote them whole at `start` with the first at `level`: each moved as `restar` moves it. */
+  private pushRange(into: Headings, from: number, to: number, start: number, level: number): void {
+    const delta = level - present(this.levels[from])
+    const first = present(this.starts[from])
+    for (let k = from; k < to; k++) {
+      into.starts.push(start + (present(this.starts[k]) - first) + delta * (k - from))
       into.levels.push(present(this.levels[k]) + delta)
       into.ids.push(this.ids[k] ?? null)
       into.full.push(present(this.full[k]))
     }
+  }
+
+  /** Whether heading `i` stands: no write dropped its subtree. */
+  standing(i: number): boolean {
+    return this.dropped[i] === 0
+  }
+
+  /**
+   * The headings of `parentId`'s rows, in order (#1977), its level (0 for the
+   * file's node) and the heading past its subtree; null when the text doesn't
+   * write it once in full, or holds under it a heading that is no row. A
+   * Properties outline first, which keys no block, is passed with its subtree.
+   */
+  rowsUnder(parentId: string): { level: number; rows: number[]; end: number } | null {
+    let level = 0
+    let first = 0
+    let end = this.starts.length
+    if (parentId !== this.node) {
+      const p = this.only(parentId, i => this.full[i] === true)
+      if (p === -1) return null
+      level = present(this.levels[p])
+      first = p + 1
+      end = p + this.subtreeSize(p)
+    }
+    const rows = this.childrenOf(first, end, level)
+    return rows === null ? null : { level, rows, end }
+  }
+
+  /** The rows from heading `first` to `end`, each at `level + 1`, a Properties outline first passed; null with a heading that is no row. */
+  private childrenOf(first: number, end: number, level: number): number[] | null {
+    const rows: number[] = []
+    for (let i = first; i < end; ) {
+      if (this.levels[i] !== level + 1) return null
+      const close = present(this.ends[i])
+      if (this.ids[i] === null || this.ids[i] === undefined) {
+        if (i !== first || this.full[i] !== true) return null
+      } else {
+        rows.push(i)
+      }
+      i++
+      while (i < end && present(this.starts[i]) < close) i++
+    }
+    return rows
+  }
+
+  /** The one heading of `blockId` whose parent is `parentId`, standing or dropped; -1 with none, or with two. */
+  rowOf(blockId: string, parentId: string): number {
+    return this.only(blockId, i => this.parentOf(i) === parentId)
+  }
+
+
+  /** The run of sibling subtrees from heading `from` up to heading `to` (the count of headings for the text's end). */
+  runOf(from: number, to: number): HeldRun {
+    const text = this.text
+    const starts = this.starts
+    const first = present(starts[from])
+    const last = to < starts.length ? present(starts[to]) : text.length
+    const top = present(this.levels[from])
+    return { from, to, text: (level) => restar(text.slice(first, last), level - top) }
+  }
+
+  /** `copyInto` over a run: its headings added to `into`, as a render wrote it whole at `start` with its first heading at `level`. */
+  copyRange(into: Headings, run: HeldRun, start: number, level: number): boolean {
+    this.pushRange(into, run.from, run.to, start, level)
     return true
   }
 

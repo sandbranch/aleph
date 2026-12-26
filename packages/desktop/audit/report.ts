@@ -158,7 +158,12 @@ function detail(name: string): void {
     const felt = m.window.felt === undefined ? '' : `${Math.round(m.window.felt)} ms felt, `
     console.log(`## ${name}, ${run.label} (${run.blocks.toLocaleString('en')} blocks)${m.path === undefined ? '' : `, ${m.path}`}: ${felt}${Math.round(m.busy)} ms busy\n`)
     const calls = Object.entries(m.main.calls).sort((a, b) => b[1].ms - a[1].ms).slice(0, top)
-    console.log(table(['call', 'count', 'ms', 'KB out'], calls.map(([c, t]) => [c, `${t.count}`, `${Math.round(t.ms)}`, `${Math.round(t.bytesOut / 1024)}`])))
+    // Of a call's wall time, what its handler's code ran (`syncMs`; runs from before it show a dash).
+    const onMain = (c: string) => {
+      const n = m.main.scopes[`ipc:${c}`]?.syncMs
+      return n === undefined ? '–' : `${Math.round(n)}`
+    }
+    console.log(table(['call', 'count', 'ms', 'on main ms', 'KB out'], calls.map(([c, t]) => [c, `${t.count}`, `${Math.round(t.ms)}`, onMain(c), `${Math.round(t.bytesOut / 1024)}`])))
     console.log('')
     const sql = [...m.main.sql].sort((a, b) => b.ms - a.ms).slice(0, top)
     console.log(
@@ -191,7 +196,7 @@ function detail(name: string): void {
     if (git.length > 0) console.log(`git: ${git.map(([c, t]) => `${c} ×${t.count} ${Math.round(t.ms)} ms`).join(', ')}\n`)
     const sends = Object.entries(m.main.sends)
     if (sends.length > 0) console.log(`to the windows: ${sends.map(([c, t]) => `${c} ×${t.count} (${Math.round(t.bytes / 1024)} KB)`).join(', ')}\n`)
-    console.log(`scopes: ${Object.entries(m.main.scopes).sort((a, b) => b[1].ms - a[1].ms).slice(0, top).map(([k, t]) => `${k} ×${t.count} ${Math.round(t.ms)} ms`).join(', ')}\n`)
+    console.log(`scopes: ${Object.entries(m.main.scopes).sort((a, b) => b[1].ms - a[1].ms).slice(0, top).map(([k, t]) => `${k} ×${t.count} ${Math.round(t.ms)} ms${t.syncMs === undefined ? '' : ` (${Math.round(t.syncMs)} on main)`}`).join(', ')}\n`)
     const comps = Object.entries(m.window.commits.byComponent).sort((a, b) => b[1] - a[1]).slice(0, top)
     console.log(
       `window: ${m.window.commits.count} commits, ${m.window.commits.rendered} renders (${m.window.commits.mounted} mounts, ${m.window.commits.unmounted} unmounts); ` +

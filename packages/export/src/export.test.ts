@@ -137,3 +137,62 @@ describe('toDocx', () => {
     expect(styles.filter((s) => s === 'Heading6').length).toBeGreaterThan(1)
   })
 })
+
+// Numbered rows (docs/plans/numbered-rows.md): the reader of Aleph's rows marks each with its number.
+describe('a numbered node', () => {
+  const item = (text: string, number: string, children: ExportRow[] = [], extra: Partial<ExportRow> = {}) =>
+    row(text, children, { number, listed: true, ...extra })
+  const OUTLINE: ExportNode = {
+    title: 'Trip',
+    rows: [
+      item('Pack the tent', '1'),
+      item('Food', '2', [item('Bread', '2.1', [], { note: 'Two loaves' }), item('Oranges', '2.2', [], { task: 'done' })]),
+      item('echo hi', '3', [], { kind: 'code', language: 'sh' }),
+    ],
+  }
+  const DOCUMENT: ExportNode = {
+    title: 'Report',
+    rows: [
+      row('Findings', [row('A paragraph'), row('Costs', [row('Another')], { number: '1.1', task: 'open' })], { number: '1' }),
+      row('A quoted passage', [row('Under it')], { kind: 'quote', number: '2' }),
+    ],
+  }
+
+  it('writes an outline as an ordered list in Markdown, what stands under an item indented to it', () => {
+    expect(toMarkdown(readDocument(OUTLINE))).toBe(
+      [
+        '# Trip',
+        '',
+        '1. Pack the tent',
+        '2. Food',
+        '   1. Bread',
+        '',
+        '      Two loaves',
+        '',
+        '   2. [x] Oranges',
+        '3. ```sh',
+        '   echo hi',
+        '   ```',
+        '',
+      ].join('\n'),
+    )
+  })
+
+  it('writes a document’s numbers in its headings in Markdown', () => {
+    expect(toMarkdown(readDocument(DOCUMENT))).toBe(
+      ['# Report', '## 1 Findings', 'A paragraph', '### 1.1 [ ] Costs', 'Another', '> 2 A quoted passage', 'Under it'].join('\n\n') + '\n',
+    )
+  })
+
+  it('writes the numbers as text in Word', async () => {
+    for (const [node, expected] of [
+      [OUTLINE, ['1 Pack the tent', '2.1 Bread', '2.2 ☑ Oranges']],
+      [DOCUMENT, ['1 Findings', '1.1 ☐ Costs', '2 A quoted passage']],
+    ] as const) {
+      const zip = await JSZip.loadAsync(await toDocx(readDocument(node)))
+      const xml = (await zip.file('word/document.xml')?.async('string')) ?? ''
+      const paragraphs = xml.split('</w:p>').map((p) => [...p.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(''))
+      expect(paragraphs).toEqual(expect.arrayContaining([...expected]))
+    }
+  })
+})
