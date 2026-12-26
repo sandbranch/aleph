@@ -10,6 +10,7 @@ import { GraphLayer } from '../../lib/graph-gl.js'
 import { buildGridAway } from '../../lib/graph-grid-worker.js'
 import type { NearPlaces } from '../../lib/graph-hit.js'
 import { GRAPH_ZOOM_MIN, type LabelSite } from '../../lib/graph-labels.js'
+import type { Glide } from '../../lib/graph-glide.js'
 import { GpuLayout } from '../../lib/graph-layout.js'
 import type { LocalShape, LocalWhy } from '../../lib/graph-local.js'
 import type { LinesLeftOut } from '../../hooks/useGraphLineFilter.js'
@@ -237,6 +238,8 @@ interface RunState {
   settleHeld: Int32Array | null
   settleFree: Uint8Array | null
   settleTick: SettleTick | null
+  /** A finish's settle, its ticks reached by the drawing on a spring (lib/graph-glide.ts); null for a settle drawn tick by tick. */
+  settleGlide: Glide | null
   /** How many nodes have a saved place. */
   savedCount: number
   /** When a whole layout began, for the badge; 0 for none. */
@@ -306,8 +309,8 @@ interface RunSlots {
   // A neighbourhood's layout.
   holdLayout: () => void
   stopLocal: () => void
-  localRun: (freed: Map<number, number>, alpha: number, fast?: boolean) => void
-  applySettleTick: () => void
+  localRun: (freed: Map<number, number>, alpha: number, fast?: boolean, glides?: boolean) => void
+  applySettleTick: (now: number) => void
   shownCount: () => number
 }
 
@@ -400,6 +403,7 @@ function startState(paints: GraphPaints, savedCount: number): RunState {
     settleHeld: null,
     settleFree: null,
     settleTick: null,
+    settleGlide: null,
     savedCount,
     layoutBegan: 0,
     finishProgress: 0,

@@ -157,15 +157,17 @@ export function installFrames(run: GraphRun): () => void {
     // tick of a neighbourhood's settle.
     let laying = false
     if (run.moving === 'whole' && !layout.held) laying = layout.frame(now)
-    if (run.settleTick !== null) run.applySettleTick()
+    if (run.settleTick !== null) run.applySettleTick(now)
     if (run.ticked) {
       run.ticked = false
-      // A run on the GPU draws its places itself; else the drawing takes
-      // the scene's.
+      // A run on the GPU hands the drawing its places itself, as a read
+      // lands or at once (lib/graph-layout.ts); else the drawing takes the
+      // scene's.
       if (!layout.drawsPlaces) layer.placesChanged()
-      // The first paint places the labels. While the layout runs they
-      // follow a few times a second, and the layout's end places them
-      // for good, off the window's thread: right after Reset layout, at
+      // The first paint places the labels: which show, from which zoom.
+      // Each is drawn at its node's place every frame. While the layout
+      // runs they are placed again a few times a second, and the layout's
+      // end places them for good, off the window's thread: right after Reset layout, at
       // 2,500 nodes, each placement held the window a third of a second
       // and the dots moved in jumps (your report, 2026-11-09). With the
       // camera at or below the floor no label shows (`labelOpacity`), nor

@@ -20,9 +20,11 @@
 // the layout then runs cosmos.gl's whole steps; `graph-layout.test.ts` fails
 // on such an update.
 //
-// The window's own copy of the places (labels, hover, the level of detail's
-// sample, saving) comes by a read-back a few times a second, at a hold and at
-// the run's end, into the scene.
+// The window's copy of the places (labels, line names, hover, saving) is read
+// back after a frame that moved them; while reads land between frames the
+// drawing shows a read's places as it lands, so nodes and labels move together
+// (your report of 2026-12-25), and a frame that moves them while a read is late
+// draws them at once. Reads slower than two frames (E27) keep 4 a second.
 //
 // A run's data is built on a thread of its own (lib/graph-load.ts, EA14d part
 // 4b): cosmos.gl built it on the window's, 710 to 860 ms at a million nodes
@@ -63,7 +65,10 @@ export const LINK_MS = 0.00065
 /** The fewest links a pass walks of a node's, however tight the budget. */
 const LINKS_LEAST = 1024
 const BUDGET_MOST = 14
-/** How often the window's copy is read back while a run moves it. */
+/** After a landing the next read waits what the landing took, divided by this: the window's share it may take. */
+const READ_SHARE = 0.25
+/** A read landing within this many frames keeps the drawing and the labels in step; after two slower ones in a row, reads start every `READ_EVERY_MS`. */
+const READ_PROMPT_FRAMES = 2
 const READ_EVERY_MS = 250
 /** The most a load's upload job sends to the GPU: a band of a texture's rows. */
 const UPLOAD_BAND_BYTES = 4 << 20
@@ -236,7 +241,7 @@ interface Collision extends Force {
 export interface Passes {
   store: Store
   config: { simulationGravity: number; simulationCenter: number; simulationCollision: number; simulationDecay: number }
-  points: { swapFbo(): void; updatePosition(): void }
+  points: { swapFbo(): void; updatePosition(): void; previousPositionTexture?: unknown }
   manyBody: ManyBody
   gravity: Force | undefined
   centre: Force | undefined
@@ -461,8 +466,13 @@ export class GpuLayout {
   private ran = 0
   private waited = 0
   private version = 0
-  private lastRead = 0
   private reading = false
+  // Places moved since the last read began; when the next may start; when the last began; slow reads in a row; the drawing went ahead of the read under way.
+  private unread = false
+  private readAfter = 0
+  private readStarted = 0
+  private slowReads = 0
+  private ahead = false
   private readOut: Float32Array | null = null
   private holding = false
   // The run's data is in the simulation.
@@ -490,7 +500,7 @@ export class GpuLayout {
   }
   /** Each job as a frame runs it, with its estimate, for probes. */
   onJob: ((job: Job, ms: number) => void) | null = null
-  /** The window's copy moved: a read-back landed in the scene. */
+  /** The window's copy moved: a read-back landed in the scene, and the drawing shows it. */
   onPlaces: (() => void) | null = null
   /** The run ended, its last places in the scene. */
   onEnd: (() => void) | null = null
@@ -648,6 +658,7 @@ export class GpuLayout {
       this.fences.shift()
     }
     const p = this.passes
+    let moved = false // by this frame's jobs
     if (!this.loaded) {
       // The run's uploads, as many as the budget holds.
       this.ran++
@@ -661,14 +672,14 @@ export class GpuLayout {
       // cosmos.gl's own step, whole, where its passes moved.
       sim.step()
       this.steps++
-      this.toDrawing()
+      this.unread = true
+      moved = true
       if (!sim.isSimulationRunning) this.finish()
     } else {
       // As many jobs as the budget holds, steps after steps where they're
       // cheap: a small graph takes several steps a frame.
       this.ran++
       let spent = 0
-      let moved = false
       for (let steps = 0; steps < STEPS_A_FRAME_MOST; steps++) {
         if (this.queue.length === 0) {
           if (this.run === null || this.ending || this.holding) break
@@ -685,30 +696,42 @@ export class GpuLayout {
           if (job.swaps) this.swapped = true
           if (job.moves) {
             this.swapped = false
+            this.unread = true
             moved = true
           }
         }
         if (this.queue.length > 0 || spent >= this.budgetMs) break
       }
-      if (moved) this.toDrawing()
+    }
+    // The places these jobs moved, drawn and read back. Mid-swap a read holds a
+    // step before: it waits a frame, unless the labels have waited `READ_EVERY_MS`.
+    if (this.run !== null && this.loaded && !this.ending) {
+      const due = now >= this.readAfter && (!this.swapped || now - this.readStarted >= READ_EVERY_MS)
+      const shows = this.unread && !this.reading && due && this.read()
+      if (moved && !shows && this.copyAside()) {
+        this.layer.showLayoutPlaces()
+        this.ahead = true
+      }
     }
     const fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0)
     if (fence !== null) this.fences.push(fence)
-    if (this.run !== null && this.loaded && !this.ending && now - this.lastRead >= READ_EVERY_MS) this.read(now)
     return true
   }
 
-  /** The places as they stand on the GPU, to the drawing. */
-  private toDrawing(): void {
-    if (!this.copies || !this.sim) return
+  /** The latest places on the GPU (mid-swap, in the other texture), copied aside for the drawing. */
+  private copyAside(): boolean {
+    if (!this.copies || !this.sim) return false
     const texture = this.sim.getPointPositionTexture()
-    const handle = (texture?.texture as unknown as { handle?: WebGLTexture } | undefined)?.handle
-    if (texture && handle && this.layer.placesFromLayout(handle, texture.textureSize, this.map)) return
+    const latest = this.swapped ? this.passes?.points.previousPositionTexture : texture?.texture
+    const handle = (latest as { handle?: WebGLTexture } | undefined)?.handle
+    if (texture && handle && this.layer.copyLayoutPlaces(handle, texture.textureSize, this.map)) return true
     this.copies = false
+    return false
   }
 
   /** The GPU's places as the drawing reads them, made again: a lost context came back. */
   restored(): void {
+    this.readGen++
     this.dropLoad?.()
     this.dropLoad = null
     this.loading = []
@@ -849,7 +872,8 @@ export class GpuLayout {
     if (this.passes === null) console.error('graph layout: cosmos.gl moved its passes; whole steps run')
     this.loaded = true
     this.readOut = new Float32Array(2 * run.nodes.length)
-    this.lastRead = 0
+    this.readAfter = 0
+    this.ahead = false
     const places = this.pendingPlaces
     this.pendingPlaces = []
     for (let j = 0; j < places.length; j += 3) {
@@ -900,24 +924,34 @@ export class GpuLayout {
     }
   }
 
-  private read(now: number): void {
-    if (this.reading) return
-    this.lastRead = now
-    void this.readNow()
+  /** The places these frames moved, read back; while reads land promptly, copied aside for the drawing, which says so. */
+  private read(): boolean {
+    this.unread = false
+    this.readStarted = performance.now()
+    const show = this.slowReads < 2 && !this.swapped && this.copyAside()
+    if (show) this.ahead = false
+    void this.readNow(show)
+    return show
   }
 
-  /** The GPU's places into the scene, for the run's nodes. */
-  private async readNow(): Promise<void> {
+  /** The GPU's places into the scene, for the run's nodes; with `show`, the drawing takes the copy set aside as it began, unless it went ahead. */
+  private async readNow(show = false): Promise<void> {
     const sim = this.sim
     const run = this.run
     if (!sim || !run || !this.readOut) return
     this.reading = true
     const version = this.version
     const gen = this.readGen
+    const started = performance.now()
     try {
       const out = await sim.getPointPositionsAsync(this.readOut)
       if (version !== this.version || gen !== this.readGen || this.disposed || out.length < 2 * run.nodes.length) return
+      const began = performance.now()
+      if (show && !this.ahead) this.layer.showLayoutPlaces()
       this.land(out, run)
+      const landed = performance.now()
+      this.slowReads = began - started > READ_PROMPT_FRAMES * this.interval() ? this.slowReads + 1 : 0
+      this.readAfter = this.slowReads < 2 ? landed + (landed - began) / READ_SHARE : started + READ_EVERY_MS
     } finally {
       this.reading = false
     }

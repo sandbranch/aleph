@@ -16,6 +16,12 @@ export interface GraphSnapshot {
   searching: boolean
   /** The level of detail the last frame took (EA14c, part 6). */
   lod: GraphLod
+  /**
+   * How many times the places the GPU's drawing reads have changed: a probe
+   * sampling each frame tells by it the frames on which the drawn nodes
+   * moved, beside `nodes`' places, which the labels are drawn at.
+   */
+  placesDrawn: number
   nodes: Array<{
     id: string
     kind: GraphNodeKind

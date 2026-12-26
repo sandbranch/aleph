@@ -39,6 +39,7 @@ export function installSnapshot(run: GraphRun): () => void {
       hovered: run.hoveredIndex === -1 ? null : (nameOf(run.hoveredIndex)?.id ?? null),
       searching: scene.matches !== null,
       lod: layer.levelOfDetail(),
+      placesDrawn: layer.placesDrawn,
       nodes: Array.from({ length: n }, (_, i) => {
         const sx = Number(scene.x[i]) * k + tx
         const sy = Number(scene.y[i]) * k + ty

@@ -8,6 +8,7 @@ import { movementSavedAs } from '../../lib/graph-saves.js'
 import { slotHash } from '../../lib/graph-seeds.js'
 import type { LabelBoxes } from '../../lib/graph-settle.js'
 import { settleAway } from '../../lib/graph-settle-worker.js'
+import { prefersReducedMotion } from '../../lib/motion.js'
 import type { GraphRun } from './run.js'
 
 /**
@@ -289,7 +290,8 @@ export function installLayoutWhole(run: GraphRun): () => void {
     const count = nodes.length
     if (count <= FINISH.fullMost) {
       run.moving = null
-      run.localRun(new Map(nodes.map((i) => [i, 0])), FINISH.alpha, true)
+      // Its ticks as fast as they run, and the drawing on a spring to each (lib/graph-glide.ts).
+      run.localRun(new Map(nodes.map((i) => [i, 0])), FINISH.alpha, true, !prefersReducedMotion())
       return
     }
     const t = tuningRef.current

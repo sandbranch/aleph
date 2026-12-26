@@ -323,7 +323,9 @@ test('a drop saves its dragged node and what lies under it, leaves a neighbourâ€
       a === undefined || b === undefined ? Infinity : Math.hypot(a[0] - b[0], a[1] - b[1])
     await gotoSection(page, 'Graph')
     await waitForGraph(page)
-    await page.waitForTimeout(2500) // the first layout settles, and its files are written
+    // The first layout settles, its finish gliding for about half a second, and its files are written.
+    await waitForSettled(page)
+    await expect.poll(() => [1, 2, 3, 4, 5, 6].every(n => savedPlaces(ws.dir).has(id(n))), { timeout: 10_000 }).toBe(true)
     const before = await worldPositions(page)
     const filedBefore = savedPlaces(ws.dir)
     await dragNode(page, id(1))
