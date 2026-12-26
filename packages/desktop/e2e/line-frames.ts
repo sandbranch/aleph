@@ -26,9 +26,14 @@ declare global {
 /**
  * Starts reading every painted frame: a 1 px probe changes width on every
  * animation frame, and a ResizeObserver made last reads the caret's line once
- * the frame's layout is done, just before it paints. The line is read as the
- * app reads it: the character after the caret, else the one before, else the
- * empty row's own box.
+ * the frame's layout is done, just before it paints. The app's own observers
+ * move the page in that same step, in rounds, so each round's read changes the
+ * next probe's width, and the last read stands for the frame. The probes sit
+ * deeper than anything in the page: a round reports only what is deeper than
+ * the last round's shallowest, so a probe at the top of the document let the
+ * page's own column answer in a frame where, unwatched, it answers a frame late
+ * (backlog #2021). The line is read as the app reads it: the character after
+ * the caret, else the one before, else the empty row's own box.
  */
 export async function startLineFrames(page: Page): Promise<void> {
   await page.evaluate((selector) => {
@@ -60,24 +65,39 @@ export async function startLineFrames(page: Page): Promise<void> {
       return { mid: box.top + box.height / 2, at, scroll }
     }
     let going = true
-    const probe = document.createElement('div')
-    probe.style.cssText = 'position:fixed;left:-50px;top:0;width:1px;height:1px;pointer-events:none'
-    document.body.appendChild(probe)
-    const ro = new ResizeObserver(() => {
-      if (going) frames.push(read())
+    const box = document.createElement('div')
+    box.style.cssText = 'position:fixed;left:-50px;top:0;width:10px;height:10px;pointer-events:none;contain:strict'
+    let deep = box
+    for (let i = 0; i < 100; i++) deep = deep.appendChild(document.createElement('div'))
+    const ROUNDS = 4
+    const probes = Array.from({ length: ROUNDS }, () => {
+      deep = deep.appendChild(document.createElement('div'))
+      deep.style.cssText = 'width:1px;height:1px'
+      return deep
     })
-    ro.observe(probe)
-    const flip = () => {
-      if (!going) return
-      probe.style.width = probe.style.width === '1px' ? '2px' : '1px'
-      requestAnimationFrame(flip)
+    document.body.appendChild(box)
+    const flip = (probe: HTMLElement | undefined) => {
+      if (probe !== undefined) probe.style.width = probe.style.width === '1px' ? '2px' : '1px'
     }
-    requestAnimationFrame(flip)
+    const ro = new ResizeObserver((entries) => {
+      if (!going) return
+      const round = Math.max(...entries.map((e) => probes.findIndex((probe) => probe === e.target)))
+      if (entries.some((e) => e.target === probes[0])) frames.push(read())
+      else frames[frames.length - 1] = read()
+      flip(probes[round + 1])
+    })
+    for (const probe of probes) ro.observe(probe)
+    const tick = () => {
+      if (!going) return
+      flip(probes[0])
+      requestAnimationFrame(tick)
+    }
+    requestAnimationFrame(tick)
     window.lineFrames = frames
     window.stopLineFrames = () => {
       going = false
       ro.disconnect()
-      probe.remove()
+      box.remove()
     }
   }, PAGE)
 }

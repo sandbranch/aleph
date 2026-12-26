@@ -3,7 +3,7 @@ import type { BlockWithPlacement } from '@aleph/shared'
 import { ROW_WANTED_EVENT, useOutlinerContext } from '../contexts/OutlinerContext.js'
 import { useRowList } from '../contexts/RowsModelContext.js'
 import { useSelectionContext } from '../contexts/SelectionContext.js'
-import { indexed, indexOf, rowAt, type HeldList } from '../lib/held-list.js'
+import { indexed, indexOf, letGoAfter, letGoAt, NO_HELD, rowAt, type HeldList, type LetGo } from '../lib/held-list.js'
 import { entryRowFacts } from '../lib/row-facts.js'
 import { HOLD_PAST_VIEW, READ_PAST_VIEW, WINDOW_FROM } from '../lib/row-window.js'
 import { entryRowKeys, viewEntries } from '../lib/view-rows.js'
@@ -30,6 +30,33 @@ interface HeldArgs {
   want: Children['want']
   readAround: Children['readAround']
   heldRef: MutableRefObject<HeldList>
+}
+
+/**
+ * A long list held in part (EA10), as its window looks it up: the entries are
+ * the list's indexes, each the row held there or a gap at a row's height until
+ * its window lands; a group's head rides on its first row. A row let go keeps
+ * its key, and with it the height the window measured (`letGoAfter`).
+ */
+function useLookups(held: HeldList) {
+  const before = useRef<{ held: HeldList; letGo: readonly LetGo[] }>({ held: NO_HELD, letGo: [] })
+  const letGo = useMemo(() => {
+    const next = letGoAfter(before.current.held, before.current.letGo, held)
+    before.current = { held, letGo: next }
+    return next
+  }, [held])
+  return useMemo(
+    () => ({
+      count: held.length,
+      keyAt: (index: number) => rowAt(held, index)?.placement.id ?? letGoAt(letGo, index) ?? `#${index}`,
+      indexOfKey: (key: string) => indexOf(held, key),
+      indexOfBlock: (blockId: string) => {
+        for (const [index, row] of indexed(held)) if (row.block.id === blockId) return index
+        return -1
+      },
+    }),
+    [held, letGo],
+  )
 }
 
 /**
@@ -75,21 +102,7 @@ export function useHeldWindow({ items, hoistedBlockId, hoistStack, hoistedBlock,
   useRowList([RANK.add], showAddRow && !isTagPage && items.length === 0 ? [addStopKey] : [])
   const windowKeys = useMemo(() => entries.map((e) => (e.kind === 'row' ? e.item.placement.id : `group:${e.group.key}`)), [entries])
   const windowBlockIds = useMemo(() => entries.map((e) => (e.kind === 'row' ? e.item.block.id : null)), [entries])
-  // A long list held in part (EA10): the window's entries are the list's
-  // indexes, each the row held there or a gap at a row's height until its
-  // window lands; a group's head rides on its first row.
-  const lookups = useMemo(
-    () => ({
-      count: held.length,
-      keyAt: (index: number) => rowAt(held, index)?.placement.id ?? `#${index}`,
-      indexOfKey: (key: string) => indexOf(held, key),
-      indexOfBlock: (blockId: string) => {
-        for (const [index, row] of indexed(held)) if (row.block.id === blockId) return index
-        return -1
-      },
-    }),
-    [held],
-  )
+  const lookups = useLookups(held)
   // The rows the scroll reaches are read, a margin past the view, and those
   // far from it and from a pinned row (the caret's, the dragged) let go.
   const pins = ctx.pins

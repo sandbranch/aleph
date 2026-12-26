@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from 'vitest'
 import { present, type BlockWithPlacement, type ListWindow } from '@aleph/shared'
-import { firstRunOf, fitEdit, heldOf, heldWhole, indexOf, isWhole, keepWithin, missing, readsFor, readsOf, rowAt, runAt, withWindows, type HeldList } from './held-list.js'
+import { firstRunOf, fitEdit, heldOf, heldWhole, indexOf, isWhole, keepWithin, letGoAfter, letGoAt, missing, readsFor, readsOf, rowAt, runAt, withWindows, type HeldList, type LetGo } from './held-list.js'
 
 function row(n: number): BlockWithPlacement {
   return {
@@ -137,5 +137,47 @@ describe('an edit made at the key, on a list held in part', () => {
   it('takes a whole list as it is', () => {
     const h = heldWhole(rows(0, 4))
     expect(fitEdit(h, rows(1, 4))).toEqual(heldWhole(rows(1, 4)))
+  })
+})
+
+// A row window keeps a measured height by its row's placement: a row let go
+// above the view, named by its index again, took the estimate back, and the
+// view moved by the difference (backlog #2021).
+describe('the rows a list let go', () => {
+  const first = () => heldOf(win(0, 300, 1_000))
+  /** The placement at each of `indexes`, as the window keys them. */
+  const at = (letGo: readonly LetGo[], ...indexes: number[]) => indexes.map((i) => letGoAt(letGo, i))
+
+  it('keep their placements at their indexes, as the view moves on and back', () => {
+    const on = keepWithin(first(), [[100, 299]])
+    const gone = letGoAfter(first(), [], on)
+    expect(gone).toEqual([{ start: 0, ids: rows(0, 99).map((r) => r.placement.id) }])
+    const further = keepWithin(on, [[150, 299]])
+    const more = letGoAfter(on, gone, further)
+    expect(more).toHaveLength(1)
+    expect(at(more, 0, 99, 100, 149, 150, 300)).toEqual(['p0', 'p99', 'p100', 'p149', undefined, undefined])
+    // Read again, a row is held and in no gap.
+    const back = withWindows(further, [win(100, 50, 1_000)])
+    expect(at(letGoAfter(further, more, back), 99, 100, 149)).toEqual(['p99', undefined, undefined])
+  })
+
+  it('follow the held row beside them when a row is made or taken away between', () => {
+    const middle = keepWithin(first(), [[100, 199]])
+    const gone = letGoAfter(first(), [], middle)
+    const made = present(fitEdit(middle, [...rows(100, 150), row(5_000), ...rows(151, 199)]))
+    const after = letGoAfter(middle, gone, made)
+    expect(at(after, 0, 99, 200, 201, 300)).toEqual(['p0', 'p99', undefined, 'p200', 'p299'])
+    const taken = present(fitEdit(made, [...rows(100, 150), ...rows(151, 199)]))
+    expect(at(letGoAfter(made, after, taken), 99, 200, 299)).toEqual(['p99', 'p200', 'p299'])
+  })
+
+  it('leave out a row held again elsewhere, and everything once the list is another or whole', () => {
+    const middle = keepWithin(first(), [[100, 199]])
+    const gone = letGoAfter(first(), [], middle)
+    const moved = present(fitEdit(middle, [...rows(100, 150), row(40), ...rows(151, 199)]))
+    expect(at(letGoAfter(middle, gone, moved), 39, 40, 41)).toEqual(['p39', undefined, 'p41'])
+    expect(letGoAfter(middle, gone, { ...heldOf(win(700, 50, 1_000)) })).toEqual([])
+    expect(letGoAfter(middle, gone, heldWhole(rows(0, 9)))).toEqual([])
+    expect(letGoAfter(middle, gone, middle)).toBe(gone)
   })
 })

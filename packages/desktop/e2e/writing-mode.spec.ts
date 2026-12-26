@@ -299,6 +299,7 @@ async function reach(page: Page, text: string, from: 'top' | 'end'): Promise<voi
     async (el, [want, fromEnd]) => {
       const settle = () => new Promise((resolve) => setTimeout(resolve, 60))
       const find = () => [...el.querySelectorAll('.block-editor-input')].find((e) => e.textContent === want)
+      el.dispatchEvent(new WheelEvent('wheel', { bubbles: true })) // a hand takes over: a page just out of the mode holds its line
       el.scrollTo({ top: fromEnd ? el.scrollHeight : 0 })
       for (let i = 0; i < 600 && find() === undefined; i++) {
         await settle()
@@ -420,6 +421,7 @@ test('on a page of 1,200 rows, Enters in its middle and at its end keep the line
     await expect(page.locator(`${PAGE} .block-editor-input`, { hasText: /^Line 1$/ })).toBeVisible()
 
     await runAction(page, 'Leave writing mode')
+    await expect(page.locator(MODE)).toHaveCount(0) // the palette goes first, by up to 40 ms
     await reach(page, 'Row 1200', 'end')
     await writeFrom(page, 'Row 1200')
     const end = await twentyEnters(page)
